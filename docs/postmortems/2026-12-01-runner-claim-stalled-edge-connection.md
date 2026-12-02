@@ -53,7 +53,7 @@ Each stall ended by itself: the runner retried after its 3 s backoff on the same
 | 00:11:09 | T+4h 49m | **Dev runner claim stalls the same way** Sent 00:11:09.40Z, Traefik span (trace `61b96c3f…`) starts 00:11:41.85Z (32.4 s), timeout 00:11:54.41Z; cloudflared on 1340p forwards to loopback `127.0.0.1:80`. |
 | 00:12:17 | T+4h 50m | **Dev retry answers 204; no stall since** |
 | 03:01:00 | T+7h 39m | **grafana-watch counts 6 stalls in 14 days** VictoriaLogs: `failed to claim runner job` with `Client.Timeout` 2026-11-17 → 2026-12-02. |
-| ~03:40 | T+8h 18m | **REVIEW draft: HTTP/2 PING liveness on the runner client** |
+| ~03:40 | T+8h 18m | **REVIEW draft echopoint-runner#139: HTTP/2 PING liveness** ([link](https://github.com/nanostack-dev/echopoint-runner/pull/139)) |
 
 ## Root cause analysis: the five whys
 
@@ -143,7 +143,7 @@ flowchart TD
 
 | ID | Action | Type | Owner | Due | Status | Ticket | Fixes |
 |---|---|---|---|---|---|---|---|
-| A1 | Bound a silent control-plane connection: HTTP/2 PING after 10 s, 5 s answer, 10 s dial and TLS timeouts; regression test with a frozen proxy | prevent | echopoint-runner reviewer | 2026-12-09 | open | [echopoint-runner REVIEW draft](https://github.com/nanostack-dev/echopoint-runner/pulls) | R1, R3 |
+| A1 | Bound a silent control-plane connection: HTTP/2 PING after 10 s, 5 s answer, 10 s dial and TLS timeouts; regression test with a frozen proxy | prevent | echopoint-runner reviewer | 2026-12-09 | open | [echopoint-runner#139](https://github.com/nanostack-dev/echopoint-runner/pull/139) | R1, R3 |
 | A2 | Count every runner claim `Client.Timeout` on one ledger row and drop the 'normal background' note | process | Nanostack routine (grafana-watch) | 2026-12-02 | done |  | R2 |
 | A3 | Find where packets stop: record TCP retransmits on 8845hs and 1340p and compare them with the next stall | detect | infra owner | 2026-12-16 | open |  | R1 |
 
@@ -163,5 +163,7 @@ None: no customer impact.
 
 ## Supporting information
 
+- [Atelier postmortem](http://nanostack-dev-1340p:4320/postmortems/01a234c1-f90d-7b03-b5b2-0ef03605ba24)
 - [Runner client (newClient)](https://github.com/nanostack-dev/echopoint-runner/blob/main/internal/controlplane/client.go)
 - [Runner lease and retry contract](https://github.com/nanostack-dev/echopoint-runner/blob/main/docs/technical/architecture.md)
+- [REVIEW draft echopoint-runner#139](https://github.com/nanostack-dev/echopoint-runner/pull/139)

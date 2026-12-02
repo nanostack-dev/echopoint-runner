@@ -107,7 +107,8 @@
         "t": "2026-12-02T03:40:00Z",
         "approx": true,
         "kind": "followup",
-        "label": "REVIEW draft: HTTP/2 PING liveness on the runner client"
+        "label": "REVIEW draft echopoint-runner#139: HTTP/2 PING liveness",
+        "link": "https://github.com/nanostack-dev/echopoint-runner/pull/139"
       }
     ]
   },
@@ -216,8 +217,8 @@
       "due": "2026-12-09",
       "status": "open",
       "ticket": {
-        "label": "echopoint-runner REVIEW draft",
-        "url": "https://github.com/nanostack-dev/echopoint-runner/pulls"
+        "label": "echopoint-runner#139",
+        "url": "https://github.com/nanostack-dev/echopoint-runner/pull/139"
       },
       "fixes": [
         "R1",
@@ -259,12 +260,20 @@
   },
   "links": [
     {
+      "label": "Atelier postmortem",
+      "url": "http://nanostack-dev-1340p:4320/postmortems/01a234c1-f90d-7b03-b5b2-0ef03605ba24"
+    },
+    {
       "label": "Runner client (newClient)",
       "url": "https://github.com/nanostack-dev/echopoint-runner/blob/main/internal/controlplane/client.go"
     },
     {
       "label": "Runner lease and retry contract",
       "url": "https://github.com/nanostack-dev/echopoint-runner/blob/main/docs/technical/architecture.md"
+    },
+    {
+      "label": "REVIEW draft echopoint-runner#139",
+      "url": "https://github.com/nanostack-dev/echopoint-runner/pull/139"
     }
   ],
   "tldr": {
@@ -272,6 +281,6 @@
     "impact": "0 customer errors. 0 jobs delayed or failed. Each stall left one runner with no live claim for about 48 s.",
     "cause": "Packets stopped on the path from the runner host to the Cloudflare edge. The runner client has no HTTP/2 PING check, so a silent connection holds each request for 45 s.",
     "fix": "The runner retried after 3 s and the next claim answered 204. A REVIEW draft adds a PING check that fails a silent connection after about 15 s.",
-    "open": "A1: reviewer merges the runner liveness PR by 2026-12-09. A3: infra owner records TCP retransmits on the runner hosts by 2026-12-16."
+    "open": "A1: reviewer merges echopoint-runner#139 by 2026-12-09. A3: infra owner records TCP retransmits on the runner hosts by 2026-12-16."
   }
 }
