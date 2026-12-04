@@ -83,6 +83,14 @@ jobs:
       - name: Run tests
         run: gotestsum --format github-actions -- ./...
 
+      # A runner merge releases and deploys to prod in minutes with no flow
+      # gate, and the prod API answers 400 to a claim its schema refuses
+      # (echopoint postmortem 2026-11-10-runner-capability-enum).
+      - name: Claim matches the prod Echopoint API
+        env:
+          ECHOPOINT_OPENAPI_URL: https://api.echopoint.dev/openapi.yaml
+        run: gotestsum --format github-actions -- -count=1 -run '^TestClaimBodyMatchesEchopointSpec$' ./internal/controlplane/
+
       - name: Test flow file compiler
         working-directory: pkg/flowdsl
         run: gotestsum --format github-actions -- ./...
