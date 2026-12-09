@@ -48,3 +48,5 @@ Log lines are written outside the reporting boundary, so no producer logs a reso
 - Results that were stored before a value was declared secret keep the value. Removing it means purging those results in the control plane, and the credential should be rotated.
 
 Tests: [`pkg/redact`](../../pkg/redact/redact_test.go), [secret input redaction](../../pkg/runner/redaction_test.go), [secret output redaction](../../pkg/runner/secret_output_test.go) and [log redaction](../../pkg/runner/log_redaction_test.go).
+
+Database nodes sanitize the connection URL and its password out of every error text they write, because a driver error repeats the URL; see [database nodes](database-nodes.md#secrecy).

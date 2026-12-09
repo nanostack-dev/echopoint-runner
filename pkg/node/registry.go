@@ -53,6 +53,7 @@ func init() {
 	registerFlowNodeKinds()
 	registerWaitNodeKinds()
 	registerContractNodeKinds()
+	registerDatabaseNodeKinds()
 }
 
 // registerCoreNodeKinds registers the original primitive node kinds.
@@ -245,6 +246,44 @@ func registerWaitNodeKinds() {
 		},
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &EmailWaitExecutionResult{BaseExecutionResult: base}
+		},
+	)
+}
+
+// databaseNode is what the decoder of a database node kind needs of its node.
+type databaseNode interface {
+	AnyNode
+
+	Validate() error
+	base() *BaseNode
+}
+
+// decodeDatabaseNode fills node from its JSON, validates it and applies the
+// run_when default.
+func decodeDatabaseNode(data []byte, node databaseNode) (AnyNode, error) {
+	if err := json.Unmarshal(data, node); err != nil {
+		return nil, err
+	}
+	if err := node.Validate(); err != nil {
+		return nil, err
+	}
+	applyRunWhenDefault(node.base())
+	return node, nil
+}
+
+// registerDatabaseNodeKinds registers the nodes that write to a customer's
+// private database from a self-hosted runner: PostgreSQL and Redis or Valkey.
+func registerDatabaseNodeKinds() {
+	RegisterNodeKind(spi.KindPostgres,
+		func(data []byte) (AnyNode, error) { return decodeDatabaseNode(data, &PostgresNode{}) },
+		func(base spi.BaseExecutionResult) spi.AnyResult {
+			return &PostgresExecutionResult{BaseExecutionResult: base}
+		},
+	)
+	RegisterNodeKind(spi.KindRedis,
+		func(data []byte) (AnyNode, error) { return decodeDatabaseNode(data, &RedisNode{}) },
+		func(base spi.BaseExecutionResult) spi.AnyResult {
+			return &RedisExecutionResult{BaseExecutionResult: base}
 		},
 	)
 }

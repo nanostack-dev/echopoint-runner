@@ -19,6 +19,8 @@ const (
 	KindEmailWait   Kind = "email_wait"
 	KindInput       Kind = "input"
 	KindOutput      Kind = "output"
+	KindPostgres    Kind = "postgres"
+	KindRedis       Kind = "redis"
 )
 
 // RunWhen controls whether a node runs only on the success path or also after
