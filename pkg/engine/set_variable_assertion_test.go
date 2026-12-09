@@ -34,13 +34,11 @@ func newSetVariableAssertionNode(
 	vars map[string]any, assertions []node.CompositeAssertion,
 ) *node.SetVariableNode {
 	return &node.SetVariableNode{
-		BaseNode: node.BaseNode{
-			ID:          "set1",
-			DisplayName: "Set Variables",
-			NodeType:    spi.KindSetVariable,
-			Assertions:  assertions,
-		},
-		Data: node.SetVariableData{Variables: vars},
+		ID:          "set1",
+		DisplayName: "Set Variables",
+		NodeType:    spi.KindSetVariable,
+		Assertions:  assertions,
+		Data:        node.SetVariableData{Variables: vars},
 	}
 }
 

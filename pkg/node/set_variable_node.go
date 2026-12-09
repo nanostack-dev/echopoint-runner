@@ -82,15 +82,13 @@ func (n *SetVariableNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, erro
 	}
 
 	result := &SetVariableExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    spi.KindSetVariable,
-			Inputs:      ctx.Inputs,
-			Outputs:     outputs,
-			ExecutedAt:  time.Now(),
-		},
-		DurationMs: time.Since(startTime).Milliseconds(),
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    spi.KindSetVariable,
+		Inputs:      ctx.Inputs,
+		Outputs:     outputs,
+		ExecutedAt:  time.Now(),
+		DurationMs:  time.Since(startTime).Milliseconds(),
 	}
 
 	log.Info().

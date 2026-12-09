@@ -45,14 +45,12 @@ func (n *assertionNode) Execute(_ spi.ExecutionContext) (spi.AnyResult, error) {
 		*n.attempts++
 	}
 	return &assertionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    n.GetType(),
-			Outputs:     map[string]any{},
-			ExecutedAt:  time.Now(),
-		},
-		ctx: extractors.NewValueResponseContext(n.value),
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    n.GetType(),
+		Outputs:     map[string]any{},
+		ExecutedAt:  time.Now(),
+		ctx:         extractors.NewValueResponseContext(n.value),
 	}, nil
 }
 
@@ -91,15 +89,13 @@ func mkOutput(t *testing.T, name, path string) node.Output {
 func TestEnginePass_FillsAssertionResultsAndMergesOutputs(t *testing.T) {
 	attempts := 0
 	n := &assertionNode{
-		BaseNode: node.BaseNode{
-			ID:          "step",
-			DisplayName: "Step",
-			NodeType:    spi.KindRequest,
-			Assertions: []node.CompositeAssertion{
-				mkAssertionJSON(t, "json_path", "$.status", "equals", "ok"),
-			},
-			Outputs: []node.Output{mkOutput(t, "id", "$.id")},
+		ID:          "step",
+		DisplayName: "Step",
+		NodeType:    spi.KindRequest,
+		Assertions: []node.CompositeAssertion{
+			mkAssertionJSON(t, "json_path", "$.status", "equals", "ok"),
 		},
+		Outputs:  []node.Output{mkOutput(t, "id", "$.id")},
 		value:    map[string]any{"status": "ok", "id": "prd_1"},
 		attempts: &attempts,
 	}
@@ -129,13 +125,11 @@ func TestEnginePass_FillsAssertionResultsAndMergesOutputs(t *testing.T) {
 // assertion results captured.
 func TestEnginePass_AssertionFailureFlipsNodeToFailed(t *testing.T) {
 	n := &assertionNode{
-		BaseNode: node.BaseNode{
-			ID:          "step",
-			DisplayName: "Step",
-			NodeType:    spi.KindRequest,
-			Assertions: []node.CompositeAssertion{
-				mkAssertionJSON(t, "json_path", "$.status", "equals", "ok"),
-			},
+		ID:          "step",
+		DisplayName: "Step",
+		NodeType:    spi.KindRequest,
+		Assertions: []node.CompositeAssertion{
+			mkAssertionJSON(t, "json_path", "$.status", "equals", "ok"),
 		},
 		value: map[string]any{"status": "nope"},
 	}
@@ -169,13 +163,11 @@ func TestEnginePass_AssertionFailureFlipsNodeToFailed(t *testing.T) {
 func TestEnginePass_RetryRetriesOnAssertionFailure(t *testing.T) {
 	attempts := 0
 	n := &assertionNode{
-		BaseNode: node.BaseNode{
-			ID:          "step",
-			DisplayName: "Step",
-			NodeType:    spi.KindRequest,
-			Assertions: []node.CompositeAssertion{
-				mkAssertionJSON(t, "json_path", "$.status", "equals", "ok"),
-			},
+		ID:          "step",
+		DisplayName: "Step",
+		NodeType:    spi.KindRequest,
+		Assertions: []node.CompositeAssertion{
+			mkAssertionJSON(t, "json_path", "$.status", "equals", "ok"),
 		},
 		value:    map[string]any{"status": "nope"}, // always fails the assertion
 		attempts: &attempts,
@@ -234,8 +226,8 @@ func TestEnginePass_LinearFlowEdgesUnaffected(t *testing.T) {
 	// Guard: a node that provides a context but has no assertions/outputs still
 	// succeeds and propagates through edges.
 	a := &assertionNode{
-		BaseNode: node.BaseNode{ID: "a", DisplayName: "A", NodeType: spi.KindRequest},
-		value:    map[string]any{},
+		ID: "a", DisplayName: "A", NodeType: spi.KindRequest,
+		value: map[string]any{},
 	}
 	b := &MockNode{id: "b", nodeType: spi.KindRequest, shouldPass: true}
 	flowInstance := flow.Flow{

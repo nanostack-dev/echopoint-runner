@@ -93,7 +93,7 @@ func TestParseFromJSONWithOptions_RejectsDuplicateContractNodesAndMissingOutputV
 
 	// Direct execution of an OutputNode constructed without a value returns OUTPUT_VALUE_MISSING.
 	directOut := &node.OutputNode{
-		BaseNode: node.BaseNode{ID: "output", NodeType: spi.KindOutput},
+		ID: "output", NodeType: spi.KindOutput,
 		Data: node.OutputData{
 			Properties: map[string]node.OutputProperty{
 				"a": {Type: "string"},

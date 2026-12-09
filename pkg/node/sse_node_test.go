@@ -51,13 +51,11 @@ func sseNode(t *testing.T, url string, data node.SseData, assertions ...node.Com
 	t.Helper()
 	data.URL = url
 	return &node.SseNode{
-		BaseNode: node.BaseNode{
-			ID:          "sse1",
-			DisplayName: "Stream",
-			NodeType:    spi.KindSse,
-			Assertions:  assertions,
-		},
-		Data: data,
+		ID:          "sse1",
+		DisplayName: "Stream",
+		NodeType:    spi.KindSse,
+		Assertions:  assertions,
+		Data:        data,
 	}
 }
 
@@ -253,7 +251,7 @@ func TestSseNode_TemplatedURLAndHeaders(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	n := &node.SseNode{
-		BaseNode: node.BaseNode{ID: "sse1", DisplayName: "Stream", NodeType: spi.KindSse},
+		ID: "sse1", DisplayName: "Stream", NodeType: spi.KindSse,
 		Data: node.SseData{
 			URL:       srv.URL + "/{{path}}",
 			TimeoutMs: 2000,

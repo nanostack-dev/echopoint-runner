@@ -1357,19 +1357,17 @@ func TestFlowExecutionResultToPayload_IncludesModuleExecutionResult(t *testing.T
 	result := &spi.FlowExecutionResult{
 		ExecutionResults: map[string]spi.AnyResult{
 			"charge-customer": &node.ModuleExecutionResult{
-				BaseExecutionResult: spi.BaseExecutionResult{
-					NodeID:      "charge-customer",
-					DisplayName: "Charge Customer",
-					NodeType:    spi.KindModule,
-					Inputs: map[string]any{
-						"customerId": "cust-123",
-					},
-					Outputs: map[string]any{
-						"chargeId": "ch_123",
-					},
-					ExecutedAt: time.Now(),
+				NodeID:      "charge-customer",
+				DisplayName: "Charge Customer",
+				NodeType:    spi.KindModule,
+				Inputs: map[string]any{
+					"customerId": "cust-123",
 				},
-				FlowID: "flow-charge",
+				Outputs: map[string]any{
+					"chargeId": "ch_123",
+				},
+				ExecutedAt: time.Now(),
+				FlowID:     "flow-charge",
 				ChildFinalOutputs: map[string]any{
 					"create-charge.chargeId": "ch_123",
 				},

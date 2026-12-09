@@ -117,14 +117,12 @@ func (n *ModuleNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	n.withholdBoundOutputs(ctx.Context(), result)
 
 	return &ModuleExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    spi.KindModule,
-			Inputs:      ctx.Inputs,
-			Outputs:     exportedOutputs,
-			ExecutedAt:  time.Now(),
-		},
+		NodeID:            n.GetID(),
+		DisplayName:       n.GetDisplayName(),
+		NodeType:          spi.KindModule,
+		Inputs:            ctx.Inputs,
+		Outputs:           exportedOutputs,
+		ExecutedAt:        time.Now(),
 		FlowID:            flowID,
 		ChildFinalOutputs: cloneMap(result.FinalOutputs),
 		DurationMs:        time.Since(startTime).Milliseconds(),

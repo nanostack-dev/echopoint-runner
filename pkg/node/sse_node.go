@@ -488,21 +488,19 @@ func (n *SseNode) createSuccessResult(
 	}
 
 	return &SseExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:           n.GetID(),
-			DisplayName:      n.GetDisplayName(),
-			NodeType:         spi.KindSse,
-			Inputs:           inputs,
-			Outputs:          outputs,
-			ExecutedAt:       time.Now(),
-			AssertionResults: exchange.AssertionResults,
-		},
-		RequestMethod: exchange.Method,
-		RequestURL:    exchange.URL,
-		Events:        exchange.Events,
-		EventCount:    len(exchange.Events),
-		StopReason:    exchange.StopReason,
-		DurationMs:    time.Since(startTime).Milliseconds(),
+		NodeID:           n.GetID(),
+		DisplayName:      n.GetDisplayName(),
+		NodeType:         spi.KindSse,
+		Inputs:           inputs,
+		Outputs:          outputs,
+		ExecutedAt:       time.Now(),
+		AssertionResults: exchange.AssertionResults,
+		RequestMethod:    exchange.Method,
+		RequestURL:       exchange.URL,
+		Events:           exchange.Events,
+		EventCount:       len(exchange.Events),
+		StopReason:       exchange.StopReason,
+		DurationMs:       time.Since(startTime).Milliseconds(),
 	}
 }
 

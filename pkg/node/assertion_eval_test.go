@@ -214,7 +214,7 @@ func TestEvaluateAssertions_EvalErrorIsUserError(t *testing.T) {
 
 // reqNode builds a RequestNode carrying the given assertions for runAssertions tests.
 func reqNode(assertions ...node.CompositeAssertion) *node.RequestNode {
-	return &node.RequestNode{BaseNode: node.BaseNode{Assertions: assertions}}
+	return &node.RequestNode{Assertions: assertions}
 }
 
 func TestRunAssertions_RecordsEveryPass(t *testing.T) {
@@ -300,7 +300,7 @@ func TestAssertionResults_SerializeInPayload(t *testing.T) {
 	}
 	// Mirror how the result is held: an interface value carrying the concrete type.
 	var held any = &node.RequestExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{AssertionResults: results},
+		AssertionResults: results,
 	}
 	encoded, err := json.Marshal(held)
 	if err != nil {

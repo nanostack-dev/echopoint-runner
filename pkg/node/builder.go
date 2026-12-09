@@ -8,7 +8,7 @@ import "github.com/nanostack-dev/echopoint-runner/pkg/spi"
 
 // NewRequest starts a request node with the given id.
 func NewRequest(id string) *RequestNode {
-	return &RequestNode{BaseNode: BaseNode{ID: id, NodeType: spi.KindRequest}}
+	return &RequestNode{ID: id, NodeType: spi.KindRequest}
 }
 
 // DisplayName sets the human-readable name.
@@ -81,8 +81,8 @@ func (n *RequestNode) Always() *RequestNode {
 // NewDelay starts a delay node that waits durationMs milliseconds.
 func NewDelay(id string, durationMs int) *DelayNode {
 	return &DelayNode{
-		BaseNode: BaseNode{ID: id, NodeType: spi.KindDelay},
-		Data:     DelayData{Duration: durationMs},
+		ID: id, NodeType: spi.KindDelay,
+		Data: DelayData{Duration: durationMs},
 	}
 }
 
