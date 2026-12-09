@@ -133,15 +133,13 @@ func (n *OutputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	}
 
 	return &OutputExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    spi.KindOutput,
-			Inputs:      ctx.Inputs,
-			Outputs:     outputs,
-			ExecutedAt:  time.Now(),
-		},
-		DurationMs: time.Since(startTime).Milliseconds(),
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    spi.KindOutput,
+		Inputs:      ctx.Inputs,
+		Outputs:     outputs,
+		ExecutedAt:  time.Now(),
+		DurationMs:  time.Since(startTime).Milliseconds(),
 	}, nil
 }
 

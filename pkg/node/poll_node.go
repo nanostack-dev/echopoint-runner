@@ -285,20 +285,18 @@ func (n *PollNode) successResult(
 	startedAt time.Time,
 ) *PollExecutionResult {
 	result := &PollExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    spi.KindPoll,
-			Inputs:      inputs,
-			Outputs: map[string]any{
-				"attempts": attempt,
-				"result":   cloneMap(finalOutputs),
-			},
-			AssertionResults: assertionResults,
-			ExecutedAt:       time.Now(),
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    spi.KindPoll,
+		Inputs:      inputs,
+		Outputs: map[string]any{
+			"attempts": attempt,
+			"result":   cloneMap(finalOutputs),
 		},
-		Attempts:   attempt,
-		DurationMs: time.Since(startedAt).Milliseconds(),
+		AssertionResults: assertionResults,
+		ExecutedAt:       time.Now(),
+		Attempts:         attempt,
+		DurationMs:       time.Since(startedAt).Milliseconds(),
 	}
 	log.Info().
 		Str("nodeID", n.GetID()).

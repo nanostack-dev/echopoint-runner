@@ -11,8 +11,8 @@ import (
 // snapshot missing one is its fault and stays a runner-level error.
 func TestModuleNode_MissingReferencedFlowIsNotUserError(t *testing.T) {
 	n := &node.ModuleNode{
-		BaseNode: node.BaseNode{ID: "module-1", NodeType: spi.KindModule},
-		Data:     node.ModuleData{FlowID: "missing-flow"},
+		ID: "module-1", NodeType: spi.KindModule,
+		Data: node.ModuleData{FlowID: "missing-flow"},
 	}
 
 	_, err := n.Execute(spi.ExecutionContext{ModuleExecutor: &fakePollExecutor{}})

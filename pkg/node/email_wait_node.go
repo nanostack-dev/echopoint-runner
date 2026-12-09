@@ -387,14 +387,12 @@ func (n *EmailWaitNode) executeExpectations(
 		return failed, fetchErr
 	}
 	return &EmailWaitExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    spi.KindEmailWait,
-			Inputs:      ctx.Inputs,
-			Outputs:     map[string]any{outputReceived: countReceived(outcomes)},
-			ExecutedAt:  time.Now(),
-		},
+		NodeID:       n.GetID(),
+		DisplayName:  n.GetDisplayName(),
+		NodeType:     spi.KindEmailWait,
+		Inputs:       ctx.Inputs,
+		Outputs:      map[string]any{outputReceived: countReceived(outcomes)},
+		ExecutedAt:   time.Now(),
 		DurationMs:   time.Since(startTime).Milliseconds(),
 		Expectations: outcomes,
 	}, nil
@@ -407,17 +405,15 @@ func (n *EmailWaitNode) successResult(
 	startedAt time.Time,
 ) *EmailWaitExecutionResult {
 	result := &EmailWaitExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:           n.GetID(),
-			DisplayName:      n.GetDisplayName(),
-			NodeType:         spi.KindEmailWait,
-			Inputs:           inputs,
-			Outputs:          message.outputs(),
-			AssertionResults: truncateActuals(assertionResults),
-			ExecutedAt:       time.Now(),
-		},
-		DurationMs:   time.Since(startedAt).Milliseconds(),
-		assertionCtx: message.assertionContext(),
+		NodeID:           n.GetID(),
+		DisplayName:      n.GetDisplayName(),
+		NodeType:         spi.KindEmailWait,
+		Inputs:           inputs,
+		Outputs:          message.outputs(),
+		AssertionResults: truncateActuals(assertionResults),
+		ExecutedAt:       time.Now(),
+		DurationMs:       time.Since(startedAt).Milliseconds(),
+		assertionCtx:     message.assertionContext(),
 	}
 	log.Info().
 		Str("nodeID", n.GetID()).
@@ -436,17 +432,15 @@ func (n *EmailWaitNode) errorResult(
 		errCode = emailWaitFailedCode
 	}
 	return &EmailWaitExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    spi.KindEmailWait,
-			Inputs:      inputs,
-			Error:       err,
-			ErrorMsg:    &errMsg,
-			ErrorCode:   &errCode,
-			ExecutedAt:  time.Now(),
-		},
-		DurationMs: time.Since(startedAt).Milliseconds(),
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    spi.KindEmailWait,
+		Inputs:      inputs,
+		Error:       err,
+		ErrorMsg:    &errMsg,
+		ErrorCode:   &errCode,
+		ExecutedAt:  time.Now(),
+		DurationMs:  time.Since(startedAt).Milliseconds(),
 	}
 }
 

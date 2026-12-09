@@ -250,16 +250,14 @@ func (n *WebhookWaitNode) successResult(
 	startedAt time.Time,
 ) *WebhookWaitExecutionResult {
 	result := &WebhookWaitExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:           n.GetID(),
-			DisplayName:      n.GetDisplayName(),
-			NodeType:         spi.KindWebhookWait,
-			Inputs:           inputs,
-			Outputs:          item.outputs(),
-			AssertionResults: assertionResults,
-			ExecutedAt:       time.Now(),
-		},
-		DurationMs: time.Since(startedAt).Milliseconds(),
+		NodeID:           n.GetID(),
+		DisplayName:      n.GetDisplayName(),
+		NodeType:         spi.KindWebhookWait,
+		Inputs:           inputs,
+		Outputs:          item.outputs(),
+		AssertionResults: assertionResults,
+		ExecutedAt:       time.Now(),
+		DurationMs:       time.Since(startedAt).Milliseconds(),
 	}
 	log.Info().
 		Str("nodeID", n.GetID()).
@@ -281,18 +279,16 @@ func (n *WebhookWaitNode) errorResult(
 		errCode = "WEBHOOK_WAIT_FAILED"
 	}
 	return &WebhookWaitExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:           n.GetID(),
-			DisplayName:      n.GetDisplayName(),
-			NodeType:         spi.KindWebhookWait,
-			Inputs:           inputs,
-			Error:            err,
-			ErrorMsg:         &errMsg,
-			ErrorCode:        &errCode,
-			AssertionResults: assertionResults,
-			ExecutedAt:       time.Now(),
-		},
-		DurationMs: time.Since(startedAt).Milliseconds(),
+		NodeID:           n.GetID(),
+		DisplayName:      n.GetDisplayName(),
+		NodeType:         spi.KindWebhookWait,
+		Inputs:           inputs,
+		Error:            err,
+		ErrorMsg:         &errMsg,
+		ErrorCode:        &errCode,
+		AssertionResults: assertionResults,
+		ExecutedAt:       time.Now(),
+		DurationMs:       time.Since(startedAt).Milliseconds(),
 	}
 }
 

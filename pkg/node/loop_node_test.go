@@ -55,8 +55,8 @@ func cannedResult(outputs map[string]any) *spi.FlowExecutionResult {
 func newLoopNode(t *testing.T, data node.LoopData) *node.LoopNode {
 	t.Helper()
 	return &node.LoopNode{
-		BaseNode: node.BaseNode{ID: "loop1", DisplayName: "Loop", NodeType: spi.KindLoop},
-		Data:     data,
+		ID: "loop1", DisplayName: "Loop", NodeType: spi.KindLoop,
+		Data: data,
 	}
 }
 

@@ -345,10 +345,9 @@ func (g *graph) parseEmail(node *dslNode, body *yaml.Node) {
 	if !ok {
 		return
 	}
-	spec := &mailSpec{hookSpec: hookSpec{
+	spec := &mailSpec{
 		timeout: g.takePositive(node, m, "timeout_ms"),
-		settle:  g.takeNonNegative(node, m, "settle_ms"),
-	}}
+		settle:  g.takeNonNegative(node, m, "settle_ms")}
 	if spec.timeout != nil && *spec.timeout > maxEmailWaitTimeoutMs {
 		g.add(Error, m.keyLine("timeout_ms"),
 			"node %q timeout_ms must not exceed %d, the inbox address lifetime", node.id, maxEmailWaitTimeoutMs)

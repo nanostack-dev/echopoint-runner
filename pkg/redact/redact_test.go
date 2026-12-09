@@ -455,10 +455,10 @@ func TestLearnOutput_DropsTheResponseOfTheNodeThatProducedAWithheldValue(t *test
 	redactor.LearnOutput("mint", "pin", "4821")
 
 	got := decodeObject(t, redactor.Result(&requestResult{
-		BaseExecutionResult: spi.BaseExecutionResult{NodeID: "mint", NodeType: "request", DisplayName: "Mint"},
-		StatusCode:          201,
-		Body:                []byte(`{"pin":"4821"}`),
-		URL:                 "https://api.example.com/pin/4821",
+		NodeID: "mint", NodeType: "request", DisplayName: "Mint",
+		StatusCode: 201,
+		Body:       []byte(`{"pin":"4821"}`),
+		URL:        "https://api.example.com/pin/4821",
 	}))
 
 	for _, dropped := range []string{"response_body", "request_url"} {
@@ -476,9 +476,9 @@ func TestLearnOutput_KeepsTheResponseOfANodeWhoseValuesWereAllLearned(t *testing
 	redactor.LearnOutput("mint", "jwt", "minted-token")
 
 	got := decodeObject(t, redactor.Result(&requestResult{
-		BaseExecutionResult: spi.BaseExecutionResult{NodeID: "mint", NodeType: "request"},
-		StatusCode:          201,
-		URL:                 "https://api.example.com/token",
+		NodeID: "mint", NodeType: "request",
+		StatusCode: 201,
+		URL:        "https://api.example.com/token",
 	}))
 	if got["request_url"] != "https://api.example.com/token" {
 		t.Errorf("a node whose secrets are masked by value keeps its detail: %v", got)
@@ -575,17 +575,13 @@ func TestLearnOutput_MasksANumericValueReportedAsAJSONNumber(t *testing.T) {
 	redactor.LearnOutput("mint", "num", float64(123456))
 
 	mint := decodeObject(t, redactor.Result(&requestResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID: "mint", NodeType: "request",
-			Outputs: map[string]any{"num": float64(123456), "other": float64(1234567)},
-		},
-		Body: []byte(`{"num":123456}`),
+		NodeID: "mint", NodeType: "request",
+		Outputs: map[string]any{"num": float64(123456), "other": float64(1234567)},
+		Body:    []byte(`{"num":123456}`),
 	}))
 	consumer := decodeObject(t, redactor.Result(&bodyResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID: "read", NodeType: "request",
-			Inputs: map[string]any{"mint.num": float64(123456)},
-		},
+		NodeID: "read", NodeType: "request",
+		Inputs:      map[string]any{"mint.num": float64(123456)},
 		RequestBody: map[string]any{"typed": int64(123456)},
 	}))
 	flowResult := redactor.FlowResult(&spi.FlowExecutionResult{
@@ -628,14 +624,12 @@ func TestResult_KeepsTheNumbersTheRunnerWritesWhenTheyEqualANumericSecret(t *tes
 	redactor.LearnOutput("mint", "num", float64(123456))
 
 	got := decodeObject(t, redactor.Result(&timedResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID: "read", NodeType: "request",
-			HTTPCalls: []spi.HTTPCallGroup{{
-				NodeID: "read", Host: "api.example.com",
-				OffsetsMs: []int64{0}, DurationsMs: []int64{123456},
-				StatusCodes: []int{200}, ResponseBytes: []int64{123456},
-			}},
-		},
+		NodeID: "read", NodeType: "request",
+		HTTPCalls: []spi.HTTPCallGroup{{
+			NodeID: "read", Host: "api.example.com",
+			OffsetsMs: []int64{0}, DurationsMs: []int64{123456},
+			StatusCodes: []int{200}, ResponseBytes: []int64{123456},
+		}},
 		DurationMs: 123456,
 	}))
 

@@ -43,7 +43,7 @@ func resettingServer(t *testing.T, resets int32) (*httptest.Server, *atomic.Int3
 func runRequest(t *testing.T, method, url string, headers map[string]string) (*httpcall.Collector, error) {
 	t.Helper()
 	reqNode := &node.RequestNode{
-		BaseNode: node.BaseNode{ID: "call", NodeType: spi.KindRequest},
+		ID: "call", NodeType: spi.KindRequest,
 		Data: node.RequestData{
 			Method: method, URL: url, Headers: headers, Body: map[string]any{"a": 1}, Timeout: 5000,
 		},
