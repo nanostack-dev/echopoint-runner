@@ -1,6 +1,8 @@
 module github.com/nanostack-dev/echopoint-runner
 
-go 1.26.10
+go 1.27
+
+toolchain go1.27.5
 
 require (
 	github.com/PuerkitoBio/goquery v1.13.0
