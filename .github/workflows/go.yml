@@ -177,3 +177,26 @@ jobs:
         {"service":"echopoint-runner","environment":"dev","promote_to_prod":true,"source_repository":"${{ github.repository }}","source_ref":"${{ github.sha }}","image_repository":"ghcr.io/${{ github.repository_owner }}/echopoint-runner","image_tag":"${{ needs.docker-push.outputs.deploy_image_tag }}","git_sha":"${{ github.sha }}"}
     secrets:
       DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+
+  # A failed main run means no image and, before Release waited for this
+  # workflow, a released tag with no image (docs/postmortems/2026-12-09-release-tagged-red-main.md).
+  alert-main-failure:
+    name: Alert Mattermost on a failed main run
+    runs-on: ubuntu-latest
+    needs: [lint-runner, tests-runner, docker-push, dispatch-deploy-dev]
+    if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Post to ci-cd
+        env:
+          CICD_WEBHOOK: ${{ secrets.CI_CD_MATTERMOST_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CICD_WEBHOOK:-}" ]]; then
+            echo "::warning::No Mattermost webhook; failure alert not sent."
+            exit 0
+          fi
+          jq -nc --arg url "$RUN_URL" --arg sha "${SHA:0:7}" \
+            '{text: ("🚨 **echopoint-runner main CI failed** at `" + $sha + "`. No image or deploy for this commit; do not pin a tag from it.\n" + $url)}' \
+            | curl -fsS -H 'Content-Type: application/json' -d @- "$CICD_WEBHOOK"
