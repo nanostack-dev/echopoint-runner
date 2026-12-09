@@ -222,6 +222,7 @@ func (g *graph) parseNode(id string, m ymap) *dslNode {
 		}
 		node.expects = checks
 		g.checkIntegrationExpects(node, exp.Line)
+		g.checkDatabaseExpects(node, exp.Line)
 	}
 	if node.kind == kindAssert && !hadExpect {
 		g.add(Error, node.line, "node %q assert needs an expect", id)

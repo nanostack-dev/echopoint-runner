@@ -10,6 +10,8 @@ A database step runs only on a self-hosted runner or the CLI. On a Cloud job (`C
 - A value reaches the database only as a bound parameter or argument, never as SQL or command text.
 - A statement or command is never retried once it was sent. An outcome the runner cannot know fails the step with `DATABASE_OUTCOME_UNKNOWN`. The nodes retry nothing themselves; the opt-in `runner.Retry` middleware would re-run any node that returns an error, so a caller must not install it for flows with database steps. Nothing in this repository installs it; the CLI, which embeds the runner, is not verified here.
 
+The flow file writes these nodes as `postgres:` and `redis:` ([flow files](flow-files.md#database-steps)). The stored shape has `statement` or `command`, `params` or `args`, `timeout_ms` and `integration.id`; `url` and `writes_allowed` are filled at launch.
+
 ## postgres node
 
 | Field | Meaning |
