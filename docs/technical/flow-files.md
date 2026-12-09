@@ -14,6 +14,41 @@ A `request` node takes `method`, `url`, `headers`, `query`, `body`, `body_encodi
 
 A CLI that embeds a flowdsl older than this field refuses a file that carries it with `node "<id>": unknown field "body_encoding"`. Before this field, decompile dropped it, so a pulled and pushed form-body flow sent JSON.
 
+## Database steps
+
+A `postgres` or `redis` node is a [database step](database-nodes.md). The file names the database package and the statement or command; launch fills the connection URL and whether writes are allowed from the database connection, so neither belongs in the file.
+
+```yaml
+nodes:
+  save:
+    postgres:
+      database: postgres        # optional, default postgres; stored as data.integration.id
+      statement: INSERT INTO users (email) VALUES ($1) RETURNING id
+      params: ["{{$email}}"]
+      timeout_ms: 5000          # optional, 1 to 60000
+    expect: ["$.rows_affected equals 1"]
+    outputs:
+      id: $.rows[0].id
+    next: cache
+  cache:
+    redis:
+      database: valkey          # optional, default redis
+      command: SET
+      args: ["user:{{save.id}}", "{{$email}}"]
+    expect: ["$.reply equals OK"]
+```
+
+`save` compiles to this node (`cache` is the same shape with `command`, `args` and `type: "redis"`):
+
+```json
+{"id":"save","type":"postgres","display_name":"save","run_when":"on_success",
+ "assertions":[{"extractor_type":"json_path","extractor_data":{"path":"$.rows_affected"},"operator_type":"equals","operator_data":{"value":"1"}}],
+ "outputs":[{"name":"id","extractor":{"type":"json_path","path":"$.rows[0].id"}}],
+ "data":{"integration":{"id":"postgres"},"params":["{{$email}}"],"statement":"INSERT INTO users (email) VALUES ($1) RETURNING id","timeout_ms":5000}}
+```
+
+Compile refuses a `statement` or `command` that is missing or contains `{{` (pass values in `params` or `args`), a `url` or `writes_allowed` key, a `timeout_ms` that is not 1 to 60000, `params` or `args` that is not a list, and a `status` check (a database step has no status code; assert on a result path). The node publishes `rows_affected`, `rows`, `command` and `rows_truncated` (postgres) or `reply` (redis) for `{{node.name}}` references, whether or not the file lists them. Decompile leaves out `database` when it is the default. Wire types: [`wire/types.go`](../../pkg/flowdsl/wire/types.go); tests: [`database_test.go`](../../pkg/flowdsl/database_test.go).
+
 ## Flow header: absent and empty differ
 
 `description` and `tags` lower only when the file writes them. An absent key leaves `description` and `tags` out of the create request. A key written empty (`description: ""`, a YAML null such as `description:` or `description: ~`, or `tags: []`) lowers to `"description": ""` (on the request and its `flow_definition`) and `"tags": []`, so an update can tell "clear it" from "keep it". Only `tags: []` clears tags: a YAML null `tags:` or `tags: ~` is the compile error `tags: line N: expected a list`, because a stray empty key that cleared tags could drop a flow from a tag-selected monitor. `role` needs no empty form: write `role: test` to stop a flow being a function.

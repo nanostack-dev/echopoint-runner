@@ -471,13 +471,32 @@ func sealedEmailOutput(name string) bool {
 	return false
 }
 
-// maskEmailOutputs masks the body-carrying outputs of a sealed email wait.
-func maskEmailOutputs(fields map[string]any) {
-	if fmt.Sprint(fields["node_type"]) != string(spi.KindEmailWait) {
-		return
+// sealedDatabaseOutputs names the outputs of a database node that carry what the
+// statement or command returned: a withheld value of that node came from it.
+func sealedDatabaseOutputs(kind spi.Kind) []string {
+	if kind == spi.KindPostgres {
+		return []string{"rows"}
 	}
+	if kind == spi.KindRedis {
+		return []string{"reply"}
+	}
+	return nil
+}
+
+// maskEmailOutputs masks the body-carrying outputs of a sealed email wait and
+// the returned data of a sealed database node.
+func maskEmailOutputs(fields map[string]any) {
+	kind := spi.Kind(fmt.Sprint(fields["node_type"]))
 	outputs, ok := fields["outputs"].(map[string]any)
 	if !ok {
+		return
+	}
+	for _, name := range sealedDatabaseOutputs(kind) {
+		if _, present := outputs[name]; present {
+			outputs[name] = Mask
+		}
+	}
+	if kind != spi.KindEmailWait {
 		return
 	}
 	for name := range outputs {

@@ -35,6 +35,8 @@ func (g *graph) parseKind(node *dslNode, key string, body *yaml.Node) {
 		g.parseSSE(node, body)
 	case kindIntegration:
 		g.parseIntegration(node, body)
+	case kindPostgres, kindRedis:
+		g.parseDatabase(node, body)
 	case kindInput:
 		g.parseInput(node, body)
 	case kindOutput:
@@ -466,7 +468,8 @@ func countTrue(flags ...bool) int {
 
 func outputsAllowed(kind string) bool {
 	switch kind {
-	case kindRequest, kindModule, kindAssert, kindWebhook, kindEmail, kindSSE, kindIntegration:
+	case kindRequest, kindModule, kindAssert, kindWebhook, kindEmail, kindSSE, kindIntegration,
+		kindPostgres, kindRedis:
 		return true
 	default:
 		return false

@@ -62,6 +62,14 @@ const CapabilityEmailWait = "email_wait"
 // `input` and `output` contract nodes (ADR-0037).
 const CapabilityContractNodes = "contract_nodes"
 
+// CapabilityPostgresNode declares that this runner runs `postgres` nodes: one
+// statement on a customer's private PostgreSQL, from a self-hosted runner.
+const CapabilityPostgresNode = "postgres_node"
+
+// CapabilityRedisNode declares that this runner runs `redis` nodes: one command
+// on a customer's private Redis or Valkey, from a self-hosted runner.
+const CapabilityRedisNode = "redis_node"
+
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
 	return []string{
@@ -69,6 +77,8 @@ func Capabilities() []string {
 		CapabilityFormBody,
 		CapabilityEmailWait,
 		CapabilityContractNodes,
+		CapabilityPostgresNode,
+		CapabilityRedisNode,
 	}
 }
 

@@ -103,6 +103,7 @@ func setup() {
 }
 
 func teardown() {
+	terminateDatabaseContainers()
 	if wiremockContainer != nil {
 		if termErr := testcontainers.TerminateContainer(wiremockContainer); termErr != nil {
 			log.Error().Err(termErr).Msg("Failed to terminate wiremock container")

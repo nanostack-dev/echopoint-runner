@@ -144,6 +144,10 @@ func lowerNode(n *dslNode) (wire.FlowNode, error) {
 		return lowerSSE(n)
 	case kindIntegration:
 		return lowerIntegration(n)
+	case kindPostgres:
+		return lowerPostgres(n)
+	case kindRedis:
+		return lowerRedis(n)
 	case kindInput:
 		return lowerInput(n)
 	case kindOutput:
