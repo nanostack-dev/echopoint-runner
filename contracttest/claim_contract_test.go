@@ -1,4 +1,4 @@
-package controlplane_test
+package contracttest_test
 
 import (
 	"bytes"

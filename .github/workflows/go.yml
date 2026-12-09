@@ -61,6 +61,14 @@ jobs:
           skip-cache: true
           skip-save-cache: true
 
+      - uses: golangci/golangci-lint-action@v9.3.0
+        with:
+          version: v2.14.0
+          working-directory: contracttest
+          args: --timeout 5m --path-mode=abs
+          skip-cache: true
+          skip-save-cache: true
+
   tests-runner:
     name: Test echopoint-runner
     runs-on: ubuntu-latest
@@ -89,7 +97,8 @@ jobs:
       - name: Claim matches the prod Echopoint API
         env:
           ECHOPOINT_OPENAPI_URL: https://api.echopoint.dev/openapi.yaml
-        run: gotestsum --format github-actions -- -count=1 -run '^TestClaimBodyMatchesEchopointSpec$' ./internal/controlplane/
+        working-directory: contracttest
+        run: gotestsum --format github-actions -- -count=1 ./...
 
       - name: Test flow file compiler
         working-directory: pkg/flowdsl
