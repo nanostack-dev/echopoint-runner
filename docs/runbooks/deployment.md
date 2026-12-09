@@ -1,12 +1,12 @@
 # Deployment and publication
 
-There are two independent release paths, defined in [release.yml](../../.github/workflows/release.yml) and [go.yml](../../.github/workflows/go.yml).
+There are two release paths, defined in [release.yml](../../.github/workflows/release.yml) and [go.yml](../../.github/workflows/go.yml).
 
-Every push to `main` creates the next minor semver tag and runs GoReleaser, including `docs:` commits. [GoReleaser](../../.goreleaser.yml) publishes platform archives and checksums; changelog exclusions do not suppress releases. Verify the release workflow and expected tag/assets after merge.
+A `main` commit whose `Go Build and Test` run passed gets the next minor semver tag, and GoReleaser runs on that tag. A push that changes only files outside `go.yml`'s paths filter (docs, for example) starts no test run and releases nothing; release it by hand with `workflow_dispatch` if a consumer needs it. [GoReleaser](../../.goreleaser.yml) publishes platform archives and checksums; changelog exclusions do not suppress releases. Verify the release workflow and expected tag/assets after merge.
 
-Go/runtime changes selected by `go.yml` additionally run lint/tests, build the container and dispatch an immutable `main-<short-sha>` image to `nanostack-dev/infra` for development deployment with production promotion requested. Documentation-only changes do not select that path. Verify the infra router's deployment result and a representative flow; a module release is not proof of service rollout. Deployment stacks and runtime health verification belong to [infra](https://github.com/nanostack-dev/infra).
+Go/runtime changes selected by `go.yml` run lint/tests, build the container and dispatch an immutable `main-<short-sha>` image to `nanostack-dev/infra` for development deployment with production promotion requested. Documentation-only changes do not select that path. Verify the infra router's deployment result and a representative flow; a module release is not proof of service rollout. Deployment stacks and runtime health verification belong to [infra](https://github.com/nanostack-dev/infra).
 
-After a merge, confirm the `Go Build and Test` run on that main commit is green and that the runner services log `app.commit` `main-<short-sha>` before a consumer pins the new tag: the Release workflow tags without waiting for the tests, so a red test leaves a released version with no image ([postmortem](../postmortems/2026-11-19-rejected-lease-test-race.md)).
+After a merge, confirm that the runner services log `app.commit` `main-<short-sha>` before a consumer pins the new tag. Before 2026-12-09 the Release workflow tagged every push without waiting for the tests, and twice released a version from a red main ([2026-11-19](../postmortems/2026-11-19-rejected-lease-test-race.md), [2026-12-09](../postmortems/2026-12-09-release-tagged-red-main.md)).
 
 For library consumers, use the actual released version in each consumer checkout:
 
