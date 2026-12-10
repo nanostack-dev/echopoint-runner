@@ -47,7 +47,17 @@ nodes:
  "data":{"integration":{"id":"postgres"},"params":["{{$email}}"],"statement":"INSERT INTO users (email) VALUES ($1) RETURNING id","timeout_ms":5000}}
 ```
 
-Compile refuses a `statement` or `command` that is missing or contains `{{` (pass values in `params` or `args`), a `url` or `writes_allowed` key, a `timeout_ms` that is not 1 to 60000, `params` or `args` that is not a list, and a `status` check (a database step has no status code; assert on a result path). The node publishes `rows_affected`, `rows`, `command` and `rows_truncated` (postgres) or `reply` (redis) for `{{node.name}}` references, whether or not the file lists them. Decompile leaves out `database` when it is the default. Wire types: [`wire/types.go`](../../pkg/flowdsl/wire/types.go); tests: [`database_test.go`](../../pkg/flowdsl/database_test.go).
+A postgres `statement` is written in one of two styles: `$1`..`$n` placeholders with `params`, as above, or inline values with no `params`:
+
+```yaml
+  save:
+    postgres:
+      statement: INSERT INTO users (email, note) VALUES ({{$email}}, 'from {{signup.id}}') RETURNING id
+```
+
+The file and the stored node keep the statement as written; Echopoint turns each inline value into a bound `$n` parameter at launch with [`sqltemplate.Lower`](../../pkg/flowdsl/sqltemplate/sqltemplate.go), so the runner receives `VALUES ($1, $2)` and `params` `["{{$email}}", "from {{signup.id}}"]`. A quoted literal that holds a template becomes one parameter with the literal's text; the same template used twice reuses its placeholder. Compile lowers the statement only to check it, and its references are checked like any other. It refuses inline values together with `params`, a statement that mixes `$n` with inline values, and a template inside a quoted name, a dollar-quoted body, an `E''`, `U&''`, `B''` or `X''` string or a comment, or one that is part of a name (`tbl_{{x}}`), with the line and column. Tests: [`sqltemplate_test.go`](../../pkg/flowdsl/sqltemplate/sqltemplate_test.go).
+
+Compile refuses a `statement` or `command` that is missing, a `command` that contains `{{` (pass values in `args`), a `url` or `writes_allowed` key, a `timeout_ms` that is not 1 to 60000, `params` or `args` that is not a list, and a `status` check (a database step has no status code; assert on a result path). The node publishes `rows_affected`, `rows`, `command` and `rows_truncated` (postgres) or `reply` (redis) for `{{node.name}}` references, whether or not the file lists them. Decompile leaves out `database` when it is the default. Wire types: [`wire/types.go`](../../pkg/flowdsl/wire/types.go); tests: [`database_test.go`](../../pkg/flowdsl/database_test.go).
 
 ## Flow header: absent and empty differ
 

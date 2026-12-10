@@ -568,9 +568,7 @@ func nodeTexts(n *dslNode) []string {
 			}
 		}
 	}
-	if n.db != nil {
-		add(n.db.args)
-	}
+	texts = append(texts, databaseTexts(n)...)
 	add(pairValues(n.vars))
 	if n.assert != nil && n.assert.set {
 		add(n.assert.target)
@@ -640,4 +638,19 @@ func collectStrings(value any, out *[]string) {
 			collectStrings(item, out)
 		}
 	}
+}
+
+// databaseTexts are the template sources of a database step: its params or
+// args and, for postgres, the statement, whose inline {{ }} values become
+// params at launch.
+func databaseTexts(n *dslNode) []string {
+	if n.db == nil {
+		return nil
+	}
+	var texts []string
+	collectStrings(n.db.args, &texts)
+	if n.kind == kindPostgres {
+		texts = append(texts, n.db.text)
+	}
+	return texts
 }

@@ -208,7 +208,13 @@ func TestDatabaseNodeErrors(t *testing.T) {
 	}{
 		{"statement required", "postgres:\n      params: [1]", `needs statement`},
 		{"command required", "redis:\n      args: [k]", `needs command`},
-		{"template in the statement", "postgres:\n      statement: SELECT {{x}}", "pass values in params"},
+		{
+			"template in a quoted name",
+			"postgres:\n      statement: SELECT * FROM \"{{x}}\"",
+			"a quoted name cannot hold a template",
+		},
+		{"inline values with params", "postgres:\n      statement: SELECT {{x}}\n      params: [1]", "not both"},
+		{"placeholders with inline values", "postgres:\n      statement: SELECT $1, {{x}}", "mixes $n"},
 		{"template in the command", "redis:\n      command: \"GET {{x}}\"", "pass values in args"},
 		{
 			"url is filled by launch",
@@ -239,5 +245,60 @@ func TestDatabaseNodeErrors(t *testing.T) {
 				t.Errorf("want %q in:\n%s", tt.want, errs)
 			}
 		})
+	}
+}
+
+const inlineYAML = `
+name: inline-records
+nodes:
+  signup:
+    request:
+      method: post
+      url: https://api.example/users
+    outputs:
+      id: $.id
+    next: save
+  save:
+    postgres:
+      statement: |-
+        INSERT INTO accounts (id, email, note)
+        VALUES ({{signup.id}}, {{$email}}, 'from {{signup.id}}') RETURNING id
+    expect: ["$.rows_affected equals 1"]
+`
+
+func TestInlineStatementIsStoredAsWritten(t *testing.T) {
+	nodes := databaseNodes(t, inlineYAML)
+	data, _ := nodes["save"]["data"].(map[string]any)
+	want := "INSERT INTO accounts (id, email, note)\nVALUES ({{signup.id}}, {{$email}}, 'from {{signup.id}}') RETURNING id"
+	if data["statement"] != want {
+		t.Errorf("statement %q, want %q", data["statement"], want)
+	}
+	if _, ok := data["params"]; ok {
+		t.Errorf("an inline statement stores no params: %v", data["params"])
+	}
+}
+
+func TestInlineStatementRoundTrips(t *testing.T) {
+	out := compileOne(t, inlineYAML)
+	if errs := out.Errors(); len(errs) > 0 {
+		t.Fatalf("compile: %s", joinDiags(errs))
+	}
+	raw, err := json.Marshal(out.Flows[0].Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRoundTrip(t, storedJSON(t, raw))
+}
+
+func TestInlineStatementReferencesAreChecked(t *testing.T) {
+	bad := compileOne(t, `
+name: refs
+nodes:
+  save:
+    postgres:
+      statement: SELECT {{nobody.id}}
+`)
+	if !strings.Contains(joinDiags(bad.Errors()), "nobody") {
+		t.Fatalf("an unknown reference in an inline statement must be reported: %s", joinDiags(bad.Errors()))
 	}
 }
