@@ -185,7 +185,15 @@ func TestClaimNextDeclaresTheCapabilitiesOfThisBuild(t *testing.T) {
 	assert.Equal(t, "runner-1", body["runner_id"])
 	assert.Equal(
 		t,
-		[]any{"secret_outputs", "form_body", "email_wait", "contract_nodes", "postgres_node", "redis_node"},
+		[]any{
+			"secret_outputs",
+			"form_body",
+			"email_wait",
+			"contract_nodes",
+			"postgres_node",
+			"redis_node",
+			"postgres_rollback",
+		},
 		body["capabilities"],
 	)
 }

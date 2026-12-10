@@ -70,6 +70,11 @@ const CapabilityPostgresNode = "postgres_node"
 // on a customer's private Redis or Valkey, from a self-hosted runner.
 const CapabilityRedisNode = "redis_node"
 
+// CapabilityPostgresRollback declares that this runner runs a `postgres` node
+// whose transaction is rollback inside a transaction it always rolls back. An
+// older runner would run the statement and keep its writes.
+const CapabilityPostgresRollback = "postgres_rollback"
+
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
 	return []string{
@@ -79,6 +84,7 @@ func Capabilities() []string {
 		CapabilityContractNodes,
 		CapabilityPostgresNode,
 		CapabilityRedisNode,
+		CapabilityPostgresRollback,
 	}
 }
 

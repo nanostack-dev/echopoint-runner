@@ -26,6 +26,9 @@ const (
 	// postgresCloseTimeout bounds the goodbye to the server after a step.
 	postgresCloseTimeout = 2 * time.Second
 	postgresAppName      = "echopoint-runner"
+	// PostgresTransactionRollback runs the statement in a transaction that is
+	// always rolled back: a step run's preview keeps nothing.
+	PostgresTransactionRollback = "rollback"
 )
 
 // PostgresData configures one SQL statement on a customer's PostgreSQL.
@@ -41,6 +44,10 @@ type PostgresData struct {
 	// read-only.
 	WritesAllowed bool `json:"writes_allowed"`
 	TimeoutMs     int  `json:"timeout_ms"`
+	// Transaction is set only by an Echopoint step run, to "rollback": the
+	// statement runs in a transaction that is always rolled back, and the
+	// result reports rolled_back. A flow launch never sets it.
+	Transaction string `json:"transaction,omitempty"`
 }
 
 // PostgresNode runs one statement on a customer's private PostgreSQL, on a
@@ -78,6 +85,8 @@ func (n *PostgresNode) Validate() error {
 			"postgres node %s: statement must not contain {{ }} templates; pass values as params and use $1, $2",
 			n.GetID(),
 		)
+	case n.Data.Transaction != "" && n.Data.Transaction != PostgresTransactionRollback:
+		return fmt.Errorf("postgres node %s: transaction must be %q or absent", n.GetID(), PostgresTransactionRollback)
 	}
 	if err := validateDatabaseTimeout(fmt.Sprintf("postgres node %s", n.GetID()), n.Data.TimeoutMs); err != nil {
 		return err
@@ -122,6 +131,9 @@ type PostgresExecutionResult struct {
 	RowsTruncated bool   `json:"rows_truncated"`
 	Command       string `json:"command"`
 	DurationMs    int64  `json:"duration_ms"`
+	// RolledBack reports a preview: the statement ran in a transaction that
+	// was rolled back, so nothing it wrote was kept.
+	RolledBack bool `json:"rolled_back,omitempty"`
 
 	// assertionCtx reads the body of the statement's outcome. It is never
 	// serialized.
@@ -194,6 +206,7 @@ func (n *PostgresNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) 
 		RowsTruncated: outcome.truncated,
 		Command:       outcome.command,
 		DurationMs:    time.Since(startTime).Milliseconds(),
+		RolledBack:    n.rollsBack(),
 		assertionCtx:  extractors.NewValueResponseContext(outcome.body()),
 	}
 	log.Info().
@@ -264,13 +277,14 @@ func (n *PostgresNode) run(
 		_ = conn.Close(closeCtx)
 	}()
 
-	if !n.Data.WritesAllowed {
+	if begin, inTransaction := n.transactionStart(); inTransaction {
 		// A read-only step runs inside an explicit read-only transaction that is
 		// always rolled back. The session default alone can be switched off by
 		// the statement itself (a DO block that sets it and commits); inside a
 		// transaction block a DO block cannot commit, and the rollback undoes
-		// anything the read-only mode missed.
-		if _, beginErr := conn.Exec(stepCtx, "BEGIN READ ONLY"); beginErr != nil {
+		// anything the read-only mode missed. A rollback preview runs the same
+		// way with writes allowed: the statement writes, and nothing is kept.
+		if _, beginErr := conn.Exec(stepCtx, begin); beginErr != nil {
 			phase := postgresPhase{timedOut: stepCtx.Err() != nil, connectionClosed: conn.IsClosed()}
 			return postgresOutcome{}, classifyPostgresStatementError(beginErr, phase, secrets)
 		}
@@ -293,6 +307,27 @@ func (n *PostgresNode) run(
 		return postgresOutcome{}, classifyPostgresStatementError(queryErr, phase, secrets)
 	}
 	return outcome, nil
+}
+
+// rollsBack reports whether the statement runs in a transaction that is always
+// rolled back: every read-only step, and a rollback preview.
+func (n *PostgresNode) rollsBack() bool {
+	return n.Data.Transaction == PostgresTransactionRollback
+}
+
+// transactionStart is the statement that opens the step's transaction, if the
+// step runs in one. A read-only step opens a read-only one; a rollback preview
+// with writes allowed opens a read-write one; a writing step runs in
+// autocommit.
+func (n *PostgresNode) transactionStart() (string, bool) {
+	switch {
+	case !n.Data.WritesAllowed:
+		return "BEGIN READ ONLY", true
+	case n.rollsBack():
+		return "BEGIN", true
+	default:
+		return "", false
+	}
 }
 
 // postgresReadError marks a row the runner could not convert after the

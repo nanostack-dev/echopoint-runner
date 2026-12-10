@@ -20,6 +20,14 @@ func pgNode(id, statement string, writes bool, params ...any) map[string]any {
 	})
 }
 
+// pgPreview is a writing step that a step run previews with a rollback.
+func pgPreview(id, statement string, params []any, extra ...map[string]any) map[string]any {
+	return databaseNode(id, "postgres", map[string]any{
+		"url": "{{" + databaseURLInput + "}}", "statement": statement, "params": params, "writes_allowed": true,
+		"transaction": "rollback",
+	}, extra...)
+}
+
 func pgNodeWith(id, statement string, writes bool, params []any, extra ...map[string]any) map[string]any {
 	return databaseNode(id, "postgres", map[string]any{
 		"url": "{{" + databaseURLInput + "}}", "statement": statement, "params": params, "writes_allowed": writes,
@@ -100,6 +108,38 @@ func Test_PostgresNode_CoreOnTheConfiguredServer(t *testing.T) {
 		t.Skipf("%s is not set", postgresURLEnv)
 	}
 	postgresCore(t, databaseURL)
+}
+
+// A step run previews a writing statement: it runs, returns its rows and keeps
+// nothing (design database-step-editor-and-step-runs, A10).
+func Test_PostgresNode_RollbackPreviewKeepsNothing(t *testing.T) {
+	databaseURL := testutil.PostgresURL(t)
+	table := uniqueName()
+	createTable(t, databaseURL, table)
+
+	preview := runDatabaseFlow(t, databaseURL, pgPreview(
+		"preview", "INSERT INTO "+table+" (name, age) VALUES ($1, $2) RETURNING name", []any{"Ada", 42},
+		assertions(pathAssertion("$.rows[0].name", "Ada"), pathAssertion("$.rows_affected", 1)),
+	))
+	require.True(t, preview.result.Success, "preview failed: %s", preview.reported(t))
+	assert.Equal(t, true, preview.node(t, "preview")["rolled_back"])
+
+	failed := runDatabaseFlow(t, databaseURL, pgPreview(
+		"failed", "INSERT INTO "+table+" (name, age) VALUES ($1, $2)", []any{"Grace", "not a number"},
+	))
+	require.False(t, failed.result.Success)
+
+	committed := runDatabaseFlow(t, databaseURL, pgNode(
+		"committed", "INSERT INTO "+table+" (name) VALUES ($1)", true, "Linus",
+	))
+	require.True(t, committed.result.Success, "commit failed: %s", committed.reported(t))
+	assert.NotContains(t, committed.node(t, "committed"), "rolled_back", "a flow step reports no rollback")
+
+	count := runDatabaseFlow(t, databaseURL, pgNodeWith(
+		"count", "SELECT count(*)::int AS n, min(name) AS name FROM "+table, false, nil,
+		assertions(pathAssertion("$.rows[0].n", 1), pathAssertion("$.rows[0].name", "Linus")),
+	))
+	assert.True(t, count.result.Success, "only the committed row stays: %s", count.reported(t))
 }
 
 func Test_PostgresNode_ParamIsStoredLiterally(t *testing.T) {
