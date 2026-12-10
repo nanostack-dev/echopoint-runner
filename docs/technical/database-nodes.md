@@ -17,7 +17,7 @@ The flow file writes these nodes as `postgres:` and `redis:` ([flow files](flow-
 | Field | Meaning |
 | --- | --- |
 | `url` | Template. `postgres://` or `postgresql://`. |
-| `statement` | One SQL statement with `$1`..`$n` placeholders. Not a template: a statement containing `{{` is rejected when the flow is decoded, with a message that says to pass values as params. |
+| `statement` | One SQL statement with `$1`..`$n` placeholders. Not a template: a statement containing `{{` is rejected when the flow is decoded, with a message that says to pass values as params. A flow may store an inline statement (`VALUES ({{signup.email}})`); Echopoint lowers it to placeholders and params before a claim ([flow files](flow-files.md#database-steps)), so the runner never receives one. |
 | `params` | Each value is template-resolved like a request node's, then bound. `{{{ref}}}` (triple braces) keeps the referenced value's type; `{{ref}}` is text, so `{{insert.id}}` binds as text and the server converts it to the placeholder's type. A whole JSON number binds as an integer. |
 | `writes_allowed` | Default `false`. |
 | `timeout_ms` | Default 10000, at most 60000. Bounds the whole step: connect and statement. |

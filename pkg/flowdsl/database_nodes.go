@@ -3,6 +3,7 @@ package flowdsl
 import (
 	"strings"
 
+	"github.com/nanostack-dev/echopoint-runner/pkg/flowdsl/sqltemplate"
 	"github.com/nanostack-dev/echopoint-runner/pkg/flowdsl/wire"
 
 	"gopkg.in/yaml.v3"
@@ -45,14 +46,22 @@ func (g *graph) parseDatabase(node *dslNode, body *yaml.Node) {
 				node.kind, node.id, fallback)
 		}
 	}
+	textLine := m.keyLine(textKey)
 	spec.text = requireString(g, node, m, textKey)
-	if strings.Contains(spec.text, "{{") {
-		g.add(Error, m.keyLine(textKey),
-			"%s node %q: %s must not contain {{ }}: pass values in %s and use %s",
-			node.kind, node.id, textKey, argsKey, placeholderHint(node.kind))
-	}
 	if raw, exists := m.take(argsKey); exists {
 		spec.args = g.databaseArgs(node, argsKey, raw)
+	}
+	switch {
+	case node.kind == kindRedis && strings.Contains(spec.text, "{{"):
+		g.add(Error, textLine,
+			"redis node %q: command must not contain {{ }}: pass values in args and use the command alone",
+			node.id)
+	case node.kind == kindPostgres && sqltemplate.HasTemplates(spec.text):
+		// The statement is stored as written; Echopoint lowers it to $n and params
+		// at launch. Lowering here only checks that it can.
+		if _, _, err := sqltemplate.Lower(spec.text, spec.args); err != nil {
+			g.add(Error, textLine, "postgres node %q: statement: %s", node.id, err.Error())
+		}
 	}
 	spec.timeout = g.takePositive(node, m, "timeout_ms")
 	if spec.timeout != nil && *spec.timeout > maxDatabaseTimeoutMs {
@@ -60,13 +69,6 @@ func (g *graph) parseDatabase(node *dslNode, body *yaml.Node) {
 	}
 	g.rejectNodeFields(node.id, m)
 	node.db = spec
-}
-
-func placeholderHint(kind string) string {
-	if kind == kindRedis {
-		return "the command alone"
-	}
-	return "$1, $2 in the statement"
 }
 
 func (g *graph) databaseArgs(node *dslNode, key string, raw *yaml.Node) []any {
