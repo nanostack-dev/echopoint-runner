@@ -48,6 +48,12 @@ func TestPostgresNode_Validate(t *testing.T) {
 		{"negative timeout", `{"url":"{{DB}}","statement":"select 1","timeout_ms":-1}`, "timeout_ms"},
 		{"timeout too long", `{"url":"{{DB}}","statement":"select 1","timeout_ms":60001}`, "timeout_ms"},
 		{"timeout at the maximum", `{"url":"{{DB}}","statement":"select 1","timeout_ms":60000}`, ""},
+		{"rollback preview", `{"url":"{{DB}}","statement":"select 1","transaction":"rollback"}`, ""},
+		{
+			"unknown transaction",
+			`{"url":"{{DB}}","statement":"select 1","transaction":"commit"}`,
+			"transaction must be",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

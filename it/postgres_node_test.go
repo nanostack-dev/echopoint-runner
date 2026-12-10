@@ -1,15 +1,20 @@
 package it_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	testutil "github.com/nanostack-dev/echopoint-runner/it/shared"
+	"github.com/nanostack-dev/echopoint-runner/pkg/flow"
 	"github.com/nanostack-dev/echopoint-runner/pkg/redact"
+	"github.com/nanostack-dev/echopoint-runner/pkg/runner"
 )
 
 const postgresURLEnv = "ECHOPOINT_TEST_POSTGRES_URL"
@@ -18,6 +23,14 @@ func pgNode(id, statement string, writes bool, params ...any) map[string]any {
 	return databaseNode(id, "postgres", map[string]any{
 		"url": "{{" + databaseURLInput + "}}", "statement": statement, "params": params, "writes_allowed": writes,
 	})
+}
+
+// pgPreview is a writing step that a step run previews with a rollback.
+func pgPreview(id, statement string, params []any, extra ...map[string]any) map[string]any {
+	return databaseNode(id, "postgres", map[string]any{
+		"url": "{{" + databaseURLInput + "}}", "statement": statement, "params": params, "writes_allowed": true,
+		"transaction": "rollback",
+	}, extra...)
 }
 
 func pgNodeWith(id, statement string, writes bool, params []any, extra ...map[string]any) map[string]any {
@@ -100,6 +113,38 @@ func Test_PostgresNode_CoreOnTheConfiguredServer(t *testing.T) {
 		t.Skipf("%s is not set", postgresURLEnv)
 	}
 	postgresCore(t, databaseURL)
+}
+
+// A step run previews a writing statement: it runs, returns its rows and keeps
+// nothing (design database-step-editor-and-step-runs, A10).
+func Test_PostgresNode_RollbackPreviewKeepsNothing(t *testing.T) {
+	databaseURL := testutil.PostgresURL(t)
+	table := uniqueName()
+	createTable(t, databaseURL, table)
+
+	preview := runDatabaseFlow(t, databaseURL, pgPreview(
+		"preview", "INSERT INTO "+table+" (name, age) VALUES ($1, $2) RETURNING name", []any{"Ada", 42},
+		assertions(pathAssertion("$.rows[0].name", "Ada"), pathAssertion("$.rows_affected", 1)),
+	))
+	require.True(t, preview.result.Success, "preview failed: %s", preview.reported(t))
+	assert.Equal(t, true, preview.node(t, "preview")["rolled_back"])
+
+	failed := runDatabaseFlow(t, databaseURL, pgPreview(
+		"failed", "INSERT INTO "+table+" (name, age) VALUES ($1, $2)", []any{"Grace", "not a number"},
+	))
+	require.False(t, failed.result.Success)
+
+	committed := runDatabaseFlow(t, databaseURL, pgNode(
+		"committed", "INSERT INTO "+table+" (name) VALUES ($1)", true, "Linus",
+	))
+	require.True(t, committed.result.Success, "commit failed: %s", committed.reported(t))
+	assert.NotContains(t, committed.node(t, "committed"), "rolled_back", "a flow step reports no rollback")
+
+	count := runDatabaseFlow(t, databaseURL, pgNodeWith(
+		"count", "SELECT count(*)::int AS n, min(name) AS name FROM "+table, false, nil,
+		assertions(pathAssertion("$.rows[0].n", 1), pathAssertion("$.rows[0].name", "Linus")),
+	))
+	assert.True(t, count.result.Success, "only the committed row stays: %s", count.reported(t))
 }
 
 func Test_PostgresNode_ParamIsStoredLiterally(t *testing.T) {
@@ -215,4 +260,56 @@ func Test_PostgresNode_ShortSecretOutputIsMaskedInRows(t *testing.T) {
 	))
 	require.True(t, run.result.Success, "flow failed: %s", run.reported(t))
 	assert.NotContains(t, run.reported(t), "4821")
+}
+
+// Test_PostgresNode_StepRunReadsUpstreamValuesFromInputs runs the snapshot of
+// an Echopoint step run: the one step, no edges, and the upstream values as
+// runner inputs keyed by reference path. A template rooted at a step that did
+// not run reads the input of its full path or of a prefix; a loop body reads
+// the item bare; a secret value stays masked; the preview keeps nothing.
+func Test_PostgresNode_StepRunReadsUpstreamValuesFromInputs(t *testing.T) {
+	databaseURL := testutil.PostgresURL(t)
+	table := uniqueName()
+	createTable(t, databaseURL, table)
+
+	step := pgPreview("save",
+		"INSERT INTO "+table+" (name, age) VALUES ($1 || ' ' || $2 || ' ' || $3, $4) RETURNING name, age",
+		[]any{"{{signup.email}}", "{{signup.profile.city}}", "{{user.name}}", "{{index}}"},
+		assertions(pathAssertion("$.rows_affected", 1)),
+	)
+	inputs := map[string]any{
+		databaseURLInput: databaseURL,
+		"signup.email":   "garbage+steprun@nanostack.dev",
+		"signup.profile": map[string]any{"city": "Montreal"},
+		"user":           map[string]any{"name": "Ada"},
+		"index":          2,
+	}
+	definition, err := json.Marshal(map[string]any{"name": "step run", "nodes": []any{step}, "edges": []any{}})
+	require.NoError(t, err)
+	// The runtime and the ephemeral runner allow every input key of the claim.
+	parsed, err := flow.ParseFromJSONWithOptions(definition, flow.ParseOptions{
+		AllowedInitialInputKeys: slices.Sorted(maps.Keys(inputs)),
+	})
+	require.NoError(t, err, "the runner accepts a step whose upstream steps are not in the flow")
+
+	recorder := &reportRecorder{}
+	result, runErr := runner.Run(*parsed, inputs,
+		runner.WithObserver(recorder),
+		runner.WithSecretInputKeys([]string{databaseURLInput, "signup.email"}),
+	)
+	require.NotNil(t, result, "run error: %v", runErr)
+	run := databaseRun{result: result, recorder: recorder}
+	require.True(t, result.Success, "step run failed: %s", run.reported(t))
+
+	saved := run.node(t, "save")
+	assert.Equal(t, true, saved["rolled_back"])
+	reported := run.reported(t)
+	assert.NotContains(t, reported, "garbage+steprun@nanostack.dev", "a secret value is masked in the report")
+	assert.Contains(t, reported, "Montreal Ada", "the prefix key and the bare loop item resolve")
+
+	count := runDatabaseFlow(t, databaseURL, pgNodeWith(
+		"count", "SELECT count(*)::int AS n FROM "+table, false, nil,
+		assertions(pathAssertion("$.rows[0].n", 0)),
+	))
+	assert.True(t, count.result.Success, "the preview kept nothing: %s", count.reported(t))
 }
