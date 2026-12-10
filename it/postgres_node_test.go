@@ -3,7 +3,9 @@ package it_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -275,25 +277,23 @@ func Test_PostgresNode_StepRunReadsUpstreamValuesFromInputs(t *testing.T) {
 		[]any{"{{signup.email}}", "{{signup.profile.city}}", "{{user.name}}", "{{index}}"},
 		assertions(pathAssertion("$.rows_affected", 1)),
 	)
-	definition, err := json.Marshal(map[string]any{
-		"name": "step run", "nodes": []any{step}, "edges": []any{},
-		// Echopoint declares each step input, so the parser accepts the references.
-		"initialInputs": map[string]any{
-			databaseURLInput: "set at launch", "signup.email": "", "signup.profile": "", "user": "", "index": "",
-		},
-	})
-	require.NoError(t, err)
-	parsed, err := flow.ParseFromJSON(definition)
-	require.NoError(t, err, "the runner accepts a step whose upstream steps are not in the flow")
-
-	recorder := &reportRecorder{}
-	result, runErr := runner.Run(*parsed, map[string]any{
+	inputs := map[string]any{
 		databaseURLInput: databaseURL,
 		"signup.email":   "garbage+steprun@nanostack.dev",
 		"signup.profile": map[string]any{"city": "Montreal"},
 		"user":           map[string]any{"name": "Ada"},
 		"index":          2,
-	},
+	}
+	definition, err := json.Marshal(map[string]any{"name": "step run", "nodes": []any{step}, "edges": []any{}})
+	require.NoError(t, err)
+	// The runtime and the ephemeral runner allow every input key of the claim.
+	parsed, err := flow.ParseFromJSONWithOptions(definition, flow.ParseOptions{
+		AllowedInitialInputKeys: slices.Sorted(maps.Keys(inputs)),
+	})
+	require.NoError(t, err, "the runner accepts a step whose upstream steps are not in the flow")
+
+	recorder := &reportRecorder{}
+	result, runErr := runner.Run(*parsed, inputs,
 		runner.WithObserver(recorder),
 		runner.WithSecretInputKeys([]string{databaseURLInput, "signup.email"}),
 	)
