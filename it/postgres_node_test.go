@@ -1,6 +1,7 @@
 package it_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"testing"
@@ -9,7 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	testutil "github.com/nanostack-dev/echopoint-runner/it/shared"
+	"github.com/nanostack-dev/echopoint-runner/pkg/flow"
 	"github.com/nanostack-dev/echopoint-runner/pkg/redact"
+	"github.com/nanostack-dev/echopoint-runner/pkg/runner"
 )
 
 const postgresURLEnv = "ECHOPOINT_TEST_POSTGRES_URL"
@@ -255,4 +258,58 @@ func Test_PostgresNode_ShortSecretOutputIsMaskedInRows(t *testing.T) {
 	))
 	require.True(t, run.result.Success, "flow failed: %s", run.reported(t))
 	assert.NotContains(t, run.reported(t), "4821")
+}
+
+// Test_PostgresNode_StepRunReadsUpstreamValuesFromInputs runs the snapshot of
+// an Echopoint step run: the one step, no edges, and the upstream values as
+// runner inputs keyed by reference path. A template rooted at a step that did
+// not run reads the input of its full path or of a prefix; a loop body reads
+// the item bare; a secret value stays masked; the preview keeps nothing.
+func Test_PostgresNode_StepRunReadsUpstreamValuesFromInputs(t *testing.T) {
+	databaseURL := testutil.PostgresURL(t)
+	table := uniqueName()
+	createTable(t, databaseURL, table)
+
+	step := pgPreview("save",
+		"INSERT INTO "+table+" (name, age) VALUES ($1 || ' ' || $2 || ' ' || $3, $4) RETURNING name, age",
+		[]any{"{{signup.email}}", "{{signup.profile.city}}", "{{user.name}}", "{{index}}"},
+		assertions(pathAssertion("$.rows_affected", 1)),
+	)
+	definition, err := json.Marshal(map[string]any{
+		"name": "step run", "nodes": []any{step}, "edges": []any{},
+		// Echopoint declares each step input, so the parser accepts the references.
+		"initialInputs": map[string]any{
+			databaseURLInput: "set at launch", "signup.email": "", "signup.profile": "", "user": "", "index": "",
+		},
+	})
+	require.NoError(t, err)
+	parsed, err := flow.ParseFromJSON(definition)
+	require.NoError(t, err, "the runner accepts a step whose upstream steps are not in the flow")
+
+	recorder := &reportRecorder{}
+	result, runErr := runner.Run(*parsed, map[string]any{
+		databaseURLInput: databaseURL,
+		"signup.email":   "garbage+steprun@nanostack.dev",
+		"signup.profile": map[string]any{"city": "Montreal"},
+		"user":           map[string]any{"name": "Ada"},
+		"index":          2,
+	},
+		runner.WithObserver(recorder),
+		runner.WithSecretInputKeys([]string{databaseURLInput, "signup.email"}),
+	)
+	require.NotNil(t, result, "run error: %v", runErr)
+	run := databaseRun{result: result, recorder: recorder}
+	require.True(t, result.Success, "step run failed: %s", run.reported(t))
+
+	saved := run.node(t, "save")
+	assert.Equal(t, true, saved["rolled_back"])
+	reported := run.reported(t)
+	assert.NotContains(t, reported, "garbage+steprun@nanostack.dev", "a secret value is masked in the report")
+	assert.Contains(t, reported, "Montreal Ada", "the prefix key and the bare loop item resolve")
+
+	count := runDatabaseFlow(t, databaseURL, pgNodeWith(
+		"count", "SELECT count(*)::int AS n FROM "+table, false, nil,
+		assertions(pathAssertion("$.rows[0].n", 0)),
+	))
+	assert.True(t, count.result.Success, "the preview kept nothing: %s", count.reported(t))
 }
