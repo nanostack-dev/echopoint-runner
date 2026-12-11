@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -129,8 +130,11 @@ type PostgresExecutionResult struct {
 	RowsAffected  int64  `json:"rows_affected"`
 	Rows          []any  `json:"rows"`
 	RowsTruncated bool   `json:"rows_truncated"`
-	Command       string `json:"command"`
-	DurationMs    int64  `json:"duration_ms"`
+	// Columns lists the statement's result columns in the order it returned
+	// them, duplicates included. A row is an object, which keeps neither.
+	Columns    []PostgresColumn `json:"columns,omitempty"`
+	Command    string           `json:"command"`
+	DurationMs int64            `json:"duration_ms"`
 	// RolledBack reports a preview: the statement ran in a transaction that
 	// was rolled back, so nothing it wrote was kept.
 	RolledBack bool `json:"rolled_back,omitempty"`
@@ -147,10 +151,18 @@ func (r *PostgresExecutionResult) AssertionContext() extractors.ResponseContext 
 	return r.assertionCtx
 }
 
+// PostgresColumn is one result column: its name and its type's name, or the
+// type's OID when the driver does not know the type.
+type PostgresColumn struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
 // postgresOutcome is what a statement returned.
 type postgresOutcome struct {
 	rowsAffected int64
 	rows         []any
+	columns      []PostgresColumn
 	truncated    bool
 	command      string
 }
@@ -204,6 +216,7 @@ func (n *PostgresNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) 
 		RowsAffected:  outcome.rowsAffected,
 		Rows:          outcome.rows,
 		RowsTruncated: outcome.truncated,
+		Columns:       outcome.columns,
 		Command:       outcome.command,
 		DurationMs:    time.Since(startTime).Milliseconds(),
 		RolledBack:    n.rollsBack(),
@@ -352,7 +365,7 @@ func (n *PostgresNode) query(ctx context.Context, conn *pgx.Conn, params []any) 
 		return postgresOutcome{}, err
 	}
 	columns := rows.FieldDescriptions()
-	outcome := postgresOutcome{rows: []any{}}
+	outcome := postgresOutcome{rows: []any{}, columns: postgresColumns(conn, columns)}
 	for rows.Next() {
 		if len(outcome.rows) >= maxPostgresRows {
 			outcome.truncated = true
@@ -377,6 +390,19 @@ func (n *PostgresNode) query(ctx context.Context, conn *pgx.Conn, params []any) 
 	outcome.command = tag.String()
 	outcome.rowsAffected = tag.RowsAffected()
 	return outcome, nil
+}
+
+// postgresColumns names the result columns and their types, in order.
+func postgresColumns(conn *pgx.Conn, fields []pgconn.FieldDescription) []PostgresColumn {
+	columns := make([]PostgresColumn, len(fields))
+	for i, field := range fields {
+		typeName := strconv.FormatUint(uint64(field.DataTypeOID), 10)
+		if known, ok := conn.TypeMap().TypeForOID(field.DataTypeOID); ok {
+			typeName = known.Name
+		}
+		columns[i] = PostgresColumn{Name: field.Name, Type: typeName}
+	}
+	return columns
 }
 
 // nested restores the dimensions of a multi-dimensional array column; every
