@@ -44,6 +44,9 @@ type ClaimNextRequest struct {
 	RunnerID         string    `json:"runner_id"`
 	BootID           uuid.UUID `json:"boot_id"`
 	MaxParallelFlows int       `json:"max_parallel_flows"`
+	// Labels are omitted when empty, so a runner without labels sends the
+	// same claim as before labels existed.
+	Labels []string `json:"labels,omitempty"`
 }
 
 // CapabilitySecretOutputs declares that this runner masks secret node outputs.

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +48,9 @@ type Config struct {
 	LogFormat           string
 	FlowAPIKey          string
 	MaxResponseBytes    int64
+	// Labels route jobs to this runner: a claim takes only jobs whose flow
+	// labels it has all of. None declares the control plane's `default`.
+	Labels []string
 	// MaxBufferedResponseBytes bounds the response bodies every flow of the
 	// runner holds in memory at once; zero sets no bound.
 	MaxBufferedResponseBytes int64
@@ -109,6 +114,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	labels, err := RunnerLabels()
+	if err != nil {
+		return Config{}, err
+	}
+
 	config := Config{
 		BaseURL:             strings.TrimRight(getEnvOrDefault("ECHOPOINT_BASE_URL", defaultBaseURL), "/"),
 		OrganizationID:      strings.TrimSpace(os.Getenv("ECHOPOINT_ORGANIZATION_ID")),
@@ -125,6 +135,7 @@ func Load() (Config, error) {
 		LogFormat:           strings.TrimSpace(getEnvOrDefault("ECHOPOINT_LOG_FORMAT", defaultLogFormat)),
 		FlowAPIKey:          strings.TrimSpace(os.Getenv("ECHOPOINT_FLOW_API_KEY")),
 		MaxResponseBytes:    maxResponseBytes,
+		Labels:              labels,
 
 		MaxBufferedResponseBytes: maxBufferedResponseBytes,
 	}
@@ -246,6 +257,33 @@ func loadDotEnv(path string) error {
 	}
 
 	return nil
+}
+
+const maxRunnerLabels = 16
+
+var runnerLabelPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// RunnerLabels reads ECHOPOINT_RUNNER_LABELS, a comma-separated list such as
+// `dev-network`. Blank entries and repeats are dropped; an empty list leaves
+// the runner on the control plane's `default` label.
+func RunnerLabels() ([]string, error) {
+	var labels []string
+	for raw := range strings.SplitSeq(os.Getenv("ECHOPOINT_RUNNER_LABELS"), ",") {
+		label := strings.TrimSpace(raw)
+		if label == "" || slices.Contains(labels, label) {
+			continue
+		}
+		if !runnerLabelPattern.MatchString(label) {
+			return nil, fmt.Errorf(
+				"ECHOPOINT_RUNNER_LABELS: label %q must be lowercase letters, digits and hyphens, "+
+					"start with a letter or digit, and be at most 63 characters", label)
+		}
+		labels = append(labels, label)
+	}
+	if len(labels) > maxRunnerLabels {
+		return nil, fmt.Errorf("ECHOPOINT_RUNNER_LABELS: at most %d labels, got %d", maxRunnerLabels, len(labels))
+	}
+	return labels, nil
 }
 
 func getEnvOrDefault(key, fallback string) string {
