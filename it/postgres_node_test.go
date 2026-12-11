@@ -188,6 +188,23 @@ func Test_PostgresNode_SelectConvertsValues(t *testing.T) {
 	assert.Contains(t, run.reported(t), `"big":9007199254740993`, "a bigint keeps every digit")
 }
 
+func Test_PostgresNode_ReportsTheColumnsInStatementOrder(t *testing.T) {
+	run := runDatabaseFlow(t, testutil.PostgresURL(t), pgNode(
+		"cols", "SELECT 1 AS zebra, 'x'::text AS apple, now() AS zebra, NULL::date AS mango", false,
+	))
+	require.True(t, run.result.Success, "flow failed: %s", run.reported(t))
+	assert.Equal(t, []any{
+		map[string]any{"name": "zebra", "type": "int4"},
+		map[string]any{"name": "apple", "type": "text"},
+		map[string]any{"name": "zebra", "type": "timestamptz"},
+		map[string]any{"name": "mango", "type": "date"},
+	}, run.node(t, "cols")["columns"], "names and types keep the statement's order, duplicates included")
+
+	none := runDatabaseFlow(t, testutil.PostgresURL(t), pgNode("ddl", "SELECT", false))
+	require.True(t, none.result.Success, "flow failed: %s", none.reported(t))
+	assert.NotContains(t, none.node(t, "ddl"), "columns", "a statement with no result columns reports none")
+}
+
 func Test_PostgresNode_KeepsTheFirstHundredRows(t *testing.T) {
 	run := runDatabaseFlow(t, testutil.PostgresURL(t), pgNode(
 		"many", "SELECT g AS n FROM generate_series(1, 150) AS g", false,

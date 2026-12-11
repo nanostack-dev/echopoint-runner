@@ -35,7 +35,7 @@ The assertion context and the node outputs hold:
 {"rows_affected": 1, "rows": [{"id": 7, "name": "Ada"}], "command": "INSERT 0 1", "rows_truncated": false}
 ```
 
-`$.rows[0].id`-style JSONPath outputs and assertions work as on a request response body, and `{{node.rows_affected}}` and `{{node.rows.0.id}}` reference the outputs `rows_affected` and `rows`. The result also reports `statement`, the resolved `params`, `rows`, `rows_affected`, `rows_truncated`, `command` and `duration_ms`.
+`$.rows[0].id`-style JSONPath outputs and assertions work as on a request response body, and `{{node.rows_affected}}` and `{{node.rows.0.id}}` reference the outputs `rows_affected` and `rows`. The result also reports `statement`, the resolved `params`, `rows`, `rows_affected`, `rows_truncated`, `command`, `duration_ms` and `columns`: the result columns in the statement's order, duplicates included, each as `{"name", "type"}` (the type's name, or its OID when pgx does not know it), left out when the statement returns no columns. A row is an object, which keeps neither the order nor a duplicate name; Echopoint's SQL tab draws its columns from this list. `columns` is not part of the assertion body.
 
 - At most 100 rows are kept. The statement still runs to its end; `rows_truncated` is true beyond 100 and `rows_affected` counts every row of the command tag (`SELECT 150`).
 - A column name that repeats keeps its last value.
