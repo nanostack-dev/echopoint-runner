@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -19,9 +20,18 @@ import (
 // that never comes; the runner fails instead of hanging.
 const upTimeout = 2 * time.Minute
 
+const (
+	hostDialTimeout   = 30 * time.Second
+	hostDialKeepAlive = 30 * time.Second
+)
+
+// ErrNotRunning is returned by Dial while the device is not connected.
+var ErrNotRunning = errors.New("the runner's tailnet device is not running")
+
 // Network is the runner's running tailnet device.
 type Network struct {
 	server *tsnet.Server
+	state  atomic.Int64 // ipn.State
 	stop   context.CancelFunc
 	done   chan struct{}
 }
@@ -40,6 +50,9 @@ func Join(ctx context.Context, config Config) (*Network, error) {
 		AuthKey:    config.AuthKey,
 		ControlURL: config.ControlURL,
 		Ephemeral:  false,
+		// Host-network dials (the control server, non-tailnet targets) use a
+		// plain dialer, as the runner did before it joined a tailnet.
+		SystemDial: (&net.Dialer{Timeout: hostDialTimeout, KeepAlive: hostDialKeepAlive}).DialContext,
 		UserLogf: func(format string, args ...any) {
 			log.Info().Str("component", "tailnet").Msg(strings.TrimSpace(fmt.Sprintf(format, args...)))
 		},
@@ -91,6 +104,7 @@ func Join(ctx context.Context, config Config) (*Network, error) {
 
 	watchCtx, stop := context.WithCancel(context.Background())
 	network := &Network{server: server, stop: stop, done: make(chan struct{})}
+	network.state.Store(int64(ipn.Running))
 	go network.watch(watchCtx)
 	return network, nil
 }
@@ -98,7 +112,14 @@ func Join(ctx context.Context, config Config) (*Network, error) {
 // Dial opens a connection through the device. Tailnet devices, MagicDNS names
 // and accepted subnet routes go over the tailnet; any other address goes out
 // on the host network.
+//
+// While the device is not running (its key expired, or it was removed from the
+// tailnet), every dial fails at once with ErrNotRunning: tsnet would otherwise
+// hold each dial, private or not, until the step's timeout.
 func (n *Network) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if state := ipn.State(n.state.Load()); state != ipn.Running {
+		return nil, fmt.Errorf("%w (state %s): dial %s", ErrNotRunning, state, addr)
+	}
 	return n.server.Dial(ctx, network, addr)
 }
 
@@ -109,8 +130,9 @@ func (n *Network) Close() error {
 	return n.server.Close()
 }
 
-// watch logs when the device leaves or regains the Running state, so an
-// operator sees a lost tailnet connection. tsnet reconnects by itself.
+// watch tracks the device state for Dial and logs when the device leaves or
+// regains the Running state. tsnet reconnects by itself after network loss;
+// an expired or removed device needs the operator.
 func (n *Network) watch(ctx context.Context) {
 	defer close(n.done)
 	localClient, err := n.server.LocalClient()
@@ -133,11 +155,12 @@ func (n *Network) watch(ctx context.Context) {
 			continue
 		}
 		state := *notify.State
+		n.state.Store(int64(state))
 		if state == ipn.Running {
 			log.Info().Str("component", "tailnet").Msg("tailnet connection restored")
 		} else {
 			log.Warn().Str("component", "tailnet").Str("state", state.String()).
-				Msg("tailnet connection lost; private targets fail until it returns")
+				Msg("tailnet device is not running; flow steps fail until it returns")
 		}
 		last = state
 	}

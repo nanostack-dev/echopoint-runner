@@ -8,7 +8,7 @@ Only the long-lived runner (`echopoint-runner` / `serve`) joins. Cloud jobs and 
 
 The runner registers once as a normal (non-ephemeral) device and saves its identity in a state directory. Every later start reuses that device, so restarts and redeploys do not add devices to the tailnet or count again against its device quota. The auth key is read only at the first registration; after that the state directory is enough.
 
-Keep the state directory on a volume. If it is lost, the next start registers a new device, and the old one stays in the admin console until it is removed.
+Keep the state directory on a volume, one per runner instance: two runners sharing one state directory would act as the same device. If it is lost, the next start registers a new device, and the old one stays in the admin console until it is removed.
 
 ## Configuration
 
@@ -38,8 +38,8 @@ The auth key can be removed from the environment once the first start logs `join
 ## Behavior
 
 - The runner joins before it claims any job, and waits up to 2 minutes for the device to run. If the device cannot run (no auth key and no stored device, an invalid key, or an expired device key), the runner logs `failed to join tailnet` and exits 1 instead of claiming jobs it could not serve.
-- Request, SSE, Postgres and Redis steps dial through the device ([`netdial`](../../pkg/netdial/netdial.go)): tailnet IPs, MagicDNS names and accepted subnet routes go over the tailnet, and every other address goes out on the host network as before. Control-plane calls, including webhook-wait and email-wait polls, always use the host network.
-- tsnet reconnects by itself. The runner logs `tailnet connection lost` at warn when the device leaves the running state, and `tailnet connection restored` when it returns. Steps to private targets fail while it is down.
+- Request, SSE, Postgres and Redis steps dial through the device ([`netdial`](../../pkg/netdial/netdial.go)): tailnet IPs, MagicDNS names and accepted subnet routes go over the tailnet, and every other address goes out on the host network through a plain dialer, as before. Request steps share one connection pool. Control-plane calls, including webhook-wait and email-wait polls, always use the host network.
+- tsnet reconnects by itself after network loss. If the device stops running (its key expired, or it was removed from the tailnet), the runner logs `tailnet device is not running` at warn, and every request, SSE and database step fails at once, public targets included, until the device runs again (`tailnet connection restored`). Without this check tsnet would hold each dial until the step timed out. The runner keeps claiming jobs meanwhile; an expired or removed device needs a new auth key and a restart.
 - On shutdown the device goes offline but stays registered.
 - Tailscale's own logs go to the runner log at debug (status messages at info). They are never uploaded to log.tailscale.com, and the auth key is never logged.
 - `HTTP_PROXY`/`HTTPS_PROXY` still apply to request steps; list tailnet hosts in `NO_PROXY` when a proxy is set.
@@ -50,8 +50,8 @@ The Tailscale client is a large dependency. Echopoint, its cloud worker and the 
 
 ## Tests
 
-- [`cmd/runner/internal/tailnet`](../../cmd/runner/internal/tailnet/tailnet_test.go) joins a real tailnet run in-process (Tailscale's test control server and DERP relay): it reaches a private device by IP and by MagicDNS name, reaches a host-network address, restarts from the state directory alone and checks that the same device returns with no new registration, and checks that the auth key never reaches the logs.
-- [`pkg/node/netdial_test.go`](../../pkg/node/netdial_test.go) checks that request and database steps dial through the installed dialer and that control-plane calls do not.
+- [`cmd/runner/internal/tailnet`](../../cmd/runner/internal/tailnet/tailnet_test.go) joins a real tailnet run in-process (Tailscale's test control server and DERP relay): it reaches a private device by IP and by MagicDNS name, reaches a host-network address, restarts from the state directory alone and checks that the same device returns with no new registration, and checks that the auth key never reaches the logs. It also reaches a host behind a subnet router, and checks that dials fail at once after the coordination server expires the device. CI runs it on Linux; it also passes as uid 10001, the image's user.
+- [`pkg/node/netdial_test.go`](../../pkg/node/netdial_test.go) checks that request and database steps dial through the installed dialer, that request steps reuse its connections, and that control-plane calls do not.
 
 ```sh
 cd cmd/runner && go test -race ./...

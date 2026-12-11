@@ -12,14 +12,20 @@ package netdial
 import (
 	"context"
 	"net"
+	"net/http"
 	"sync/atomic"
 )
 
 // DialFunc opens a connection to addr ("host:port") on network ("tcp", ...).
 type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
+type installed struct {
+	dial      DialFunc
+	transport *http.Transport
+}
+
 //nolint:gochecknoglobals // one dialer per process, set at startup before any step runs
-var current atomic.Pointer[DialFunc]
+var current atomic.Pointer[installed]
 
 // Set installs the dialer for flow step targets. Call it before the runner
 // claims work. Set(nil) removes it.
@@ -28,13 +34,28 @@ func Set(dial DialFunc) {
 		current.Store(nil)
 		return
 	}
-	current.Store(&dial)
+	transport := &http.Transport{}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	}
+	transport.DialContext = dial
+	current.Store(&installed{dial: dial, transport: transport})
 }
 
 // Get returns the installed dialer, or nil when steps dial the host network.
 func Get() DialFunc {
-	if dial := current.Load(); dial != nil {
-		return *dial
+	if state := current.Load(); state != nil {
+		return state.dial
+	}
+	return nil
+}
+
+// Transport returns the HTTP transport that dials through the installed
+// dialer, shared by every step so connections are reused, or nil when none is
+// installed.
+func Transport() *http.Transport {
+	if state := current.Load(); state != nil {
+		return state.transport
 	}
 	return nil
 }

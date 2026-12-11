@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -45,6 +46,20 @@ func TestTargetHTTPClient_DialsThroughTheInstalledDialer(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
 	assert.Equal(t, int32(1), dials.Load(), "control-plane calls keep the host network")
+}
+
+func TestTargetHTTPClient_ReusesConnectionsAcrossSteps(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(server.Close)
+	dials := countingDialer(t, server.Listener.Addr().String())
+
+	for range 2 {
+		response, err := node.TargetHTTPClientForTest("n1", server.URL).Get(server.URL)
+		require.NoError(t, err)
+		_, _ = io.Copy(io.Discard, response.Body)
+		require.NoError(t, response.Body.Close())
+	}
+	assert.Equal(t, int32(1), dials.Load(), "two steps to one host share a kept-alive connection")
 }
 
 func TestDatabaseDialer_DialsThroughTheInstalledDialer(t *testing.T) {

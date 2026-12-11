@@ -1,12 +1,16 @@
 package tailnet_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +19,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"tailscale.com/ipn"
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
@@ -112,14 +117,7 @@ func TestJoin_ReachesTailnetAndHostTargetsAndKeepsOneDevice(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	logs := &lockedBuffer{}
-	previous := log.Logger
-	//nolint:reassign // the join logs through zerolog's package-global; capturing it is the only way to assert on logs
-	log.Logger = zerolog.New(logs).Level(zerolog.DebugLevel)
-	t.Cleanup(func() {
-		//nolint:reassign // restores the global captured above
-		log.Logger = previous
-	})
+	logs := captureLogs(t)
 
 	controlURL, control := startControl(t)
 	privateIP := startPrivateAPI(ctx, t, controlURL)
@@ -160,17 +158,123 @@ func TestJoin_ReachesTailnetAndHostTargetsAndKeepsOneDevice(t *testing.T) {
 
 func deviceKey(t *testing.T, control *testcontrol.Server, hostname string) string {
 	t.Helper()
+	return deviceNode(t, control, hostname).Key.String()
+}
+
+func deviceNode(t *testing.T, control *testcontrol.Server, hostname string) *tailcfg.Node {
+	t.Helper()
 	for _, node := range control.AllNodes() {
 		if node.Hostinfo.Valid() && node.Hostinfo.Hostname() == hostname {
-			return node.Key.String()
+			return node
 		}
 	}
 	t.Fatalf("no device named %s", hostname)
-	return ""
+	return nil
 }
 
 func TestJoin_FailsOnAnUnwritableStateDir(t *testing.T) {
 	_, err := tailnet.Join(context.Background(), tailnet.Config{StateDir: "/dev/null/tailscale", Hostname: "runner"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "ECHOPOINT_TAILSCALE_STATE_DIR")
+}
+
+// captureLogs routes the runner log to a buffer for the test.
+func captureLogs(t *testing.T) *lockedBuffer {
+	t.Helper()
+	logs := &lockedBuffer{}
+	previous := log.Logger
+	//nolint:reassign // the join logs through zerolog's package-global; capturing it is the only way to assert on logs
+	log.Logger = zerolog.New(logs).Level(zerolog.DebugLevel)
+	t.Cleanup(func() {
+		//nolint:reassign // restores the global captured above
+		log.Logger = previous
+	})
+	return logs
+}
+
+func TestJoin_FailsDialsFastOnceTheDeviceStopsRunning(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	logs := captureLogs(t)
+	controlURL, control := startControl(t)
+	publicAPI := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(publicAPI.Close)
+
+	network, err := tailnet.Join(ctx, tailnet.Config{StateDir: t.TempDir(), Hostname: "runner", ControlURL: controlURL})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = network.Close() })
+
+	// The device must be polling for map updates to learn of the expiry.
+	runnerNode := deviceNode(t, control, "runner")
+	require.NoError(t, control.AwaitNodeInMapRequest(ctx, runnerNode.Key))
+	control.SetExpireAllNodes(true)
+	publicAddr := publicAPI.Listener.Addr().String()
+	require.Eventually(t, func() bool {
+		conn, dialErr := network.Dial(ctx, "tcp", publicAddr)
+		if conn != nil {
+			_ = conn.Close()
+		}
+		return errors.Is(dialErr, tailnet.ErrNotRunning)
+	}, time.Minute, 100*time.Millisecond, "an expired device refuses dials")
+
+	started := time.Now()
+	_, err = network.Dial(ctx, "tcp", publicAddr)
+	require.ErrorIs(t, err, tailnet.ErrNotRunning)
+	assert.Less(t, time.Since(started), time.Second, "the dial fails at once instead of waiting for the device")
+	assert.Contains(t, logs.String(), "tailnet device is not running")
+}
+
+const subnetTarget = "10.99.0.5"
+
+// startSubnetRouter joins a device that advertises 10.99.0.0/24 and answers
+// HTTP for 10.99.0.5 itself, standing in for a host behind a subnet router.
+func startSubnetRouter(ctx context.Context, t *testing.T, controlURL string, control *testcontrol.Server) {
+	t.Helper()
+	server := &tsnet.Server{
+		Dir: t.TempDir(), ControlURL: controlURL, Hostname: "subnet-router",
+		Store: new(mem.Store), Ephemeral: true,
+	}
+	t.Cleanup(func() { _ = server.Close() })
+	status, err := server.Up(ctx)
+	require.NoError(t, err)
+
+	route := netip.MustParsePrefix("10.99.0.0/24")
+	localClient, err := server.LocalClient()
+	require.NoError(t, err)
+	_, err = localClient.EditPrefs(ctx, &ipn.MaskedPrefs{
+		AdvertiseRoutesSet: true,
+		AdvertiseRoutes:    []netip.Prefix{route},
+	})
+	require.NoError(t, err)
+	control.SetSubnetRoutes(status.Self.PublicKey, []netip.Prefix{route})
+
+	target := netip.MustParseAddr(subnetTarget)
+	server.RegisterFallbackTCPHandler(func(_, dst netip.AddrPort) (func(net.Conn), bool) {
+		if dst.Addr() != target {
+			return nil, false
+		}
+		return func(conn net.Conn) {
+			defer func() { _ = conn.Close() }()
+			if _, readErr := http.ReadRequest(bufio.NewReader(conn)); readErr != nil {
+				return
+			}
+			_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsubnet")
+		}, true
+	})
+}
+
+func TestJoin_ReachesAHostBehindASubnetRouter(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	captureLogs(t)
+	controlURL, control := startControl(t)
+	startSubnetRouter(ctx, t, controlURL, control)
+
+	network, err := tailnet.Join(ctx, tailnet.Config{
+		StateDir: t.TempDir(), Hostname: "runner", ControlURL: controlURL, AcceptRoutes: true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = network.Close() })
+
+	assert.Equal(t, "subnet", get(ctx, t, clientOver(network), "http://"+subnetTarget+"/"))
 }

@@ -23,15 +23,9 @@ func targetHTTPClient() *http.Client {
 	if clouddial.Job() {
 		return clouddial.Client()
 	}
-	dial := netdial.Get()
-	if dial == nil {
+	transport := netdial.Transport()
+	if transport == nil {
 		return &http.Client{}
 	}
-	base, ok := http.DefaultTransport.(*http.Transport)
-	transport := &http.Transport{}
-	if ok {
-		transport = base.Clone()
-	}
-	transport.DialContext = dial
 	return &http.Client{Transport: transport}
 }
