@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/clouddial"
+	"github.com/nanostack-dev/echopoint-runner/pkg/netdial"
 	"github.com/nanostack-dev/echopoint-runner/pkg/redact"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -214,9 +215,17 @@ type databaseDialFunc func(ctx context.Context, network, addr string) (net.Conn,
 
 // databaseDialer is the one seam every network dial of the postgres and redis
 // nodes goes through: both hand it to their driver, and neither resolves a host
-// or dials by itself. It is a plain net.Dialer bounded by the step timeout; a
-// different network plugs in here.
+// or dials by itself. It dials through the runner's private network dialer
+// when one is installed (netdial.Set), else through a plain net.Dialer; the
+// step timeout bounds both.
 func databaseDialer(timeout time.Duration) databaseDialFunc {
+	if dial := netdial.Get(); dial != nil {
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			dialCtx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			return dial(dialCtx, network, addr)
+		}
+	}
 	dialer := &net.Dialer{Timeout: timeout}
 	return dialer.DialContext
 }
