@@ -141,6 +141,7 @@ func (r *Runtime) runClaimLoop(ctx context.Context) error {
 			RunnerID:         r.config.RunnerID,
 			BootID:           r.bootID,
 			MaxParallelFlows: r.config.MaxParallelFlows,
+			Labels:           r.config.Labels,
 		})
 		if err != nil {
 			r.releaseSlot()
