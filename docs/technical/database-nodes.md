@@ -39,7 +39,7 @@ The assertion context and the node outputs hold:
 
 - At most 100 rows are kept. The statement still runs to its end; `rows_truncated` is true beyond 100 and `rows_affected` counts every row of the command tag (`SELECT 150`).
 - A column name that repeats keeps its last value.
-- Values: `uuid` as text, `timestamp` and `timestamptz` as RFC 3339 with nanoseconds in UTC, `date` as the midnight timestamp, `time` as `HH:MM:SS[.ffffff]`, `interval` as `{months, days, microseconds}`, `numeric` as a string of its exact digits (a number would round), `bytea` as base64, `json` and `jsonb` as their decoded value, arrays as nested lists (multi-dimensional arrays keep their dimensions), types that write themselves (`inet`, `macaddr`) as text, and `NULL` as null. Integers stay integers; a JSON consumer past 2^53 needs a decoder that keeps them.
+- Values: `uuid` as text, `timestamp` and `timestamptz` as RFC 3339 with nanoseconds in UTC, `date` as the midnight timestamp, `time` as `HH:MM:SS[.ffffff]`, `"char"` (such as `pg_class.relkind`) as its one letter (`""` when empty), `interval` as `{months, days, microseconds}`, `numeric` as a string of its exact digits (a number would round), `bytea` as base64, `json` and `jsonb` as their decoded value, arrays as nested lists (multi-dimensional arrays keep their dimensions), types that write themselves (`inet`, `macaddr`) as text, and `NULL` as null. Integers stay integers; a JSON consumer past 2^53 needs a decoder that keeps them.
 
 ### Errors
 

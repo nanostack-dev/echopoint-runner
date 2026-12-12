@@ -72,6 +72,40 @@ func postgresValue(value any) any {
 	}
 }
 
+// charText writes a "char" (the one-byte type of the catalogs, such as
+// pg_class.relkind) and each element of a "char" array as its letter: pgx
+// decodes it as a rune, which would otherwise read as its byte code. The zero
+// byte of an empty "char" is the empty string.
+func charText(oid uint32, value any) any {
+	switch oid {
+	case pgtype.QCharOID:
+		return charLetter(value)
+	case pgtype.QCharArrayOID:
+		items, ok := value.([]any)
+		if !ok {
+			return value
+		}
+		letters := make([]any, len(items))
+		for i, item := range items {
+			letters[i] = charLetter(item)
+		}
+		return letters
+	default:
+		return value
+	}
+}
+
+func charLetter(value any) any {
+	letter, ok := value.(rune)
+	if !ok {
+		return value
+	}
+	if letter == 0 {
+		return ""
+	}
+	return string(letter)
+}
+
 // jsonFloat keeps a finite float and writes NaN and the infinities as text,
 // which JSON cannot carry.
 func jsonFloat(value float64) any {

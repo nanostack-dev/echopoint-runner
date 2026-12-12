@@ -205,6 +205,19 @@ func Test_PostgresNode_ReportsTheColumnsInStatementOrder(t *testing.T) {
 	assert.NotContains(t, none.node(t, "ddl"), "columns", "a statement with no result columns reports none")
 }
 
+func Test_PostgresNode_ReportsACharAsItsLetter(t *testing.T) {
+	run := runDatabaseFlow(t, testutil.PostgresURL(t), pgNode(
+		"kinds",
+		`SELECT relkind AS kind, ''::"char" AS empty, ARRAY['r','v']::"char"[] AS kinds
+		FROM pg_class WHERE relname = 'pg_class'`,
+		false,
+	))
+	require.True(t, run.result.Success, "flow failed: %s", run.reported(t))
+	assert.Equal(t, []any{
+		map[string]any{"kind": "r", "empty": "", "kinds": []any{"r", "v"}},
+	}, run.node(t, "kinds")["rows"], `a "char" reads as its letter, never as its byte code`)
+}
+
 func Test_PostgresNode_KeepsTheFirstHundredRows(t *testing.T) {
 	run := runDatabaseFlow(t, testutil.PostgresURL(t), pgNode(
 		"many", "SELECT g AS n FROM generate_series(1, 150) AS g", false,
