@@ -307,7 +307,8 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 		Result:            &payload,
 		LastEventSequence: reporter.LastSequencePtr(),
 	}); completeErr != nil {
-		log.Error().Err(completeErr).Str("job_id", active.job.JobID.String()).Msg("failed to complete runner job")
+		log.WithLevel(reportLevel(completeErr)).Err(completeErr).Str("job_id", active.job.JobID.String()).
+			Msg("failed to complete runner job")
 		return Outcome{Status: jobStatusCompleted, Result: result}, completeErr
 	}
 
@@ -361,7 +362,8 @@ func (r *Runtime) completeWithFailure(
 		LastEventSequence: reporter.LastSequencePtr(),
 	})
 	if err != nil {
-		log.Error().Err(err).Str("job_id", active.job.JobID.String()).Msg("failed to report runner job failure")
+		log.WithLevel(reportLevel(err)).Err(err).Str("job_id", active.job.JobID.String()).
+			Msg("failed to report runner job failure")
 		return err
 	}
 
@@ -432,13 +434,23 @@ func (r *Runtime) runHeartbeatLoop(ctx context.Context) error {
 // lease has expired, so a full outage longer than the lease TTL still loses it.
 const completionRetryBudget = 60 * time.Second
 
+// reportLevel is the level of a failed progress flush or completion: warn when
+// the control plane deleted the job during the run, since nothing is lost that
+// anyone still waits for; error for every other failure.
+func reportLevel(err error) zerolog.Level {
+	if controlplane.IsJobGone(err) {
+		return zerolog.WarnLevel
+	}
+	return zerolog.ErrorLevel
+}
+
 // flushBeforeCompletion sends the job's remaining progress events, which the
 // control plane requires before it accepts the completion.
 func flushBeforeCompletion(active *activeJob, reporter *jobEventReporter, failureMessage string) {
 	ctx, cancel := context.WithTimeout(context.Background(), completionRetryBudget)
 	defer cancel()
 	if flushErr := reporter.FlushWithRetry(ctx); flushErr != nil {
-		log.Error().Err(flushErr).Str("job_id", active.job.JobID.String()).Msg(failureMessage)
+		log.WithLevel(reportLevel(flushErr)).Err(flushErr).Str("job_id", active.job.JobID.String()).Msg(failureMessage)
 	}
 }
 
