@@ -183,7 +183,48 @@ func TestClaimNextDeclaresTheCapabilitiesOfThisBuild(t *testing.T) {
 
 	require.ErrorIs(t, err, controlplane.ErrNoJobAvailable)
 	assert.Equal(t, "runner-1", body["runner_id"])
-	assert.Equal(t, []any{"secret_outputs", "form_body", "email_wait", "contract_nodes"}, body["capabilities"])
+	assert.Equal(
+		t,
+		[]any{
+			"secret_outputs",
+			"form_body",
+			"email_wait",
+			"contract_nodes",
+			"postgres_node",
+			"redis_node",
+			"postgres_rollback",
+		},
+		body["capabilities"],
+	)
+}
+
+func claimBody(t *testing.T, request controlplane.ClaimNextRequest) map[string]any {
+	t.Helper()
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	client := controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL})
+	_, err := client.ClaimNext(context.Background(), request)
+	require.ErrorIs(t, err, controlplane.ErrNoJobAvailable)
+	return body
+}
+
+func TestClaimNextDeclaresTheRunnerLabels(t *testing.T) {
+	body := claimBody(t, controlplane.ClaimNextRequest{RunnerID: "runner-1", Labels: []string{"dev-network"}})
+
+	assert.Equal(t, []any{"dev-network"}, body["labels"])
+}
+
+// A runner without labels sends the claim a control plane without labels
+// accepts, and the control plane reads it as the `default` label.
+func TestClaimNextWithoutLabelsOmitsTheField(t *testing.T) {
+	body := claimBody(t, controlplane.ClaimNextRequest{RunnerID: "runner-1"})
+
+	assert.NotContains(t, body, "labels")
 }
 
 const testTraceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"

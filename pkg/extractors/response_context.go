@@ -92,13 +92,11 @@ type lazyResponseContext struct {
 // parse when an extractor first asks for it.
 func NewLazyResponseContext(resp *http.Response, rawBody []byte, parse func() any) ResponseContext {
 	return &lazyResponseContext{
-		concreteResponseContext: concreteResponseContext{
-			resp:        resp,
-			rawBody:     rawBody,
-			bodyReader:  io.NopCloser(io.Reader(nil)),
-			contentType: resp.Header.Get("Content-Type"),
-		},
-		parse: parse,
+		resp:        resp,
+		rawBody:     rawBody,
+		bodyReader:  io.NopCloser(io.Reader(nil)),
+		contentType: resp.Header.Get("Content-Type"),
+		parse:       parse,
 	}
 }
 

@@ -39,11 +39,9 @@ func TestEngineOwnsExtractionFailureSeverity(t *testing.T) {
 			func(t *testing.T) {
 				logs := captureEngineLogs(t)
 				n := &assertionNode{
-					BaseNode: node.BaseNode{
-						ID: "step", DisplayName: "Step", NodeType: spi.KindRequest,
-						Outputs: []node.Output{mkOutput(t, "missing", "$.missing")},
-					},
-					value: map[string]any{"status": "ok"},
+					ID: "step", DisplayName: "Step", NodeType: spi.KindRequest,
+					Outputs: []node.Output{mkOutput(t, "missing", "$.missing")},
+					value:   map[string]any{"status": "ok"},
 				}
 				if assertionFailure {
 					n.Assertions = []node.CompositeAssertion{
@@ -79,8 +77,8 @@ func TestEngineOwnsSSETerminalFailureSeverity(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	n := &node.SseNode{
-		BaseNode: node.BaseNode{ID: "stream", DisplayName: "Stream", NodeType: spi.KindSse},
-		Data:     node.SseData{URL: server.URL, TimeoutMs: 2000},
+		ID: "stream", DisplayName: "Stream", NodeType: spi.KindSse,
+		Data: node.SseData{URL: server.URL, TimeoutMs: 2000},
 	}
 	flowEngine, err := engine.NewFlowEngine(flow.Flow{Name: "logging", Nodes: []node.AnyNode{n}}, &engine.Options{})
 	require.NoError(t, err)

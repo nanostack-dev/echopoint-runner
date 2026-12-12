@@ -35,6 +35,8 @@ func (g *graph) parseKind(node *dslNode, key string, body *yaml.Node) {
 		g.parseSSE(node, body)
 	case kindIntegration:
 		g.parseIntegration(node, body)
+	case kindPostgres, kindRedis:
+		g.parseDatabase(node, body)
 	case kindInput:
 		g.parseInput(node, body)
 	case kindOutput:
@@ -345,10 +347,9 @@ func (g *graph) parseEmail(node *dslNode, body *yaml.Node) {
 	if !ok {
 		return
 	}
-	spec := &mailSpec{hookSpec: hookSpec{
+	spec := &mailSpec{
 		timeout: g.takePositive(node, m, "timeout_ms"),
-		settle:  g.takeNonNegative(node, m, "settle_ms"),
-	}}
+		settle:  g.takeNonNegative(node, m, "settle_ms")}
 	if spec.timeout != nil && *spec.timeout > maxEmailWaitTimeoutMs {
 		g.add(Error, m.keyLine("timeout_ms"),
 			"node %q timeout_ms must not exceed %d, the inbox address lifetime", node.id, maxEmailWaitTimeoutMs)
@@ -467,7 +468,8 @@ func countTrue(flags ...bool) int {
 
 func outputsAllowed(kind string) bool {
 	switch kind {
-	case kindRequest, kindModule, kindAssert, kindWebhook, kindEmail, kindSSE, kindIntegration:
+	case kindRequest, kindModule, kindAssert, kindWebhook, kindEmail, kindSSE, kindIntegration,
+		kindPostgres, kindRedis:
 		return true
 	default:
 		return false

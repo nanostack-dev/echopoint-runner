@@ -398,6 +398,14 @@ func declaredOutputs(n *dslNode) map[string]bool {
 		}
 		addWebhookOutputs(out)
 		addDeclared(out, n.outputs)
+	case kindPostgres:
+		for _, name := range []string{"rows_affected", "rows", "command", "rows_truncated"} {
+			out[name] = true
+		}
+		addDeclared(out, n.outputs)
+	case kindRedis:
+		out["reply"] = true
+		addDeclared(out, n.outputs)
 	case kindInput:
 		if n.input != nil {
 			for _, prop := range n.input.properties {
@@ -516,7 +524,8 @@ func (g *graph) publicName(name string) bool {
 func nodeExports(n *dslNode) map[string]string {
 	out := map[string]string{}
 	switch n.kind {
-	case kindRequest, kindSSE, kindAssert, kindWebhook, kindEmail, kindModule, kindIntegration:
+	case kindRequest, kindSSE, kindAssert, kindWebhook, kindEmail, kindModule, kindIntegration,
+		kindPostgres, kindRedis:
 		for _, item := range n.outputs {
 			if item.name != "" {
 				out[item.name] = n.id + "." + item.name
@@ -559,6 +568,7 @@ func nodeTexts(n *dslNode) []string {
 			}
 		}
 	}
+	texts = append(texts, databaseTexts(n)...)
 	add(pairValues(n.vars))
 	if n.assert != nil && n.assert.set {
 		add(n.assert.target)
@@ -628,4 +638,19 @@ func collectStrings(value any, out *[]string) {
 			collectStrings(item, out)
 		}
 	}
+}
+
+// databaseTexts are the template sources of a database step: its params or
+// args and, for postgres, the statement, whose inline {{ }} values become
+// params at launch.
+func databaseTexts(n *dslNode) []string {
+	if n.db == nil {
+		return nil
+	}
+	var texts []string
+	collectStrings(n.db.args, &texts)
+	if n.kind == kindPostgres {
+		texts = append(texts, n.db.text)
+	}
+	return texts
 }

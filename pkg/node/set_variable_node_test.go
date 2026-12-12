@@ -11,12 +11,10 @@ import (
 
 func newSetVariableNode(vars map[string]any) *node.SetVariableNode {
 	return &node.SetVariableNode{
-		BaseNode: node.BaseNode{
-			ID:          "set1",
-			DisplayName: "Set Variables",
-			NodeType:    spi.KindSetVariable,
-		},
-		Data: node.SetVariableData{Variables: vars},
+		ID:          "set1",
+		DisplayName: "Set Variables",
+		NodeType:    spi.KindSetVariable,
+		Data:        node.SetVariableData{Variables: vars},
 	}
 }
 

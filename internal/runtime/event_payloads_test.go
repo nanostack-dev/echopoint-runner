@@ -31,14 +31,12 @@ func toMap(t *testing.T, v any) map[string]any {
 func TestNodeFinishedPayload_CarriesFlatEngineResult(t *testing.T) {
 	succeeded := true
 	result := &node.RequestExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      "ping",
-			DisplayName: "Ping",
-			NodeType:    spi.KindRequest,
-			Outputs:     map[string]any{"id": "prd_1"},
-			AssertionResults: []spi.AssertionResult{
-				{Index: 0, Extractor: "status_code", Operator: "equals", Expected: "200", Actual: 200, Passed: true},
-			},
+		NodeID:      "ping",
+		DisplayName: "Ping",
+		NodeType:    spi.KindRequest,
+		Outputs:     map[string]any{"id": "prd_1"},
+		AssertionResults: []spi.AssertionResult{
+			{Index: 0, Extractor: "status_code", Operator: "equals", Expected: "200", Actual: 200, Passed: true},
 		},
 		RequestMethod:      "GET",
 		RequestURL:         "https://example.test/x",
@@ -71,13 +69,11 @@ func TestNodeFinishedPayload_CarriesFlatEngineResult(t *testing.T) {
 func TestNodeFinishedPayload_CarriesSkipFields(t *testing.T) {
 	succeeded := true
 	result := &node.RequestExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:        "notify",
-			NodeType:      spi.KindRequest,
-			SkipReason:    new("dependency_failed"),
-			ErrorMsg:      new(`Skipped because step "Create" failed`),
-			MissingInputs: []string{"create.id"},
-		},
+		NodeID:        "notify",
+		NodeType:      spi.KindRequest,
+		SkipReason:    new("dependency_failed"),
+		ErrorMsg:      new(`Skipped because step "Create" failed`),
+		MissingInputs: []string{"create.id"},
 	}
 
 	resultMap, ok := toMap(t, nodeFinishedPayload{NodeID: "notify", Success: &succeeded, Result: result})["result"].(map[string]any)

@@ -189,14 +189,12 @@ func (n *RequestNode) createSuccessResult(
 ) *RequestExecutionResult {
 	body, parsed, truncated := reportedBody(exchange.ResponseBody, exchange.responseSize(), exchange.ParsedBody)
 	return &RequestExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    spi.KindRequest,
-			Inputs:      inputs,
-			Outputs:     map[string]any{},
-			ExecutedAt:  time.Now(),
-		},
+		NodeID:                n.GetID(),
+		DisplayName:           n.GetDisplayName(),
+		NodeType:              spi.KindRequest,
+		Inputs:                inputs,
+		Outputs:               map[string]any{},
+		ExecutedAt:            time.Now(),
 		RequestMethod:         n.Data.Method,
 		RequestURL:            exchange.URL,
 		RequestHeaders:        exchange.Headers,

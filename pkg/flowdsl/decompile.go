@@ -193,6 +193,10 @@ func addKind(body *mapBuilder, shell nodeShell, node wire.FlowNode) error {
 		return addEmail(body, node)
 	case kindSSE:
 		return addSSE(body, node)
+	case kindPostgres:
+		return addPostgres(body, node)
+	case kindRedis:
+		return addRedis(body, node)
 	case kindInput:
 		return addInput(body, node)
 	case kindOutput:

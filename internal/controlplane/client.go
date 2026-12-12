@@ -44,6 +44,9 @@ type ClaimNextRequest struct {
 	RunnerID         string    `json:"runner_id"`
 	BootID           uuid.UUID `json:"boot_id"`
 	MaxParallelFlows int       `json:"max_parallel_flows"`
+	// Labels are omitted when empty, so a runner without labels sends the
+	// same claim as before labels existed.
+	Labels []string `json:"labels,omitempty"`
 }
 
 // CapabilitySecretOutputs declares that this runner masks secret node outputs.
@@ -62,6 +65,19 @@ const CapabilityEmailWait = "email_wait"
 // `input` and `output` contract nodes (ADR-0037).
 const CapabilityContractNodes = "contract_nodes"
 
+// CapabilityPostgresNode declares that this runner runs `postgres` nodes: one
+// statement on a customer's private PostgreSQL, from a self-hosted runner.
+const CapabilityPostgresNode = "postgres_node"
+
+// CapabilityRedisNode declares that this runner runs `redis` nodes: one command
+// on a customer's private Redis or Valkey, from a self-hosted runner.
+const CapabilityRedisNode = "redis_node"
+
+// CapabilityPostgresRollback declares that this runner runs a `postgres` node
+// whose transaction is rollback inside a transaction it always rolls back. An
+// older runner would run the statement and keep its writes.
+const CapabilityPostgresRollback = "postgres_rollback"
+
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
 	return []string{
@@ -69,6 +85,9 @@ func Capabilities() []string {
 		CapabilityFormBody,
 		CapabilityEmailWait,
 		CapabilityContractNodes,
+		CapabilityPostgresNode,
+		CapabilityRedisNode,
+		CapabilityPostgresRollback,
 	}
 }
 
@@ -442,6 +461,15 @@ func readAPIError(statusCode int, body []byte) error {
 	}
 
 	return &StatusError{StatusCode: statusCode, Detail: strings.TrimSpace(string(body))}
+}
+
+// IsJobGone reports whether the control plane answered that the job no longer
+// exists (404 RUNNER_JOB_NOT_FOUND). It deleted the job during the run, for
+// example a database browser query whose caller left, or a workspace delete:
+// the job's outcome is no longer wanted, so this is not a runner failure.
+func IsJobGone(err error) bool {
+	statusErr, ok := errors.AsType[*StatusError](err)
+	return ok && statusErr.StatusCode == http.StatusNotFound && statusErr.Code == "RUNNER_JOB_NOT_FOUND"
 }
 
 // IsTransient reports whether err is a control-plane failure expected to clear on

@@ -108,14 +108,12 @@ func (n *WebhookWaitNode) executeExpectations(ctx spi.ExecutionContext) (spi.Any
 	}
 
 	result := &WebhookWaitExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    spi.KindWebhookWait,
-			Inputs:      ctx.Inputs,
-			Outputs:     map[string]any{outputReceived: countReceived(outcomes)},
-			ExecutedAt:  time.Now(),
-		},
+		NodeID:       n.GetID(),
+		DisplayName:  n.GetDisplayName(),
+		NodeType:     spi.KindWebhookWait,
+		Inputs:       ctx.Inputs,
+		Outputs:      map[string]any{outputReceived: countReceived(outcomes)},
+		ExecutedAt:   time.Now(),
 		DurationMs:   time.Since(startTime).Milliseconds(),
 		Expectations: outcomes,
 	}

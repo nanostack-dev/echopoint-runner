@@ -34,6 +34,8 @@ const (
 )
 
 const (
+	PostgresFlowNodeTypePostgres   PostgresFlowNodeType  = "postgres"
+	RedisFlowNodeTypeRedis         RedisFlowNodeType     = "redis"
 	EmailWaitFlowNodeTypeEmailWait EmailWaitFlowNodeType = "email_wait"
 	InputFlowNodeTypeInput         InputFlowNodeType     = "input"
 	OutputFlowNodeTypeOutput       OutputFlowNodeType    = "output"
@@ -1231,6 +1233,132 @@ func (t FlowNode) AsEmailWaitFlowNode() (EmailWaitFlowNode, error) {
 	var body EmailWaitFlowNode
 	err := json.Unmarshal(t.union, &body)
 	return body, err
+}
+
+func (t *FlowNode) FromPostgresFlowNode(v PostgresFlowNode) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = jsonMerge(b, []byte(`{"type":"postgres"}`))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+func (t FlowNode) AsPostgresFlowNode() (PostgresFlowNode, error) {
+	var body PostgresFlowNode
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+func (t *FlowNode) FromRedisFlowNode(v RedisFlowNode) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = jsonMerge(b, []byte(`{"type":"redis"}`))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+func (t FlowNode) AsRedisFlowNode() (RedisFlowNode, error) {
+	var body RedisFlowNode
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// PostgresFlowNode defines model for PostgresFlowNode.
+type PostgresFlowNode struct {
+	// Assertions Validation assertions, evaluated against the statement's result body.
+	Assertions *[]CompositeAssertion `json:"assertions,omitempty"`
+
+	// Data One SQL statement on the customer's PostgreSQL. Launch fills the connection URL and
+	// whether writes are allowed from the database connection of the integration.
+	Data PostgresNodeData `json:"data"`
+
+	// DisplayName Human-readable name for the node
+	DisplayName string `json:"display_name"`
+
+	// Id Unique identifier for the node
+	Id string `json:"id"`
+
+	// Outputs Named outputs extracted from the result body
+	Outputs *[]Output `json:"outputs,omitempty"`
+
+	// RunWhen Controls whether a node runs only in the normal success path or also after the main flow has already failed.
+	RunWhen *FlowNodeRunWhen     `json:"run_when,omitempty"`
+	Type    PostgresFlowNodeType `json:"type"`
+}
+
+// PostgresFlowNodeType defines model for PostgresFlowNode.Type.
+type PostgresFlowNodeType string
+
+// PostgresNodeData One SQL statement with $1..$n placeholders. The statement is not a template: values
+// reach the database only as params. The result body is rows_affected, rows, command and
+// rows_truncated. Default timeout is 10 seconds, at most 60.
+type PostgresNodeData struct {
+	// Integration The database package of the connection, such as `postgres`, `neon` or `supabase`.
+	// Only `id` is used.
+	Integration IntegrationNodeRef `json:"integration"`
+
+	// Params Values bound to $1..$n. Each value supports template variables.
+	Params *[]any `json:"params,omitempty"`
+
+	// Statement One SQL statement with $1..$n placeholders.
+	Statement string `json:"statement"`
+
+	// TimeoutMs Budget for connecting and running the statement, in milliseconds.
+	TimeoutMs *int `json:"timeout_ms,omitempty"`
+}
+
+// RedisFlowNode defines model for RedisFlowNode.
+type RedisFlowNode struct {
+	// Assertions Validation assertions, evaluated against the command's result body.
+	Assertions *[]CompositeAssertion `json:"assertions,omitempty"`
+
+	// Data One command on the customer's Redis or Valkey. Launch fills the connection URL and
+	// whether writes are allowed from the database connection of the integration.
+	Data RedisNodeData `json:"data"`
+
+	// DisplayName Human-readable name for the node
+	DisplayName string `json:"display_name"`
+
+	// Id Unique identifier for the node
+	Id string `json:"id"`
+
+	// Outputs Named outputs extracted from the result body
+	Outputs *[]Output `json:"outputs,omitempty"`
+
+	// RunWhen Controls whether a node runs only in the normal success path or also after the main flow has already failed.
+	RunWhen *FlowNodeRunWhen  `json:"run_when,omitempty"`
+	Type    RedisFlowNodeType `json:"type"`
+}
+
+// RedisFlowNodeType defines model for RedisFlowNode.Type.
+type RedisFlowNodeType string
+
+// RedisNodeData One command and its args. The command is not a template: values reach the
+// database only as args. The result body is {"reply": value}. Default timeout is 5
+// seconds, at most 60.
+type RedisNodeData struct {
+	// Args Arguments sent as bulk strings. Each value supports template variables.
+	Args *[]any `json:"args,omitempty"`
+
+	// Command One command token, such as `SET`.
+	Command string `json:"command"`
+
+	// Integration The database package of the connection, such as `redis` or `valkey`.
+	// Only `id` is used.
+	Integration IntegrationNodeRef `json:"integration"`
+
+	// TimeoutMs Budget for connecting and running the command, in milliseconds.
+	TimeoutMs *int `json:"timeout_ms,omitempty"`
 }
 
 // InputFlowNode declares the typed input contract of a function flow.

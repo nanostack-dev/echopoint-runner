@@ -119,6 +119,11 @@ const (
 	kindInput   = "input"
 	kindOutput  = "output"
 
+	// kindPostgres and kindRedis are database steps: one statement or command on
+	// the customer's database. Launch fills the connection from the database package.
+	kindPostgres = "postgres"
+	kindRedis    = "redis"
+
 	// kindIntegration is a request or webhook_wait node that an integration fills at launch.
 	kindIntegration = "integration"
 )
@@ -127,7 +132,7 @@ const (
 // set_variable node.
 var kindKeys = []string{
 	"request", kindModule, "delay", "set", "assert", "branch", "poll", "loop", "webhook_wait", kindEmail,
-	"sse", kindIntegration, kindInput, kindOutput,
+	"sse", kindIntegration, kindPostgres, kindRedis, kindInput, kindOutput,
 }
 
 func canonicalKind(key string) string {
@@ -224,6 +229,7 @@ type dslNode struct {
 	mail    *mailSpec
 	sse     *sseSpec
 	integ   *integSpec
+	db      *dbSpec
 	input   *inputSpec
 	output  *outputSpec
 }
@@ -272,6 +278,26 @@ type integSpec struct {
 }
 
 func (s *integSpec) isEvent() bool { return s.event != "" }
+
+// dbSpec is a postgres or redis node. text is the statement or the command, and
+// args are the params or the args.
+type dbSpec struct {
+	// database is the database package id: integration.id on the wire.
+	database string
+	text     string
+	args     []any
+	timeout  *int
+}
+
+// maxDatabaseTimeoutMs is the longest a database step may run.
+const maxDatabaseTimeoutMs = 60000
+
+// defaultPostgresDatabase and defaultRedisDatabase are the database packages a
+// file that names none uses.
+const (
+	defaultPostgresDatabase = "postgres"
+	defaultRedisDatabase    = "redis"
+)
 
 type modSpec struct {
 	ref      string

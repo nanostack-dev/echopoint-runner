@@ -204,16 +204,14 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		Msg("Loop node executed successfully")
 
 	return &LoopExecutionResult{
-		BaseExecutionResult: spi.BaseExecutionResult{
-			NodeID:      n.GetID(),
-			DisplayName: n.GetDisplayName(),
-			NodeType:    spi.KindLoop,
-			Inputs:      ctx.Inputs,
-			Outputs:     outputs,
-			ExecutedAt:  time.Now(),
-		},
-		Iterations: len(items),
-		DurationMs: time.Since(startTime).Milliseconds(),
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    spi.KindLoop,
+		Inputs:      ctx.Inputs,
+		Outputs:     outputs,
+		ExecutedAt:  time.Now(),
+		Iterations:  len(items),
+		DurationMs:  time.Since(startTime).Milliseconds(),
 		// Expose the aggregate outputs to the engine-level assertion/output pass
 		// so users can assert on the collected results (e.g. results/count).
 		assertionCtx: extractors.NewValueResponseContext(outputs),

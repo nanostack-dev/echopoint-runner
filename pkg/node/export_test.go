@@ -88,3 +88,44 @@ func HoldResponseBudgetForTest(budget *ResponseBudget, n int64) func() {
 	}
 	return func() { budget.release(n) }
 }
+
+// SanitizeDatabaseTextForTest runs the database nodes' sanitizer for the
+// connection URL rawURL over text.
+func SanitizeDatabaseTextForTest(rawURL, text string) string {
+	return newDatabaseSecrets(rawURL).sanitize(text)
+}
+
+// ClassifyPostgresConnectErrorForTest exposes the classifier of a failure
+// before the statement was sent.
+func ClassifyPostgresConnectErrorForTest(err error, timedOut bool, rawURL string) *spi.UserError {
+	return classifyPostgresConnectError(err, timedOut, newDatabaseSecrets(rawURL))
+}
+
+// ClassifyPostgresStatementErrorForTest exposes the classifier of a failure
+// after the statement was sent.
+func ClassifyPostgresStatementErrorForTest(err error, timedOut, closed bool, rawURL string) *spi.UserError {
+	return classifyPostgresStatementError(
+		err, postgresPhase{timedOut: timedOut, connectionClosed: closed}, newDatabaseSecrets(rawURL),
+	)
+}
+
+// ClassifyRedisErrorForTest exposes the classifier of a failure after the
+// command was sent.
+func ClassifyRedisErrorForTest(err error, timedOut bool, rawURL string) *spi.UserError {
+	return classifyRedisError(err, timedOut, newDatabaseSecrets(rawURL))
+}
+
+// PostgresValueForTest exposes the conversion of a decoded column value.
+func PostgresValueForTest(value any) any {
+	return postgresValue(value)
+}
+
+// PostgresParamForTest exposes the preparation of a resolved param.
+func PostgresParamForTest(value any) any {
+	return postgresParam(value)
+}
+
+// RedisReplyForTest exposes the conversion of a reply.
+func RedisReplyForTest(reply any) any {
+	return redisReply(reply)
+}
