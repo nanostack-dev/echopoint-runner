@@ -10,6 +10,7 @@
 | Output view | Read-only snapshot of committed outputs taken when a node starts. |
 | Control plane | Echopoint API owning jobs, authentication, tenant policy and accepted progress/SSE contracts. |
 | Self-hosted runner | Long-lived process which claims jobs and reports progress/completion to the control plane. |
+| Tailnet device | The self-hosted runner's identity in the operator's Tailscale tailnet: registered once, kept in `ECHOPOINT_TAILSCALE_STATE_DIR` and reused on every start. Flow step targets dial through it; control-plane calls do not. See [tailnet](docs/technical/tailnet.md). |
 | Ephemeral runner | Short-lived execution initiated by a caller with flow-level authentication; it does not claim queued jobs. |
 | Observer | Receives execution progress without becoming a control-flow decision hook. |
 | User error | Flow-author error represented by `spi.UserError`; the engine reports it at debug rather than as a runner fault. |

@@ -7,10 +7,12 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/nanostack-dev/echopoint-runner/cmd/runner/internal/tailnet"
 	"github.com/nanostack-dev/echopoint-runner/internal/config"
 	internalLogger "github.com/nanostack-dev/echopoint-runner/internal/logger"
 	runnerruntime "github.com/nanostack-dev/echopoint-runner/internal/runtime"
 	"github.com/nanostack-dev/echopoint-runner/pkg/ephemeral"
+	"github.com/nanostack-dev/echopoint-runner/pkg/netdial"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
@@ -85,6 +87,21 @@ func runLongLivedRunner() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	network, err := joinTailnet(ctx)
+	if err != nil {
+		log.Error().Err(err).Msg("failed to join tailnet")
+		return errServeFailed
+	}
+	if network != nil {
+		netdial.Set(network.Dial)
+		defer func() {
+			netdial.Set(nil)
+			if closeErr := network.Close(); closeErr != nil {
+				log.Warn().Err(closeErr).Msg("tailnet close failed")
+			}
+		}()
+	}
+
 	runtime := runnerruntime.New(configValue)
 	log.Info().
 		Str("runner_id", configValue.RunnerID).
@@ -102,4 +119,14 @@ func runLongLivedRunner() error {
 
 	log.Info().Msg("runner stopped")
 	return nil
+}
+
+// joinTailnet joins the Tailscale tailnet the ECHOPOINT_TAILSCALE_* variables
+// configure, before the runner claims work. It returns nil when none is set.
+func joinTailnet(ctx context.Context) (*tailnet.Network, error) {
+	tailnetConfig, enabled, err := tailnet.LoadConfig(os.Getenv)
+	if err != nil || !enabled {
+		return nil, err
+	}
+	return tailnet.Join(ctx, tailnetConfig)
 }

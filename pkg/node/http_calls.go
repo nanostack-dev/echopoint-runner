@@ -16,7 +16,7 @@ type callTransport struct {
 }
 
 func recordingClient(nodeID, urlTemplate string, stream bool) *http.Client {
-	client := nodeHTTPClient()
+	client := targetHTTPClient()
 	transport := client.Transport
 	if transport == nil {
 		transport = http.DefaultTransport
