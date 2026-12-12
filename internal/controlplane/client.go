@@ -411,6 +411,15 @@ func readAPIError(statusCode int, body []byte) error {
 	return &StatusError{StatusCode: statusCode, Detail: strings.TrimSpace(string(body))}
 }
 
+// IsJobGone reports whether the control plane answered that the job no longer
+// exists (404 RUNNER_JOB_NOT_FOUND). It deleted the job during the run, for
+// example a database browser query whose caller left, or a workspace delete:
+// the job's outcome is no longer wanted, so this is not a runner failure.
+func IsJobGone(err error) bool {
+	statusErr, ok := errors.AsType[*StatusError](err)
+	return ok && statusErr.StatusCode == http.StatusNotFound && statusErr.Code == "RUNNER_JOB_NOT_FOUND"
+}
+
 // IsTransient reports whether err is a control-plane failure expected to clear on
 // retry: a 5xx, 429 or edge 404 status, a network error, or a request deadline. A
 // control plane redeploy produces these for a few seconds; the edge 404 is the

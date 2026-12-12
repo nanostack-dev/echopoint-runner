@@ -103,6 +103,7 @@ func TestCompleteStopsAtOnceOnARejection(t *testing.T) {
 		return http.StatusConflict
 	})
 
+	assert.False(t, controlplane.IsJobGone(err), "a rejection is not a deleted job")
 	statusErr, ok := errors.AsType[*controlplane.StatusError](err)
 	require.True(t, ok, "got %v", err)
 	assert.Equal(t, http.StatusConflict, statusErr.StatusCode)
@@ -179,6 +180,7 @@ func TestCompleteStopsAtOnceWhenTheAPISaysTheJobIsGone(t *testing.T) {
 	require.True(t, ok, "got %v", err)
 	assert.Equal(t, "RUNNER_JOB_NOT_FOUND", statusErr.Code)
 	assert.Equal(t, 1, attempts)
+	assert.True(t, controlplane.IsJobGone(err))
 }
 
 // A 404 without an API error code is the edge answering while it reroutes
@@ -186,6 +188,7 @@ func TestCompleteStopsAtOnceWhenTheAPISaysTheJobIsGone(t *testing.T) {
 func TestCompleteRetriesAnEdgeNotFound(t *testing.T) {
 	attempts, err := completeAgainstNotFound(t, "404 page not found")
 
+	assert.False(t, controlplane.IsJobGone(err), "an edge 404 is not the API saying the job is gone")
 	statusErr, ok := errors.AsType[*controlplane.StatusError](err)
 	require.True(t, ok, "got %v", err)
 	assert.Empty(t, statusErr.Code)
