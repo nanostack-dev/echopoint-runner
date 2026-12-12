@@ -1,0 +1,286 @@
+{
+  "title": "Runner job claims stalled 45 s on a silent edge connection: the control-plane client has no liveness check",
+  "short": "Runner claim stalls",
+  "service": "echopoint-runner",
+  "date": "2026-12-01",
+  "severity": "SEV3",
+  "status": "draft",
+  "authors": [
+    "Nanostack routine (grafana-watch)"
+  ],
+  "summary": "Six times in 14 days (prod 4, dev 2), an idle self-hosted runner's `POST /runner/jobs/next` long poll reached Traefik 31 to 32 s late, or never, and failed on the runner's 45 s request timeout. The stall sat on the runner host to Cloudflare edge path: cloudflared logged only the final cancel, and the dev origin is loopback. The runner sends every control-plane request on one HTTP/2 connection with no PING check, so a silent connection holds each request until the 45 s timeout. Each time the runner was idle, retried 3 s later and got a 204, so no job waited or failed. The same stall during a run would hold heartbeats past the 30 s lease and lose the result. A draft REVIEW PR adds an HTTP/2 PING check (fail after 15 s of silence) plus dial and TLS bounds; the cause of the packet stall itself is still open.",
+  "impact": {
+    "text": "No customer impact. No job was queued, launched or failed during the two stalls of this window, and the four earlier ones hit idle runners too. Each stall left one runner with no live claim for about 48 s and logged two warn lines.",
+    "numbers": [
+      {
+        "value": "6",
+        "label": "claim stalls in 14 days (prod 4, dev 2)"
+      },
+      {
+        "value": "45 s",
+        "label": "per stall before the runner gave up"
+      },
+      {
+        "value": "0",
+        "label": "jobs delayed or failed"
+      }
+    ]
+  },
+  "trigger": "At 2026-12-01T19:21:52Z the prod runner on 8845hs sent a claim long poll to `api.echopoint.dev`; Traefik received it at 19:22:23.98Z, 31.4 s later, and the runner's 45 s timeout cut it at 19:22:37Z.",
+  "detection": "Late. The runner logs each stall at warn, and the 2026-11-15 grafana-watch notes called single claim timeouts normal background, so no ledger row counted them. The 2026-12-02T03:01Z run found a second stall in 5 h, queried 14 days, found six, and opened this postmortem.",
+  "resolution": "Each stall ended by itself: the runner retried after its 3 s backoff on the same connection and the next claim answered 204 in 20 s. The permanent guard is the REVIEW draft in echopoint-runner: an HTTP/2 PING after 10 s of silence and a 5 s answer bound close a dead connection after about 15 s, so the retry opens a new connection.",
+  "timeline": {
+    "events": [
+      {
+        "t": "2026-11-15T02:36:00Z",
+        "approx": true,
+        "kind": "note",
+        "label": "Edge blip: 9 claim timeouts, run notes call it background",
+        "detail": "grafana-watch run notes: single claim timeouts (~1–7/day) are normal background. No ledger row."
+      },
+      {
+        "t": "2026-11-18T02:25:35Z",
+        "approx": true,
+        "kind": "note",
+        "label": "Prod claim stall: request never reaches the API",
+        "detail": "Runner `Client.Timeout exceeded while awaiting headers` at 02:26:20Z; no API row for the request."
+      },
+      {
+        "t": "2026-11-20T02:34:18Z",
+        "approx": true,
+        "kind": "note",
+        "label": "Prod claim stall: API sees it after the client left"
+      },
+      {
+        "t": "2026-11-20T07:12:09Z",
+        "approx": true,
+        "kind": "note",
+        "label": "Dev claim stall: API sees it after the client left"
+      },
+      {
+        "t": "2026-11-21T05:27:51Z",
+        "approx": true,
+        "kind": "note",
+        "label": "Prod claim stall: request never reaches the API"
+      },
+      {
+        "t": "2026-12-01T19:21:52Z",
+        "kind": "trigger",
+        "label": "Prod runner sends claim long poll",
+        "detail": "Runner log `waiting for runner job via long poll` 19:21:52.53Z; Traefik span (trace `78e825a2…`) starts 19:22:23.98Z."
+      },
+      {
+        "t": "2026-12-01T19:22:37Z",
+        "kind": "detect",
+        "label": "Prod claim fails at 45 s; runner logs a warn",
+        "detail": "`runner control-plane request failed` duration 45000 ms; API logs 499 `Request abandoned by client`; cloudflared logs only `Incoming request ended abruptly`."
+      },
+      {
+        "t": "2026-12-01T19:22:40Z",
+        "kind": "mitigate",
+        "label": "Prod runner retries; next claim answers 204",
+        "detail": "Retry after the 3 s backoff; `claim_next` 204 in 20.07 s at 19:23:00Z."
+      },
+      {
+        "t": "2026-12-01T21:01:00Z",
+        "kind": "note",
+        "label": "grafana-watch run records the stall as a note"
+      },
+      {
+        "t": "2026-12-02T00:11:09Z",
+        "kind": "note",
+        "label": "Dev runner claim stalls the same way",
+        "detail": "Sent 00:11:09.40Z, Traefik span (trace `61b96c3f…`) starts 00:11:41.85Z (32.4 s), timeout 00:11:54.41Z; cloudflared on 1340p forwards to loopback `127.0.0.1:80`."
+      },
+      {
+        "t": "2026-12-02T00:12:17Z",
+        "kind": "resolve",
+        "label": "Dev retry answers 204; no stall since"
+      },
+      {
+        "t": "2026-12-02T03:01:00Z",
+        "kind": "escalate",
+        "label": "grafana-watch counts 6 stalls in 14 days",
+        "detail": "VictoriaLogs: `failed to claim runner job` with `Client.Timeout` 2026-11-17 → 2026-12-02."
+      },
+      {
+        "t": "2026-12-02T03:40:00Z",
+        "approx": true,
+        "kind": "followup",
+        "label": "REVIEW draft echopoint-runner#139: HTTP/2 PING liveness",
+        "link": "https://github.com/nanostack-dev/echopoint-runner/pull/139"
+      }
+    ]
+  },
+  "whys": {
+    "problem": "An idle runner's job claim failed after 45 s, six times in 14 days, leaving the runner about 48 s with no live claim",
+    "because": [
+      {
+        "text": "The claim reached Traefik 31 to 32 s after the runner sent it, or never reached the API",
+        "evidence": "Traefik spans start 31.4 s (prod) and 32.4 s (dev) after the runner's send; 11-18 and 11-21 have no API row at all",
+        "because": [
+          {
+            "text": "The delay sat on the runner host to Cloudflare edge path, upstream of cloudflared",
+            "evidence": "cloudflared (8845hs prod, 1340p dev) logged nothing until the cancel; the dev origin is loopback `127.0.0.1:80`, which cannot stall a dial",
+            "because": [
+              {
+                "text": "Packets on that path stopped for tens of seconds; whether the LAN or Cloudflare dropped them is not known",
+                "open": true
+              }
+            ]
+          },
+          {
+            "text": "The runner sends every control-plane request on one HTTP/2 connection and never checks that it still carries packets",
+            "evidence": "`newClient` in `internal/controlplane/client.go` sets only `http.Client.Timeout`; the default transport sends no HTTP/2 PING",
+            "because": [
+              {
+                "text": "A silent connection holds each request until the 45 s request timeout",
+                "evidence": "Test `TestClaimFailsFastOnAStalledConnection` waits the full 30 s timeout without the PING config",
+                "because": [
+                  {
+                    "id": "R1",
+                    "root": true,
+                    "text": "The control-plane client sets no liveness bound (HTTP/2 PING, dial and TLS timeouts) below its request timeout"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "lens": "impact",
+        "text": "Six repeats over 14 days stayed notes, so nobody looked for a cause",
+        "evidence": "grafana-watch run notes 2026-11-15 and 2026-12-01T21:01Z; no ledger row before 2026-12-02",
+        "because": [
+          {
+            "text": "A run note called single claim timeouts normal background, and the 14-day repeat rule counts only ledger rows",
+            "evidence": "`grafana-watch.md` run notes; `postmortem-loop.md` §1 repeat rule",
+            "because": [
+              {
+                "id": "R2",
+                "root": true,
+                "text": "The watch let a run note classify a recurring warn as background without a ledger row to count its repeats"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "lens": "impact",
+        "text": "The same stall during a run would lose the job result, not only a claim",
+        "evidence": "`docs/technical/architecture.md`: lease TTL 30 s; heartbeats share the HTTP/2 connection and the 45 s request timeout",
+        "because": [
+          {
+            "text": "A heartbeat on a silent connection waits 45 s, longer than the 30 s lease, so the control plane expires the job",
+            "because": [
+              {
+                "text": "The request timeout was set for slow answers, not for a dead connection, and nothing tied it to the lease TTL",
+                "because": [
+                  {
+                    "id": "R3",
+                    "root": true,
+                    "text": "No bound on a silent connection sits below the lease TTL for heartbeats and completion"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "contributing": [
+    "The runner logs a claim timeout at warn and retries, which is right for one stall but hid the repeat.",
+    "cloudflared ships no logs to VictoriaLogs, so the edge hop needs SSH to read."
+  ],
+  "lessons": {
+    "well": [
+      "Traefik spans in VictoriaTraces gave the exact arrival time and split the delay from the long poll.",
+      "The runner retry turned each stall into a 48 s gap with no lost job."
+    ],
+    "wrong": [
+      "A run note overrode the repeat rule: six stalls went uncounted for 14 days.",
+      "Traces older than about 10 days were gone, so the 11-18 and 11-21 stalls could not be timed."
+    ],
+    "lucky": [
+      "All six stalls hit idle runners. A stall during a run would hold heartbeats past the 30 s lease and lose the result.",
+      "No prod monitor burst was queued during a stall."
+    ]
+  },
+  "actions": [
+    {
+      "id": "A1",
+      "what": "Bound a silent control-plane connection: HTTP/2 PING after 10 s, 5 s answer, 10 s dial and TLS timeouts; regression test with a frozen proxy",
+      "type": "prevent",
+      "owner": "echopoint-runner reviewer",
+      "due": "2026-12-09",
+      "status": "open",
+      "ticket": {
+        "label": "echopoint-runner#139",
+        "url": "https://github.com/nanostack-dev/echopoint-runner/pull/139"
+      },
+      "fixes": [
+        "R1",
+        "R3"
+      ]
+    },
+    {
+      "id": "A2",
+      "what": "Count every runner claim `Client.Timeout` on one ledger row and drop the 'normal background' note",
+      "type": "process",
+      "owner": "Nanostack routine (grafana-watch)",
+      "due": "2026-12-02",
+      "status": "done",
+      "fixes": [
+        "R2"
+      ]
+    },
+    {
+      "id": "A3",
+      "what": "Find where packets stop: record TCP retransmits on 8845hs and 1340p and compare them with the next stall",
+      "type": "detect",
+      "owner": "infra owner",
+      "due": "2026-12-16",
+      "status": "open",
+      "fixes": [
+        "R1"
+      ]
+    }
+  ],
+  "responders": [
+    {
+      "role": "Investigation",
+      "name": "Nanostack routine (grafana-watch)"
+    }
+  ],
+  "messaging": {
+    "internal": "Runner claim long polls stalled 45 s six times in 14 days on the runner to Cloudflare path. No job affected. A REVIEW draft adds HTTP/2 PING liveness to the runner's control-plane client.",
+    "external": "None: no customer impact."
+  },
+  "links": [
+    {
+      "label": "Atelier postmortem",
+      "url": "http://nanostack-dev-1340p:4320/postmortems/01a234c1-f90d-7b03-b5b2-0ef03605ba24"
+    },
+    {
+      "label": "Runner client (newClient)",
+      "url": "https://github.com/nanostack-dev/echopoint-runner/blob/main/internal/controlplane/client.go"
+    },
+    {
+      "label": "Runner lease and retry contract",
+      "url": "https://github.com/nanostack-dev/echopoint-runner/blob/main/docs/technical/architecture.md"
+    },
+    {
+      "label": "REVIEW draft echopoint-runner#139",
+      "url": "https://github.com/nanostack-dev/echopoint-runner/pull/139"
+    }
+  ],
+  "tldr": {
+    "happened": "On 2026-12-01 and 2026-12-02, idle runner claims on prod and dev failed after 45 s. Six claims failed this way in 14 days.",
+    "impact": "0 customer errors. 0 jobs delayed or failed. Each stall left one runner with no live claim for about 48 s.",
+    "cause": "Packets stopped on the path from the runner host to the Cloudflare edge. The runner client has no HTTP/2 PING check, so a silent connection holds each request for 45 s.",
+    "fix": "The runner retried after 3 s and the next claim answered 204. A REVIEW draft adds a PING check that fails a silent connection after about 15 s.",
+    "open": "A1: reviewer merges echopoint-runner#139 by 2026-12-09. A3: infra owner records TCP retransmits on the runner hosts by 2026-12-16."
+  }
+}

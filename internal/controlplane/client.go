@@ -233,9 +233,61 @@ func newClient(baseURL string, timeout time.Duration, headers http.Header) *Clie
 		baseURL: strings.TrimRight(baseURL, "/"),
 		headers: headers,
 		httpClient: &http.Client{
-			Timeout: timeout,
+			Timeout:   timeout,
+			Transport: newTransport(defaultLiveness()),
 		},
 	}
+}
+
+// Liveness bounds how long a control-plane connection may go silent before the
+// client gives up on it. Every request to the control plane shares one HTTP/2
+// connection, so a connection that stops carrying packets (a stalled path to
+// the edge) would otherwise hold every in-flight claim, heartbeat and event
+// until the request timeout.
+type Liveness struct {
+	// DialTimeout bounds a new TCP connection.
+	DialTimeout time.Duration
+	// TLSHandshakeTimeout bounds the TLS handshake of a new connection.
+	TLSHandshakeTimeout time.Duration
+	// SendPingTimeout is how long an HTTP/2 connection may receive no frame
+	// before the client sends a PING to check it.
+	SendPingTimeout time.Duration
+	// PingTimeout is how long the client waits for the PING answer before it
+	// closes the connection and fails the requests on it.
+	PingTimeout time.Duration
+}
+
+const (
+	defaultDialTimeout     = 10 * time.Second
+	defaultTLSTimeout      = 10 * time.Second
+	defaultSendPingTimeout = 10 * time.Second
+	defaultPingTimeout     = 5 * time.Second
+	tcpKeepAlive           = 15 * time.Second
+)
+
+func defaultLiveness() Liveness {
+	return Liveness{
+		DialTimeout:         defaultDialTimeout,
+		TLSHandshakeTimeout: defaultTLSTimeout,
+		SendPingTimeout:     defaultSendPingTimeout,
+		PingTimeout:         defaultPingTimeout,
+	}
+}
+
+func newTransport(liveness Liveness) *http.Transport {
+	transport := &http.Transport{}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	}
+	dialer := &net.Dialer{Timeout: liveness.DialTimeout, KeepAlive: tcpKeepAlive}
+	transport.DialContext = dialer.DialContext
+	transport.TLSHandshakeTimeout = liveness.TLSHandshakeTimeout
+	transport.ForceAttemptHTTP2 = true
+	transport.HTTP2 = &http.HTTP2Config{
+		SendPingTimeout: liveness.SendPingTimeout,
+		PingTimeout:     liveness.PingTimeout,
+	}
+	return transport
 }
 
 func (c *Client) ClaimNext(ctx context.Context, request ClaimNextRequest) (*ClaimedJob, error) {
