@@ -378,6 +378,7 @@ func (n *PostgresNode) query(ctx context.Context, conn *pgx.Conn, params []any) 
 		}
 		row := make(map[string]any, len(values))
 		for i, value := range values {
+			value = charText(columns[i].DataTypeOID, value)
 			row[columns[i].Name] = postgresValue(n.nested(conn, rows, columns[i], i, value))
 		}
 		outcome.rows = append(outcome.rows, row)
