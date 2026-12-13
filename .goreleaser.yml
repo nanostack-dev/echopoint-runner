@@ -5,10 +5,14 @@ project_name: echopoint-runner
 before:
   hooks:
     - go mod tidy
+    - go -C cmd/runner mod tidy
 
 builds:
   - id: echopoint-runner
-    main: ./cmd/runner
+    # cmd/runner is its own module: it carries the Tailscale client, which the
+    # runner module keeps out of the go.mod its consumers inherit.
+    dir: cmd/runner
+    main: .
     binary: echopoint-runner
     env:
       - CGO_ENABLED=0

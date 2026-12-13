@@ -20,6 +20,14 @@ CI also runs `TestClaimBodyMatchesEchopointSpec` (the nested module [`contractte
 cd contracttest && ECHOPOINT_OPENAPI_URL=https://api.echopoint.dev/openapi.yaml go test -count=1 ./...
 ```
 
+The runner binary and its tailnet join are the nested module `cmd/runner`; `go test ./...` from the root skips it. CI lints it and runs its tests with the race detector:
+
+```sh
+cd cmd/runner && golangci-lint run --path-mode=abs && go test -race ./...
+```
+
+The [tailnet test](../technical/tailnet.md#tests) runs Tailscale's control server and DERP relay in-process and needs no network access or auth key.
+
 For a focused engine change, run the relevant `pkg/engine`, node, result or execution-event tests first, then the complete suite. Contract work must also verify the Echopoint progress/SSE consumer and CLI flow-run result fixtures. Preserve the initial-input, skip-reason, assertion, module and output regressions already in the suite.
 
 Documentation changes: check relative links, compare commands with the source/workflows above, and run `git diff --check`. There is no repository Markdown linter configured.
