@@ -54,6 +54,7 @@ func init() {
 	registerWaitNodeKinds()
 	registerContractNodeKinds()
 	registerDatabaseNodeKinds()
+	registerBashNodeKind()
 }
 
 // registerCoreNodeKinds registers the original primitive node kinds.
@@ -284,6 +285,17 @@ func registerDatabaseNodeKinds() {
 		func(data []byte) (AnyNode, error) { return decodeDatabaseNode(data, &RedisNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &RedisExecutionResult{BaseExecutionResult: base}
+		},
+	)
+}
+
+// registerBashNodeKind registers the node that runs a shell command on a
+// self-hosted runner whose operator enabled it.
+func registerBashNodeKind() {
+	RegisterNodeKind(spi.KindBash,
+		func(data []byte) (AnyNode, error) { return decodeDatabaseNode(data, &BashNode{}) },
+		func(base spi.BaseExecutionResult) spi.AnyResult {
+			return &BashExecutionResult{BaseExecutionResult: base}
 		},
 	)
 }

@@ -471,14 +471,18 @@ func sealedEmailOutput(name string) bool {
 	return false
 }
 
-// sealedDatabaseOutputs names the outputs of a database node that carry what the
-// statement or command returned: a withheld value of that node came from it.
+// sealedDatabaseOutputs names the outputs of a database or bash node that carry
+// what the statement, command or shell printed: a withheld value of that node
+// came from it.
 func sealedDatabaseOutputs(kind spi.Kind) []string {
 	if kind == spi.KindPostgres {
 		return []string{"rows"}
 	}
 	if kind == spi.KindRedis {
 		return []string{"reply"}
+	}
+	if kind == spi.KindBash {
+		return []string{"stdout", "stderr"}
 	}
 	return nil
 }

@@ -54,6 +54,9 @@ type Config struct {
 	// MaxBufferedResponseBytes bounds the response bodies every flow of the
 	// runner holds in memory at once; zero sets no bound.
 	MaxBufferedResponseBytes int64
+	// BashEnabled lets this runner run `bash` nodes and declare the bash_node
+	// capability. The operator sets it; it is off by default.
+	BashEnabled bool
 }
 
 func Load() (Config, error) {
@@ -119,6 +122,11 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	bashEnabled, err := getBoolEnv("ECHOPOINT_BASH_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
+
 	config := Config{
 		BaseURL:             strings.TrimRight(getEnvOrDefault("ECHOPOINT_BASE_URL", defaultBaseURL), "/"),
 		OrganizationID:      strings.TrimSpace(os.Getenv("ECHOPOINT_ORGANIZATION_ID")),
@@ -138,6 +146,7 @@ func Load() (Config, error) {
 		Labels:              labels,
 
 		MaxBufferedResponseBytes: maxBufferedResponseBytes,
+		BashEnabled:              bashEnabled,
 	}
 
 	if validationErr := validate(config); validationErr != nil {
@@ -304,6 +313,20 @@ func getIntEnv(key string, fallback int) (int, error) {
 	parsed, err := strconv.Atoi(value)
 	if err != nil {
 		return 0, fmt.Errorf("parse %s: %w", key, err)
+	}
+
+	return parsed, nil
+}
+
+func getBoolEnv(key string, fallback bool) (bool, error) {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return fallback, nil
+	}
+
+	parsed, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("parse %s: %w", key, err)
 	}
 
 	return parsed, nil

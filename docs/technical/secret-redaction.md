@@ -49,4 +49,6 @@ Log lines are written outside the reporting boundary, so no producer logs a reso
 
 Tests: [`pkg/redact`](../../pkg/redact/redact_test.go), [secret input redaction](../../pkg/runner/redaction_test.go), [secret output redaction](../../pkg/runner/secret_output_test.go) and [log redaction](../../pkg/runner/log_redaction_test.go).
 
+A bash node masks its stdout and stderr with the run's redactor before it cuts them at 64 KiB, so a secret passed through `env` is masked whole even where the cut falls inside it; see [bash node](bash-node.md#secrecy).
+
 Database nodes sanitize the connection URL and its password out of every error text they write, because a driver error repeats the URL; see [database nodes](database-nodes.md#secrecy).

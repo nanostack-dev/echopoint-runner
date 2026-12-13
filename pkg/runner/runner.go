@@ -34,6 +34,9 @@ type Options struct {
 	// ResponseBudget bounds the response bodies held at once across every run
 	// sharing it.
 	ResponseBudget *node.ResponseBudget
+	// BashEnabled lets the run's bash nodes run. Off, they fail with
+	// node.BashNotEnabledCode.
+	BashEnabled bool
 }
 
 // Option mutates Options.
@@ -100,6 +103,14 @@ func WithResponseBudget(budget *node.ResponseBudget) Option {
 	return func(o *Options) { o.ResponseBudget = budget }
 }
 
+// WithBashEnabled lets the run's `bash` nodes run a shell command on this host.
+// Without it a bash node fails with node.BashNotEnabledCode. Only a runner
+// whose operator opted in sets it: the self-hosted runtime passes
+// ECHOPOINT_BASH_ENABLED here.
+func WithBashEnabled(enabled bool) Option {
+	return func(o *Options) { o.BashEnabled = enabled }
+}
+
 // Run executes flowDef. It overlays inputs on the flow's declared InitialInputs
 // (inputs win), resolves referenced flows into the module resolver, and runs the
 // engine. The returned result is the single source of truth; callers serialize
@@ -128,6 +139,7 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 	ctx = redact.WithLearner(ctx, redactor)
 	ctx = node.WithMaxResponseBytes(ctx, options.MaxResponseBytes)
 	ctx = node.WithResponseBudget(ctx, options.ResponseBudget)
+	ctx = node.WithBashEnabled(ctx, options.BashEnabled)
 
 	result, err := engine.ExecuteFlowDefinition(flowDef, mergedInputs, &engine.Options{
 		Observer:        redactingObserver{inner: options.Observer, redactor: redactor},

@@ -16,7 +16,9 @@ RUN cd cmd/runner && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o
 
 FROM alpine:3.22
 
-RUN apk upgrade --no-cache && adduser -D -u 10001 runner \
+# bash is for the bash node, which runs only when the operator sets
+# ECHOPOINT_BASH_ENABLED=true (docs/technical/bash-node.md).
+RUN apk upgrade --no-cache && apk add --no-cache bash && adduser -D -u 10001 runner \
     && mkdir -p /var/lib/echopoint-runner/tailscale \
     && chown -R runner /var/lib/echopoint-runner
 

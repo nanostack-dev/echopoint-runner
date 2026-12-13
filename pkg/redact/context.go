@@ -50,3 +50,13 @@ func ErrorMessage(ctx context.Context, err error) string {
 	}
 	return message
 }
+
+// Text masks s with the Redactor ctx carries, and returns s as it is when ctx
+// carries none. A node uses it on text it cuts to a size, so a secret that
+// straddles the cut is masked whole before the cut leaves part of it.
+func Text(ctx context.Context, s string) string {
+	if r, ok := ctx.Value(learnerKey{}).(*Redactor); ok {
+		return r.Text(s)
+	}
+	return s
+}
