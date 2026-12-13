@@ -85,3 +85,39 @@ func TestLoadMsBetweenRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestRunnerLabelsDefaultsToNone(t *testing.T) {
+	t.Setenv("ECHOPOINT_RUNNER_LABELS", "")
+
+	labels, err := config.RunnerLabels()
+
+	require.NoError(t, err)
+	assert.Empty(t, labels)
+}
+
+func TestRunnerLabelsReadsACommaSeparatedList(t *testing.T) {
+	t.Setenv("ECHOPOINT_RUNNER_LABELS", " dev-network, default ,dev-network,")
+
+	labels, err := config.RunnerLabels()
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dev-network", "default"}, labels)
+}
+
+func TestRunnerLabelsRejectsAnInvalidLabel(t *testing.T) {
+	t.Setenv("ECHOPOINT_RUNNER_LABELS", "dev-network,Dev Network")
+
+	_, err := config.RunnerLabels()
+
+	require.EqualError(t, err,
+		`ECHOPOINT_RUNNER_LABELS: label "Dev Network" must be lowercase letters, digits and hyphens, `+
+			`start with a letter or digit, and be at most 63 characters`)
+}
+
+func TestRunnerLabelsRejectsMoreThanSixteen(t *testing.T) {
+	t.Setenv("ECHOPOINT_RUNNER_LABELS", "a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q")
+
+	_, err := config.RunnerLabels()
+
+	require.EqualError(t, err, "ECHOPOINT_RUNNER_LABELS: at most 16 labels, got 17")
+}

@@ -44,6 +44,9 @@ type ClaimNextRequest struct {
 	RunnerID         string    `json:"runner_id"`
 	BootID           uuid.UUID `json:"boot_id"`
 	MaxParallelFlows int       `json:"max_parallel_flows"`
+	// Labels are omitted when empty, so a runner without labels sends the
+	// same claim as before labels existed.
+	Labels []string `json:"labels,omitempty"`
 }
 
 // CapabilitySecretOutputs declares that this runner masks secret node outputs.
@@ -406,6 +409,15 @@ func readAPIError(statusCode int, body []byte) error {
 	}
 
 	return &StatusError{StatusCode: statusCode, Detail: strings.TrimSpace(string(body))}
+}
+
+// IsJobGone reports whether the control plane answered that the job no longer
+// exists (404 RUNNER_JOB_NOT_FOUND). It deleted the job during the run, for
+// example a database browser query whose caller left, or a workspace delete:
+// the job's outcome is no longer wanted, so this is not a runner failure.
+func IsJobGone(err error) bool {
+	statusErr, ok := errors.AsType[*StatusError](err)
+	return ok && statusErr.StatusCode == http.StatusNotFound && statusErr.Code == "RUNNER_JOB_NOT_FOUND"
 }
 
 // IsTransient reports whether err is a control-plane failure expected to clear on

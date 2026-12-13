@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nanostack-dev/echopoint-runner/internal/controlplane"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -171,6 +172,10 @@ func TestFlushWithRetryStopsAtOnceWhenTheAPISaysTheJobIsGone(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	require.Error(t, reporter.FlushWithRetry(ctx))
+	err := reporter.FlushWithRetry(ctx)
+	require.Error(t, err)
 	assert.Equal(t, int32(1), calls.Load())
+	// A job the control plane deleted is logged at warn, not error (postmortem
+	// echopoint 2026-12-12-runner-events-500-on-deleted-execution).
+	assert.Equal(t, zerolog.WarnLevel, reportLevel(err))
 }
