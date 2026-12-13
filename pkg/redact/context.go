@@ -51,12 +51,16 @@ func ErrorMessage(ctx context.Context, err error) string {
 	return message
 }
 
-// Text masks s with the Redactor ctx carries, and returns s as it is when ctx
-// carries none. A node uses it on text it cuts to a size, so a secret that
-// straddles the cut is masked whole before the cut leaves part of it.
-func Text(ctx context.Context, s string) string {
-	if r, ok := ctx.Value(learnerKey{}).(*Redactor); ok {
-		return r.Text(s)
+// SafeCut returns the length to cut s to, at most n, so that no secret the
+// Redactor ctx carries straddles the cut: a cut inside a secret moves back to
+// where it starts. Reports are masked later by value, and a secret cut in two
+// would leave its first part readable. Without a Redactor it returns n.
+func SafeCut(ctx context.Context, s string, n int) int {
+	if n >= len(s) {
+		return len(s)
 	}
-	return s
+	if r, ok := ctx.Value(learnerKey{}).(*Redactor); ok {
+		return r.load().safeCut(s, n)
+	}
+	return n
 }

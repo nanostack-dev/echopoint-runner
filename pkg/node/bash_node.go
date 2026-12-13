@@ -332,15 +332,16 @@ func (n *BashNode) resolveEnv(ctx spi.ExecutionContext) ([]string, error) {
 	return env, nil
 }
 
-// bashStream masks the run's secrets in a captured stream, then keeps its first
-// maxBashStreamBytes. The capture holds a margin past the cut, so a secret that
-// straddles it is masked before the cut.
+// bashStream keeps the first maxBashStreamBytes of a captured stream, as the
+// command printed it: reports are masked at the run boundary. A secret that
+// straddles the cut would leave its first part readable there, so the cut
+// moves back to where the secret starts; the capture holds a margin past the
+// cut to find one.
 func bashStream(ctx context.Context, captured string, overflowed bool) (string, bool) {
-	masked := redact.Text(ctx, captured)
-	if len(masked) <= maxBashStreamBytes {
-		return masked, overflowed
+	if len(captured) <= maxBashStreamBytes {
+		return captured, overflowed
 	}
-	return masked[:maxBashStreamBytes], true
+	return captured[:redact.SafeCut(ctx, captured, maxBashStreamBytes)], true
 }
 
 // bashCloudJobError is the failure of a bash step on a Cloud job.

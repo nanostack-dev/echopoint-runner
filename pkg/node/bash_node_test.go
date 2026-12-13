@@ -38,17 +38,28 @@ func runBashNode(t *testing.T, data string, inputs map[string]any) (*node.BashEx
 	return typed, execErr
 }
 
-// processGone reports whether pid no longer runs. An orphan is reaped by init
-// soon after it dies, so this waits for it.
+// processGone reports whether pid no longer runs. A dead orphan stays a zombie
+// until its new parent reaps it, which a container's PID 1 may never do, so a
+// zombie counts as gone.
 func processGone(pid int) bool {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) || isZombie(pid) {
 			return true
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	return false
+}
+
+// isZombie reads the process state on Linux; elsewhere it reports false.
+func isZombie(pid int) bool {
+	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return false
+	}
+	_, afterName, found := strings.Cut(string(stat), ") ")
+	return found && strings.HasPrefix(afterName, "Z")
 }
 
 func TestBashNode_Validate(t *testing.T) {

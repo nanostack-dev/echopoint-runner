@@ -8,3 +8,8 @@ import "github.com/nanostack-dev/echopoint-runner/internal/controlplane"
 func Capabilities() []string {
 	return controlplane.Capabilities()
 }
+
+// CapabilityBashNode is the capability a caller adds to its claim when it set
+// Config.BashEnabled. Capabilities never lists it: it is the operator's
+// opt-in, not a property of the build.
+const CapabilityBashNode = controlplane.CapabilityBashNode

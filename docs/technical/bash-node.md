@@ -9,7 +9,7 @@ A bash node runs a command chosen by whoever edits the flow, with the runner's u
 1. **The operator opts in on the runner.** `ECHOPOINT_BASH_ENABLED=true` ([`config.Load`](../../internal/config/config.go), default `false`; `true`, `1`, `false` and `0` are the accepted forms) makes the runtime pass [`runner.WithBashEnabled(true)`](../../pkg/runner/runner.go) to each run, and every self-hosted claim then declares the capability `bash_node` ([`controlplane.CapabilityBashNode`](../../internal/controlplane/client.go)). Without it, a bash node fails with `BASH_NOT_ENABLED` before anything starts. `controlplane.Capabilities()` and `jobrunner.Capabilities()` never list `bash_node`: they describe the build, and the CLI's ephemeral claim declares them.
 2. **The control plane routes.** Echopoint refuses to hand a job containing a bash node to a claim without `bash_node`, and runner labels ([architecture](architecture.md#runner-labels)) let an organization send bash flows only to the runners meant for them. Echopoint implements this rule; the runner trusts it but still refuses on its own when not enabled.
 
-Library consumers (the Echopoint cloud worker, the CLI's embedded and ephemeral runner, [`pkg/jobrunner`](../../pkg/jobrunner/jobrunner.go)) leave bash disabled: `runner.Run` runs no bash command unless the caller passes `runner.WithBashEnabled(true)`.
+Library consumers (the Echopoint cloud worker, the CLI's embedded and ephemeral runner, [`pkg/jobrunner`](../../pkg/jobrunner/jobrunner.go)) leave bash disabled: `runner.Run` runs no bash command unless the caller passes `runner.WithBashEnabled(true)`, and a `pkg/jobrunner` caller sets `jobrunner.Config.BashEnabled` and adds `jobrunner.CapabilityBashNode` to its own claim.
 
 A bash node also refuses to run on a Cloud job (`CLOUD_JOB_ID` set, [`clouddial.Job`](../../pkg/clouddial/dial.go)) with `BASH_NEEDS_SELF_HOSTED_RUNNER`, whatever the option says.
 
@@ -19,7 +19,7 @@ The API value `bash_node` entered Echopoint's `RunnerCapability` enum in nanosta
 
 | Field | Meaning |
 | --- | --- |
-| `command` | Required, not blank, at most 64 KiB. Runs as `bash -c <command>`. Not a template: a command containing `{{` is rejected when the flow is decoded, so a step output can never become shell syntax. Pass values in `env` and read them as `"$NAME"`. |
+| `command` | Required, not blank, at most 64 KiB. Runs as `bash -c <command>`. Not a template: a command containing `{{` is rejected when the flow is decoded, so a step output can never become shell syntax. Pass values in `env` and read them as `"$NAME"`. A command that needs a literal `{{` splits it with shell quoting: `docker ps --format '{''{.Names}}'`. |
 | `env` | Optional map, at most 32 entries. Keys match `^[A-Z_][A-Z0-9_]*$`. Values are templates resolved like any other node field; a value that resolves to a non-string (a number, an object) is passed as its JSON text. A NUL byte fails the step. |
 | `timeout_ms` | Default 60000, allowed 1 to 600000. |
 
@@ -64,7 +64,9 @@ All are `spi.UserError`s.
 
 ## Secrecy
 
-A secret input or secret output passed through `env` is masked as `***` in `stdout`, `stderr`, the node's `inputs` and `outputs`, downstream nodes and errors, by the run's [secret redaction](secret-redaction.md). The node also masks each stream with the run's redactor before it cuts the stream at 64 KiB, so a secret that straddles the cut is masked whole rather than leaving its first bytes. It keeps 4 KiB past the cut for this; a secret longer than that which straddles the end of the kept bytes is a known limit. When a secret output of the bash node itself is withheld (too short to mask by value), its `stdout` and `stderr` are masked by name, as a database node's returned data is.
+A secret input or secret output passed through `env` is masked as `***` wherever the run reports it: `stdout`, `stderr`, the node's `inputs` and `outputs`, downstream nodes, events and errors, by the run's [secret redaction](secret-redaction.md). The engine keeps the real text: an assertion, an extracted output and a downstream `{{node_id.stdout}}` see what the command printed.
+
+A secret cut in two at 64 KiB would leave its first part readable, because masking matches the whole value. So the cut moves back to where a secret that straddles it starts ([`redact.SafeCut`](../../pkg/redact/context.go)), and the stream is reported as truncated. The runner reads 4 KiB past the cut to find such a secret; a secret longer than that which starts within its last bytes is a known limit. When a secret output of the bash node itself is withheld (too short to mask by value), its `stdout` and `stderr` are masked by name, as a database node's returned data is.
 
 The redaction matches text: a command that prints a secret transformed (base64, reversed, split) is not caught. Treat a bash step as able to read every value its `env` names.
 
@@ -74,4 +76,4 @@ The flow file writes the node as `bash:` with `command`, `env` and `timeout_ms` 
 
 ## Tests
 
-[`pkg/node/bash_node_test.go`](../../pkg/node/bash_node_test.go) covers validation, exit 0, a nonzero exit, a timeout and a cancel that kill the process group, a background child killed after exit, the environment not inherited, truncation, the disabled and Cloud refusals and env resolution. [`pkg/runner/bash_test.go`](../../pkg/runner/bash_test.go) covers secret masking through `env`, the truncation boundary, published outputs and the default off. [`pkg/flowdsl/bash_test.go`](../../pkg/flowdsl/bash_test.go) covers the flow file.
+[`pkg/node/bash_node_test.go`](../../pkg/node/bash_node_test.go) covers validation, exit 0, a nonzero exit, a timeout and a cancel that kill the process group, a background child killed after exit, the environment not inherited, truncation, the disabled and Cloud refusals and env resolution. [`pkg/runner/bash_test.go`](../../pkg/runner/bash_test.go) covers secret masking through `env` while downstream nodes read the real text, the truncation boundary, sealed streams, published outputs and the default off. [`pkg/flowdsl/bash_test.go`](../../pkg/flowdsl/bash_test.go) covers the flow file.

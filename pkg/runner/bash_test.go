@@ -49,8 +49,8 @@ func TestRun_BashNodeMasksSecretInputsPassedThroughEnv(t *testing.T) {
 				"command":"echo \"out:$TOKEN\"; echo \"err:$TOKEN\" >&2; exit 4",
 				"env":{"TOKEN":"{{TOKEN}}"}}, "assertions":[],"outputs":[]},
 			{"id":"after","type":"bash","run_when":"always","data":{
-				"command":"printf 'saw:%s' \"$PREV\"",
-				"env":{"PREV":"{{sh.stdout}}"}}, "assertions":[],"outputs":[]}
+				"command":"case \"$PREV\" in *\"$TOKEN\"*) echo real;; *) echo masked;; esac",
+				"env":{"PREV":"{{sh.stdout}}","TOKEN":"{{TOKEN}}"}}, "assertions":[],"outputs":[]}
 		],
 		"edges":[{"id":"e","source":"sh","target":"after"}]}`
 	logs := captureLogs(t)
@@ -74,8 +74,8 @@ func TestRun_BashNodeMasksSecretInputsPassedThroughEnv(t *testing.T) {
 	assert.Equal(t, "out:"+redact.Mask+"\n", outputs["stdout"])
 
 	after := nodeFields(t, result.ExecutionResults["after"])
-	assert.Equal(t, "saw:out:"+redact.Mask, strings.TrimSpace(after["stdout"].(string)),
-		"an always-run node reads the failed node's stdout")
+	assert.Equal(t, "real", strings.TrimSpace(after["stdout"].(string)),
+		"a downstream node reads the real stdout; only the reports are masked")
 
 	reported := []string{logs.String(), err.Error()}
 	for _, value := range []any{result, observer.flowResult, observer.nodeResults} {
@@ -88,8 +88,9 @@ func TestRun_BashNodeMasksSecretInputsPassedThroughEnv(t *testing.T) {
 	}
 }
 
-// A secret that straddles the 64 KiB cut is masked whole before the cut.
-func TestRun_BashNodeMasksASecretAtTheTruncationBoundary(t *testing.T) {
+// A secret that straddles the 64 KiB cut is left out whole: the cut moves back
+// to where it starts, so no readable part of it remains.
+func TestRun_BashNodeCutsBeforeASecretAtTheTruncationBoundary(t *testing.T) {
 	definition := `{
 		"name":"bash",
 		"initialInputs":{"TOKEN":"set at launch"},
@@ -102,8 +103,8 @@ func TestRun_BashNodeMasksASecretAtTheTruncationBoundary(t *testing.T) {
 	)
 	require.NoError(t, err)
 	sh := nodeFields(t, result.ExecutionResults["sh"])
-	assert.Equal(t, strings.Repeat("a", 65530)+redact.Mask, sh["stdout"])
-	assert.Equal(t, false, sh["stdout_truncated"])
+	assert.Equal(t, strings.Repeat("a", 65530), sh["stdout"])
+	assert.Equal(t, true, sh["stdout_truncated"])
 }
 
 // The stdout of a bash node is published for {{node_id.stdout}} references, and
@@ -128,6 +129,28 @@ func TestRun_BashNodePublishesItsOutputs(t *testing.T) {
 	assert.Equal(t, `{"id":42}|{"id":42}`, next.Stdout)
 	assert.Equal(t, `{"id":42}`, result.FinalOutputs["sh.stdout"])
 	assert.Equal(t, 0, result.FinalOutputs["sh.exit_code"])
+}
+
+// A short secret output extracted from stdout is withheld by name, and stdout
+// and stderr, which carry it, are masked with it.
+func TestRun_BashNodeSealsItsStreamsWhenASecretOutputIsWithheld(t *testing.T) {
+	definition := `{"name":"bash","nodes":[{"id":"sh","type":"bash","data":{"command":"printf 1234; printf 1234 >&2"},
+		"assertions":[],"outputs":[{"name":"pin","secret":true,"extractor":{"type":"json_path","path":"$.stdout"}}]}],
+		"edges":[]}`
+	observer := &recordingObserver{}
+	result, err := runner.Run(bashFlow(t, definition), nil, runner.WithObserver(observer), runner.WithBashEnabled(true))
+	require.NoError(t, err)
+	sh := nodeFields(t, result.ExecutionResults["sh"])
+	outputs, ok := sh["outputs"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, redact.Mask, outputs["stdout"])
+	assert.Equal(t, redact.Mask, outputs["stderr"])
+	assert.Equal(t, redact.Mask, outputs["pin"])
+	for _, value := range []any{result, observer.flowResult, observer.nodeResults} {
+		encoded, marshalErr := json.Marshal(value)
+		require.NoError(t, marshalErr)
+		assert.NotContains(t, string(encoded), "1234")
+	}
 }
 
 // A library consumer that does not opt in runs no bash command.
