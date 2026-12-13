@@ -5,15 +5,23 @@ ARG TARGETARCH
 
 WORKDIR /src
 
+# cmd/runner is its own module (it carries the Tailscale client) and replaces
+# the runner module with this checkout.
 COPY go.mod go.sum ./
-RUN go mod download
+COPY cmd/runner/go.mod cmd/runner/go.sum ./cmd/runner/
+RUN cd cmd/runner && go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/echopoint-runner ./cmd/runner
+RUN cd cmd/runner && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/echopoint-runner .
 
 FROM alpine:3.22
 
-RUN apk upgrade --no-cache && adduser -D -u 10001 runner
+RUN apk upgrade --no-cache && adduser -D -u 10001 runner \
+    && mkdir -p /var/lib/echopoint-runner/tailscale \
+    && chown -R runner /var/lib/echopoint-runner
+
+# Mount a volume here and set ECHOPOINT_TAILSCALE_STATE_DIR to it to keep the
+# runner's tailnet device across restarts. A new volume takes this ownership.
 
 WORKDIR /app
 

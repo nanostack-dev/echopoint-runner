@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"time"
 
@@ -128,4 +129,20 @@ func PostgresParamForTest(value any) any {
 // RedisReplyForTest exposes the conversion of a reply.
 func RedisReplyForTest(reply any) any {
 	return redisReply(reply)
+}
+
+// TargetHTTPClientForTest exposes the client a request step uses for its target.
+func TargetHTTPClientForTest(nodeID, urlTemplate string) *http.Client {
+	return recordingClient(nodeID, urlTemplate, false)
+}
+
+// BareTargetHTTPClientForTest exposes targetHTTPClient without call recording.
+func BareTargetHTTPClientForTest() *http.Client { return targetHTTPClient() }
+
+// ControlPlaneHTTPClientForTest exposes the client the wait steps poll Echopoint with.
+func ControlPlaneHTTPClientForTest() *http.Client { return nodeHTTPClient() }
+
+// DatabaseDialForTest dials as a postgres or redis step does.
+func DatabaseDialForTest(ctx context.Context, timeout time.Duration, network, addr string) (net.Conn, error) {
+	return databaseDialer(timeout)(ctx, network, addr)
 }
