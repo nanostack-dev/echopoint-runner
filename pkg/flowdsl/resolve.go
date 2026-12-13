@@ -406,6 +406,11 @@ func declaredOutputs(n *dslNode) map[string]bool {
 	case kindRedis:
 		out["reply"] = true
 		addDeclared(out, n.outputs)
+	case kindBash:
+		for _, name := range bashOutputs {
+			out[name] = true
+		}
+		addDeclared(out, n.outputs)
 	case kindInput:
 		if n.input != nil {
 			for _, prop := range n.input.properties {
@@ -525,7 +530,7 @@ func nodeExports(n *dslNode) map[string]string {
 	out := map[string]string{}
 	switch n.kind {
 	case kindRequest, kindSSE, kindAssert, kindWebhook, kindEmail, kindModule, kindIntegration,
-		kindPostgres, kindRedis:
+		kindPostgres, kindRedis, kindBash:
 		for _, item := range n.outputs {
 			if item.name != "" {
 				out[item.name] = n.id + "." + item.name
@@ -569,6 +574,9 @@ func nodeTexts(n *dslNode) []string {
 		}
 	}
 	texts = append(texts, databaseTexts(n)...)
+	if n.bash != nil {
+		add(pairValues(n.bash.env))
+	}
 	add(pairValues(n.vars))
 	if n.assert != nil && n.assert.set {
 		add(n.assert.target)

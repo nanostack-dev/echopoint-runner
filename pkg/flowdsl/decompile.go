@@ -197,6 +197,8 @@ func addKind(body *mapBuilder, shell nodeShell, node wire.FlowNode) error {
 		return addPostgres(body, node)
 	case kindRedis:
 		return addRedis(body, node)
+	case kindBash:
+		return addBash(body, node)
 	case kindInput:
 		return addInput(body, node)
 	case kindOutput:

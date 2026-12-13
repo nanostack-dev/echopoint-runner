@@ -59,6 +59,23 @@ The file and the stored node keep the statement as written; Echopoint turns each
 
 Compile refuses a `statement` or `command` that is missing, a `command` that contains `{{` (pass values in `args`), a `url` or `writes_allowed` key, a `timeout_ms` that is not 1 to 60000, `params` or `args` that is not a list, and a `status` check (a database step has no status code; assert on a result path). The node publishes `rows_affected`, `rows`, `command` and `rows_truncated` (postgres) or `reply` (redis) for `{{node.name}}` references, whether or not the file lists them. Decompile leaves out `database` when it is the default. Wire types: [`wire/types.go`](../../pkg/flowdsl/wire/types.go); tests: [`database_test.go`](../../pkg/flowdsl/database_test.go).
 
+## Bash steps
+
+A `bash` node is a [bash step](bash-node.md). The file writes its `command`, `env` and `timeout_ms`, the same fields as the stored node:
+
+```yaml
+  seed:
+    bash:
+      command: |
+        ./seed.sh "$USER_ID"
+      env:
+        USER_ID: "{{signup.id}}"   # env values are templates; the command is not
+      timeout_ms: 120000           # optional, default 60000, at most 600000
+    expect: ["$.exit_code equals 0"]
+```
+
+Compile refuses a missing or blank `command`, one longer than 64 KiB or containing `{{` (pass values in `env`), an `env` that is not a map, has more than 32 entries, a key that does not match `^[A-Z_][A-Z0-9_]*$` or that the runner reserves (`PATH`, `HOME`, `LANG`, `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `IFS`, `PS4`, `LD_*`, `DYLD_*`), or a value that is not a string, a `timeout_ms` that is not 1 to 600000, and a `status` check. `env` values are checked as references like any other template. The node publishes `exit_code`, `stdout`, `stderr`, `stdout_truncated`, `stderr_truncated` and `duration_ms` for `{{node.name}}` references, whether or not the file lists them. Decompile writes `env` keys sorted. The Echopoint contract has no bash node kind yet, so [`wire.BashFlowNode`](../../pkg/flowdsl/wire/types.go) is the shape the runner reads. Tests: [`bash_test.go`](../../pkg/flowdsl/bash_test.go).
+
 ## Flow header: absent and empty differ
 
 `description` and `tags` lower only when the file writes them. An absent key leaves `description` and `tags` out of the create request. A key written empty (`description: ""`, a YAML null such as `description:` or `description: ~`, or `tags: []`) lowers to `"description": ""` (on the request and its `flow_definition`) and `"tags": []`, so an update can tell "clear it" from "keep it". Only `tags: []` clears tags: a YAML null `tags:` or `tags: ~` is the compile error `tags: line N: expected a list`, because a stray empty key that cleared tags could drop a flow from a tag-selected monitor. `role` needs no empty form: write `role: test` to stop a flow being a function.

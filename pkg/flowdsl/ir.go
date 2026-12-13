@@ -124,6 +124,10 @@ const (
 	kindPostgres = "postgres"
 	kindRedis    = "redis"
 
+	// kindBash runs one shell command on a self-hosted runner whose operator
+	// enabled it.
+	kindBash = "bash"
+
 	// kindIntegration is a request or webhook_wait node that an integration fills at launch.
 	kindIntegration = "integration"
 )
@@ -132,7 +136,7 @@ const (
 // set_variable node.
 var kindKeys = []string{
 	"request", kindModule, "delay", "set", "assert", "branch", "poll", "loop", "webhook_wait", kindEmail,
-	"sse", kindIntegration, kindPostgres, kindRedis, kindInput, kindOutput,
+	"sse", kindIntegration, kindPostgres, kindRedis, kindBash, kindInput, kindOutput,
 }
 
 func canonicalKind(key string) string {
@@ -230,6 +234,7 @@ type dslNode struct {
 	sse     *sseSpec
 	integ   *integSpec
 	db      *dbSpec
+	bash    *bashSpec
 	input   *inputSpec
 	output  *outputSpec
 }
