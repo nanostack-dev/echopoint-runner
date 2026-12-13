@@ -54,6 +54,7 @@ func New(config configpkg.Config) *Runtime {
 		OrganizationID: config.OrganizationID,
 		RunnerAPIKey:   config.RunnerAPIKey,
 		RequestTimeout: config.RequestTimeout,
+		BashEnabled:    config.BashEnabled,
 	}))
 }
 
@@ -82,6 +83,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		Int("max_parallel_flows", r.config.MaxParallelFlows).
 		Int("ms_between_requests", r.config.MsBetweenRequests).
 		Int64("max_buffered_response_bytes", r.config.MaxBufferedResponseBytes).
+		Bool("bash_enabled", r.config.BashEnabled).
 		Msg("starting runner runtime")
 
 	heartbeatDone := make(chan error, 1)
@@ -267,6 +269,7 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 		runner.WithHTTPCallLimit(active.job.MaxHTTPCallsPerExecution),
 		runner.WithMaxResponseBytes(r.config.MaxResponseBytes),
 		runner.WithResponseBudget(r.responseBudget),
+		runner.WithBashEnabled(r.config.BashEnabled),
 	)
 	if execErr != nil {
 		errorMsg := execErr.Error()

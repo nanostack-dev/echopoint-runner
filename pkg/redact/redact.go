@@ -334,6 +334,35 @@ func (r *Redactor) Text(s string) string {
 	return r.load().text(s)
 }
 
+// safeCut moves a cut at n back to the start of every secret form that
+// straddles it, until none does.
+func (set *secretSet) safeCut(s string, n int) int {
+	if set == nil {
+		return n
+	}
+	for moved := true; moved; {
+		moved = false
+		for _, form := range set.bodyForms {
+			lo := max(0, n-len(form)+1)
+			hi := min(len(s), n+len(form)-1)
+			for offset := 0; lo+offset < hi; {
+				found := strings.Index(s[lo+offset:hi], form)
+				if found < 0 {
+					break
+				}
+				start := lo + offset + found
+				if start < n && start+len(form) > n {
+					n = start
+					moved = true
+					break
+				}
+				offset += found + 1
+			}
+		}
+	}
+	return n
+}
+
 func (set *secretSet) text(s string) string {
 	if set == nil {
 		return s
@@ -471,14 +500,18 @@ func sealedEmailOutput(name string) bool {
 	return false
 }
 
-// sealedDatabaseOutputs names the outputs of a database node that carry what the
-// statement or command returned: a withheld value of that node came from it.
+// sealedDatabaseOutputs names the outputs of a database or bash node that carry
+// what the statement, command or shell printed: a withheld value of that node
+// came from it.
 func sealedDatabaseOutputs(kind spi.Kind) []string {
 	if kind == spi.KindPostgres {
 		return []string{"rows"}
 	}
 	if kind == spi.KindRedis {
 		return []string{"reply"}
+	}
+	if kind == spi.KindBash {
+		return []string{"stdout", "stderr"}
 	}
 	return nil
 }

@@ -86,6 +86,31 @@ func TestLoadMsBetweenRequests(t *testing.T) {
 	}
 }
 
+func TestLoadBashEnabled(t *testing.T) {
+	t.Setenv("ECHOPOINT_ORGANIZATION_ID", "test-org")
+	t.Setenv("ECHOPOINT_RUNNER_API_KEY", "test-key")
+	t.Setenv("ECHOPOINT_RUNNER_ID", "test-runner")
+	for _, tc := range []struct {
+		value   string
+		want    bool
+		invalid bool
+	}{
+		{"", false, false}, {"false", false, false}, {"true", true, false}, {"1", true, false},
+		{"yes", false, true},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			t.Setenv("ECHOPOINT_BASH_ENABLED", tc.value)
+			cfg, err := config.Load()
+			if tc.invalid {
+				require.ErrorContains(t, err, "ECHOPOINT_BASH_ENABLED")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.BashEnabled)
+		})
+	}
+}
+
 func TestRunnerLabelsDefaultsToNone(t *testing.T) {
 	t.Setenv("ECHOPOINT_RUNNER_LABELS", "")
 

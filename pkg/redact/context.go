@@ -50,3 +50,17 @@ func ErrorMessage(ctx context.Context, err error) string {
 	}
 	return message
 }
+
+// SafeCut returns the length to cut s to, at most n, so that no secret the
+// Redactor ctx carries straddles the cut: a cut inside a secret moves back to
+// where it starts. Reports are masked later by value, and a secret cut in two
+// would leave its first part readable. Without a Redactor it returns n.
+func SafeCut(ctx context.Context, s string, n int) int {
+	if n >= len(s) {
+		return len(s)
+	}
+	if r, ok := ctx.Value(learnerKey{}).(*Redactor); ok {
+		return r.load().safeCut(s, n)
+	}
+	return n
+}

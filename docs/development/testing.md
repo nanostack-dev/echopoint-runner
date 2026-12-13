@@ -36,6 +36,14 @@ Pull-request checks run for every target branch, including intermediate `gh stac
 branches. This validates each stack entry before it is ready for review; publishing
 and deployment remain restricted by their existing workflow conditions.
 
+## Bash node
+
+[`pkg/node/bash_node_test.go`](../../pkg/node/bash_node_test.go) and [`pkg/runner/bash_test.go`](../../pkg/runner/bash_test.go) run real `bash` processes and need bash on `PATH`; they build only on Linux and macOS. The contract test validates a claim with `bash_node` declared too, so it fails until the prod API serves that `RunnerCapability` value.
+
+```sh
+go test ./pkg/node ./pkg/runner -run Bash -count=1
+```
+
 ## Database nodes
 
 Unit tests in `pkg/node` (`database_nodes_test.go`) and `pkg/runner` (`database_redaction_test.go`) need no Docker. The integration tests ([`it/postgres_node_test.go`](../../it/postgres_node_test.go), [`it/redis_node_test.go`](../../it/redis_node_test.go)) run flows through `runner.Run` against containers started by [`it/shared/database_containers.go`](../../it/shared/database_containers.go). To run the core write, read and read-only scenarios against a server of your own too, set `ECHOPOINT_TEST_POSTGRES_URL` or `ECHOPOINT_TEST_REDIS_URL` (a connection URL with write access); the tests create a table or keys named `echopoint_runner_it_<random>` and remove them. Both tests skip when the variable is unset.

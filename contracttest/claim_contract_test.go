@@ -3,6 +3,7 @@ package contracttest_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -34,7 +35,16 @@ func TestClaimBodyMatchesEchopointSpec(t *testing.T) {
 	}
 
 	doc := loadEchopointSpec(t, specURL)
-	claim := captureClaimRequest(t)
+	for _, bashEnabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("bash_enabled=%v", bashEnabled), func(t *testing.T) {
+			validateClaim(t, doc, captureClaimRequest(t, bashEnabled))
+		})
+	}
+}
+
+// validateClaim validates one claim against the spec's POST /runner/jobs/next.
+func validateClaim(t *testing.T, doc *openapi3.T, claim *http.Request) {
+	t.Helper()
 
 	pathItem := doc.Paths.Find("/runner/jobs/next")
 	require.NotNil(t, pathItem, "the Echopoint spec has no /runner/jobs/next")
@@ -60,8 +70,9 @@ func TestClaimBodyMatchesEchopointSpec(t *testing.T) {
 }
 
 // captureClaimRequest runs a real ClaimNext against a stub control plane and
-// returns the request it sent, body included.
-func captureClaimRequest(t *testing.T) *http.Request {
+// returns the request it sent, body included. With bashEnabled the claim also
+// declares bash_node, as a runner started with ECHOPOINT_BASH_ENABLED does.
+func captureClaimRequest(t *testing.T, bashEnabled bool) *http.Request {
 	t.Helper()
 
 	var captured *http.Request
@@ -78,6 +89,7 @@ func captureClaimRequest(t *testing.T) *http.Request {
 
 	client := controlplane.NewRunnerClient(controlplane.Config{
 		BaseURL: server.URL, OrganizationID: "organization", RunnerAPIKey: "runner-key",
+		BashEnabled: bashEnabled,
 	})
 	_, _ = client.ClaimNext(context.Background(), controlplane.ClaimNextRequest{
 		RunnerID:         "runner-contract-test",

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -196,6 +197,29 @@ func TestClaimNextDeclaresTheCapabilitiesOfThisBuild(t *testing.T) {
 		},
 		body["capabilities"],
 	)
+}
+
+// bash_node is the operator's opt-in, not a property of the build: a claim
+// declares it only when the runner was started with the bash node enabled.
+func TestClaimNextDeclaresBashNodeOnlyWhenEnabled(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		var body map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		client := controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL, BashEnabled: enabled})
+		_, err := client.ClaimNext(context.Background(), controlplane.ClaimNextRequest{RunnerID: "runner-1"})
+		server.Close()
+
+		require.ErrorIs(t, err, controlplane.ErrNoJobAvailable)
+		capabilities, ok := body["capabilities"].([]any)
+		require.True(t, ok)
+		assert.Equal(t, enabled, slices.Contains(capabilities, any("bash_node")), "enabled=%v", enabled)
+		assert.Len(t, capabilities, len(controlplane.Capabilities())+map[bool]int{false: 0, true: 1}[enabled])
+	}
+	assert.NotContains(t, controlplane.Capabilities(), controlplane.CapabilityBashNode,
+		"Capabilities is what every build supports; the CLI's ephemeral claim declares it")
 }
 
 func claimBody(t *testing.T, request controlplane.ClaimNextRequest) map[string]any {
