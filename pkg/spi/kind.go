@@ -21,6 +21,7 @@ const (
 	KindOutput      Kind = "output"
 	KindPostgres    Kind = "postgres"
 	KindRedis       Kind = "redis"
+	KindBash        Kind = "bash"
 )
 
 // RunWhen controls whether a node runs only on the success path or also after

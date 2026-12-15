@@ -31,6 +31,8 @@ type Client struct {
 	headers    http.Header
 	httpClient *http.Client
 	backoff    Backoff
+	// bashEnabled adds CapabilityBashNode to every claim.
+	bashEnabled bool
 }
 
 type Config struct {
@@ -38,6 +40,9 @@ type Config struct {
 	OrganizationID string
 	RunnerAPIKey   string
 	RequestTimeout time.Duration
+	// BashEnabled declares CapabilityBashNode on every claim: the runner's
+	// operator enabled the bash node (ECHOPOINT_BASH_ENABLED).
+	BashEnabled bool
 }
 
 type ClaimNextRequest struct {
@@ -77,6 +82,12 @@ const CapabilityRedisNode = "redis_node"
 // whose transaction is rollback inside a transaction it always rolls back. An
 // older runner would run the statement and keep its writes.
 const CapabilityPostgresRollback = "postgres_rollback"
+
+// CapabilityBashNode declares that this runner's operator enabled the `bash`
+// node, which runs a shell command on the runner's host. Unlike the others, it
+// is not a property of the build: a claim declares it only when the runner
+// was started with ECHOPOINT_BASH_ENABLED, and Capabilities never lists it.
+const CapabilityBashNode = "bash_node"
 
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
@@ -219,7 +230,9 @@ func NewRunnerClient(config Config) *Client {
 	headers := http.Header{}
 	headers.Set("X-Api-Key", config.RunnerAPIKey)
 	headers.Set("X-Organization-Id", config.OrganizationID)
-	return newClient(config.BaseURL, config.RequestTimeout, headers)
+	client := newClient(config.BaseURL, config.RequestTimeout, headers)
+	client.bashEnabled = config.BashEnabled
+	return client
 }
 
 func NewJobClient(baseURL, jobToken string, timeout time.Duration) *Client {
@@ -290,10 +303,20 @@ func newTransport(liveness Liveness) *http.Transport {
 	return transport
 }
 
+// claimCapabilities is Capabilities plus CapabilityBashNode when the operator
+// enabled the bash node.
+func (c *Client) claimCapabilities() []string {
+	capabilities := Capabilities()
+	if c.bashEnabled {
+		capabilities = append(capabilities, CapabilityBashNode)
+	}
+	return capabilities
+}
+
 func (c *Client) ClaimNext(ctx context.Context, request ClaimNextRequest) (*ClaimedJob, error) {
 	startedAt := time.Now()
 	statusCode, responseBody, requestErr := c.postJSON(
-		ctx, nextJobPath, claimNextBody{ClaimNextRequest: request, Capabilities: Capabilities()},
+		ctx, nextJobPath, claimNextBody{ClaimNextRequest: request, Capabilities: c.claimCapabilities()},
 	)
 	if requestErr != nil {
 		log.Warn().

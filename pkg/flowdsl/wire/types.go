@@ -36,6 +36,7 @@ const (
 const (
 	PostgresFlowNodeTypePostgres   PostgresFlowNodeType  = "postgres"
 	RedisFlowNodeTypeRedis         RedisFlowNodeType     = "redis"
+	BashFlowNodeTypeBash           BashFlowNodeType      = "bash"
 	EmailWaitFlowNodeTypeEmailWait EmailWaitFlowNodeType = "email_wait"
 	InputFlowNodeTypeInput         InputFlowNodeType     = "input"
 	OutputFlowNodeTypeOutput       OutputFlowNodeType    = "output"
@@ -1271,6 +1272,65 @@ func (t FlowNode) AsRedisFlowNode() (RedisFlowNode, error) {
 	var body RedisFlowNode
 	err := json.Unmarshal(t.union, &body)
 	return body, err
+}
+
+func (t *FlowNode) FromBashFlowNode(v BashFlowNode) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = jsonMerge(b, []byte(`{"type":"bash"}`))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+func (t FlowNode) AsBashFlowNode() (BashFlowNode, error) {
+	var body BashFlowNode
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// BashFlowNode defines model for BashFlowNode. The Echopoint contract has no
+// bash node kind yet; this is the shape the runner reads.
+type BashFlowNode struct {
+	// Assertions Validation assertions, evaluated against the command's result body.
+	Assertions *[]CompositeAssertion `json:"assertions,omitempty"`
+
+	// Data One shell command run with `bash -c` on a self-hosted runner whose operator enabled it.
+	Data BashNodeData `json:"data"`
+
+	// DisplayName Human-readable name for the node
+	DisplayName string `json:"display_name"`
+
+	// Id Unique identifier for the node
+	Id string `json:"id"`
+
+	// Outputs Named outputs extracted from the result body
+	Outputs *[]Output `json:"outputs,omitempty"`
+
+	// RunWhen Controls whether a node runs only in the normal success path or also after the main flow has already failed.
+	RunWhen *FlowNodeRunWhen `json:"run_when,omitempty"`
+	Type    BashFlowNodeType `json:"type"`
+}
+
+// BashFlowNodeType defines model for BashFlowNode.Type.
+type BashFlowNodeType string
+
+// BashNodeData One shell command. The command is not a template: values reach it only as
+// environment variables. The result body is exit_code, stdout, stderr, stdout_truncated,
+// stderr_truncated and duration_ms. Default timeout is 60 seconds, at most 600.
+type BashNodeData struct {
+	// Command The command, run as `bash -c`, at most 64 KiB.
+	Command string `json:"command"`
+
+	// Env Environment variables, at most 32. Each value supports template variables.
+	Env *map[string]string `json:"env,omitempty"`
+
+	// TimeoutMs Budget for the command, in milliseconds.
+	TimeoutMs *int `json:"timeout_ms,omitempty"`
 }
 
 // PostgresFlowNode defines model for PostgresFlowNode.

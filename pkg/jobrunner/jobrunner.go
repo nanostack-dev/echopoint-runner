@@ -38,6 +38,10 @@ type Config struct {
 	BootID    uuid.UUID
 	Timeout   time.Duration
 	Heartbeat time.Duration
+	// BashEnabled lets the Job's bash nodes run a shell command on this host.
+	// Off by default; a caller that sets it declares CapabilityBashNode on its
+	// claim.
+	BashEnabled bool
 }
 
 type Client struct {
@@ -82,6 +86,7 @@ func (c *Client) Run(ctx context.Context, job Job) (Result, error) {
 		HeartbeatInterval: cfg.Heartbeat,
 
 		MaxBufferedResponseBytes: config.DefaultMaxBufferedResponseBytes,
+		BashEnabled:              cfg.BashEnabled,
 	}, cfg.JobToken, cfg.BootID, &controlplane.ClaimedJob{
 		JobID:           job.JobID,
 		ExecutionID:     job.ExecutionID,
