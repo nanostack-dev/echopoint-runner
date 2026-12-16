@@ -203,6 +203,9 @@ func (n *RedisNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 // resolve resolves the url and the args, each arg to the text sent for it.
 func (n *RedisNode) resolve(ctx spi.ExecutionContext) (string, []string, error) {
 	resolvedURL, err := resolveDatabaseValue(ctx, n.Data.URL)
+	if missing, ok := templateValueMissingIn(err); ok {
+		return "", nil, missing
+	}
 	if err != nil {
 		return "", nil, spi.NewUserError(databaseInputInvalidCode, "could not resolve the url template", nil)
 	}
@@ -215,14 +218,13 @@ func (n *RedisNode) resolve(ctx spi.ExecutionContext) (string, []string, error) 
 	args := make([]string, 0, len(n.Data.Args))
 	for index, arg := range n.Data.Args {
 		resolved, resolveErr := resolveDatabaseValue(ctx, arg)
+		if missing, ok := templateValueMissingIn(resolveErr); ok {
+			return "", nil, missing
+		}
 		if resolveErr != nil {
 			return "", nil, spi.NewUserError(
 				databaseInputInvalidCode, fmt.Sprintf("could not resolve args[%d]", index), nil,
 			)
-		}
-		if resolved == nil {
-			args = append(args, "")
-			continue
 		}
 		args = append(args, FormatTemplateValue(resolved))
 	}

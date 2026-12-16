@@ -1,6 +1,7 @@
 package node
 
 import (
+	"fmt"
 	"maps"
 	"time"
 
@@ -80,7 +81,16 @@ func (n *AssertNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		Int("inputCount", len(ctx.Inputs)).
 		Msg("Starting assert node execution")
 
-	target := n.resolveTarget(ctx)
+	target, err := n.resolveTarget(ctx)
+	if err != nil {
+		result := &AssertExecutionResult{
+			BaseExecutionResult: failedNodeBase(n.BaseNode, ctx.Inputs, err, failureDetails{
+				Kind: spi.KindAssert, Code: "ASSERT_TARGET_FAILED", Message: err.Error(),
+			}),
+			DurationMs: time.Since(startTime).Milliseconds(),
+		}
+		return result, err
+	}
 
 	result := &AssertExecutionResult{
 		NodeID:       n.GetID(),
@@ -107,24 +117,23 @@ func (n *AssertNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 // InputSchema (derived solely from Target templates), so an omitted target leaves
 // ctx.Inputs empty — ctx.FlowInputs is the real, engine-populated map to assert
 // over by default.
-func (n *AssertNode) resolveTarget(ctx spi.ExecutionContext) any {
+//
+// A target that does not resolve fails the node: asserting over the raw
+// template text, or over "<nil>", would compare the wrong value.
+func (n *AssertNode) resolveTarget(ctx spi.ExecutionContext) (any, error) {
 	if n.Data.Target == nil {
-		return mapOf(ctx.FlowInputs)
+		return mapOf(ctx.FlowInputs), nil
 	}
 	if s, ok := n.Data.Target.(string); ok && s == "" {
-		return mapOf(ctx.FlowInputs)
+		return mapOf(ctx.FlowInputs), nil
 	}
 
 	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, n.dynamic)
 	resolved, err := resolver.Resolve(n.Data.Target)
 	if err != nil {
-		log.Warn().
-			Str("nodeID", n.GetID()).
-			Err(err).
-			Msg("Assert target template resolution failed; using raw target")
-		return n.Data.Target
+		return nil, fmt.Errorf("resolve assert target: %w", err)
 	}
-	return resolved
+	return resolved, nil
 }
 
 // mapOf returns a shallow copy of m so the asserted value is decoupled from the

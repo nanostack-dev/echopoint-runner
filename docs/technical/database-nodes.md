@@ -59,7 +59,7 @@ The deadline is checked before the server error: a statement the runner stopped 
 | --- | --- |
 | `url` | Template. `redis://` or `rediss://`. |
 | `command` | One token matching `^[A-Za-z][A-Za-z0-9_.\|-]*$`. Not a template. |
-| `args` | Each value is template-resolved, formatted with `FormatTemplateValue` (null becomes empty text) and sent as one bulk string. |
+| `args` | Each value is template-resolved, formatted with `FormatTemplateValue` (a `{{{ref}}}` null becomes empty text; a `{{ref}}` to null fails the step, see [template references](template-references.md)) and sent as one bulk string. |
 | `writes_allowed` | Default `false`. |
 | `timeout_ms` | Default 5000, at most 60000. Dial, read and write each use it, and the whole step is bound by it. |
 

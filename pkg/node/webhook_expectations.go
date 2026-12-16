@@ -570,7 +570,7 @@ func describeAssertion(assertion CompositeAssertion) string {
 
 // resolveAssertionTemplates resolves {{refs}} in expected values against the
 // outputs of completed steps and the flow inputs. It returns the refs that had
-// no value; an assertion holding one keeps its template text.
+// no value, null included; an assertion holding one keeps its template text.
 func resolveAssertionTemplates(
 	ctx spi.ExecutionContext, assertions []CompositeAssertion,
 ) ([]CompositeAssertion, []string) {
@@ -584,8 +584,11 @@ func resolveAssertionTemplates(
 		}
 		values := make(map[string]any, len(refs))
 		for _, ref := range refs {
+			// A null value has no value to compare: as text it rendered "<nil>",
+			// and compared as null, equals or not_equals against another missing
+			// value would pass.
 			value, found := lookupReference(ctx, ref)
-			if !found {
+			if !found || value == nil {
 				unresolved = append(unresolved, ref)
 				continue
 			}

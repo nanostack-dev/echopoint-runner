@@ -15,7 +15,9 @@ type failureDetails struct {
 }
 
 func failedNodeBase(n BaseNode, inputs map[string]any, err error, details failureDetails) spi.BaseExecutionResult {
-	if userErr, ok := spi.AsUserError(err); ok && userErr.Code == httpcall.LimitExceededCode {
+	// These codes name the cause better than the node's generic failure code.
+	if userErr, ok := spi.AsUserError(err); ok &&
+		(userErr.Code == httpcall.LimitExceededCode || userErr.Code == TemplateValueMissingCode) {
 		details.Code = userErr.Code
 		details.Message = userErr.Message
 	}
