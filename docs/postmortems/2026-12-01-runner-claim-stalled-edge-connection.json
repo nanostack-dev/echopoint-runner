@@ -109,6 +109,33 @@
         "kind": "followup",
         "label": "REVIEW draft echopoint-runner#139: HTTP/2 PING liveness",
         "link": "https://github.com/nanostack-dev/echopoint-runner/pull/139"
+      },
+      {
+        "t": "2026-12-16T13:31:43Z",
+        "approx": true,
+        "kind": "note",
+        "label": "Dev claim stall: request never reaches the API",
+        "detail": "swarm-dev-1 on 1340p, `Client.Timeout exceeded while awaiting headers` at 13:32:28Z; no API row, no cloudflared row."
+      },
+      {
+        "t": "2026-12-16T13:40:44Z",
+        "approx": true,
+        "kind": "note",
+        "label": "Dev claim stall: Traefik sees it 31 s late",
+        "detail": "Traefik span starts 13:41:15.16Z; timeout 13:41:29.05Z; API 499, cloudflared `Incoming request ended abruptly` connIndex 3."
+      },
+      {
+        "t": "2026-12-16T13:48:37Z",
+        "approx": true,
+        "kind": "note",
+        "label": "Dev claim stall: Traefik sees it 30 s late",
+        "detail": "Traefik span (trace `aec81216…`) starts 13:49:07.10Z; timeout 13:49:22.60Z; 0 dev jobs queued (no queued-age series)."
+      },
+      {
+        "t": "2026-12-16T15:01:00Z",
+        "kind": "escalate",
+        "label": "grafana-watch counts the repeat; A1 re-dated 2026-12-18",
+        "detail": "First stalls since 2026-12-02; A1 (review echopoint-runner#139) was past its 2026-12-09 date."
       }
     ]
   },
@@ -211,10 +238,10 @@
   "actions": [
     {
       "id": "A1",
-      "what": "Bound a silent control-plane connection: HTTP/2 PING after 10 s, 5 s answer, 10 s dial and TLS timeouts; regression test with a frozen proxy",
+      "what": "Bound a silent control-plane connection: HTTP/2 PING after 10 s, 5 s answer, 10 s dial and TLS timeouts; regression test with a frozen proxy (re-dated from 2026-12-09 after the 2026-12-16 repeat; same decision date as the tunnel postmortem row 136 A6)",
       "type": "prevent",
       "owner": "echopoint-runner reviewer",
-      "due": "2026-12-09",
+      "due": "2026-12-18",
       "status": "open",
       "ticket": {
         "label": "echopoint-runner#139",
@@ -238,7 +265,7 @@
     },
     {
       "id": "A3",
-      "what": "Find where packets stop: record TCP retransmits on 8845hs and 1340p and compare them with the next stall",
+      "what": "Find where packets stop: record TCP retransmits on 8845hs and 1340p and compare them with the next stall. Three dev stalls on 2026-12-16 13:32–13:49Z are the next stalls to compare",
       "type": "detect",
       "owner": "infra owner",
       "due": "2026-12-16",
@@ -281,6 +308,6 @@
     "impact": "0 customer errors. 0 jobs delayed or failed. Each stall left one runner with no live claim for about 48 s.",
     "cause": "Packets stopped on the path from the runner host to the Cloudflare edge. The runner client has no HTTP/2 PING check, so a silent connection holds each request for 45 s.",
     "fix": "The runner retried after 3 s and the next claim answered 204. A REVIEW draft adds a PING check that fails a silent connection after about 15 s.",
-    "open": "A1: reviewer merges echopoint-runner#139 by 2026-12-09. A3: infra owner records TCP retransmits on the runner hosts by 2026-12-16."
+    "open": "A1: reviewer decides echopoint-runner#139 by 2026-12-18 (re-dated after three dev stalls on 2026-12-16). A3: infra owner records TCP retransmits on the runner hosts, due 2026-12-16, and compares them with the 2026-12-16 stalls."
   }
 }

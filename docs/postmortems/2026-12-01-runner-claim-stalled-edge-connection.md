@@ -1,5 +1,34 @@
 # Runner job claims stalled 45 s on a silent edge connection: the control-plane client has no liveness check
 
+## TL;DR
+
+- **What happened:** On 2026-12-01 and 2026-12-02, idle runner claims on prod and dev failed after 45 s. Six claims failed this way in 14 days.
+- **Impact:** 0 customer errors. 0 jobs delayed or failed. Each stall left one runner with no live claim for about 48 s.
+- **Cause:** Packets stopped on the path from the runner host to the Cloudflare edge. The runner client has no HTTP/2 PING check, so a silent connection holds each request for 45 s.
+- **Fix:** The runner retried after 3 s and the next claim answered 204. A REVIEW draft adds a PING check that fails a silent connection after about 15 s.
+- **Still open:** A1: reviewer decides echopoint-runner#139 by 2026-12-18 (re-dated after three dev stalls on 2026-12-16). A3: infra owner records TCP retransmits on the runner hosts, due 2026-12-16, and compares them with the 2026-12-16 stalls.
+
+```mermaid
+flowchart LR
+  E0["Trigger: Prod runner sends claim long poll<br/><small>19:21:52 · T+0s</small>"]
+  E1["Detected: Prod claim fails at 45 s; runner logs a warn<br/><small>19:22:37 · T+45s</small>"]
+  E2["Mitigated: Prod runner retries; next claim answers 204<br/><small>19:22:40 · T+48s</small>"]
+  E3["Resolved: Dev retry answers 204; no stall since<br/><small>00:12:17 · T+4h 50m</small>"]
+  E0 --> E1
+  E1 --> E2
+  E2 --> E3
+  O0["OPEN: A1 Bound a silent control-plane connection: HTTP... (echopoint-runner reviewer)"]
+  O1["OPEN: A3 Find where packets stop: record TCP retransmi... (infra owner)"]
+  E3 -.-> O0
+  E3 -.-> O1
+  class E0 problem
+  class E3 root
+  class O0,O1 open
+  classDef problem fill:#fdecea,stroke:#c2362f,stroke-width:2px,color:#4a1210
+  classDef root fill:#e7f5ec,stroke:#1f7a45,stroke-width:2px,color:#0f3a20,font-weight:bold
+  classDef open fill:#fff4d9,stroke:#9a6200,stroke-dasharray:5 4,color:#3f2a00
+```
+
 | | |
 |---|---|
 | **Date** | 2026-12-01 |
@@ -54,6 +83,10 @@ Each stall ended by itself: the runner retried after its 3 s backoff on the same
 | 00:12:17 | T+4h 50m | **Dev retry answers 204; no stall since** |
 | 03:01:00 | T+7h 39m | **grafana-watch counts 6 stalls in 14 days** VictoriaLogs: `failed to claim runner job` with `Client.Timeout` 2026-11-17 → 2026-12-02. |
 | ~03:40 | T+8h 18m | **REVIEW draft echopoint-runner#139: HTTP/2 PING liveness** ([link](https://github.com/nanostack-dev/echopoint-runner/pull/139)) |
+| ~13:31 | T+14d 18h | **Dev claim stall: request never reaches the API** swarm-dev-1 on 1340p, `Client.Timeout exceeded while awaiting headers` at 13:32:28Z; no API row, no cloudflared row. |
+| ~13:40 | T+14d 18h | **Dev claim stall: Traefik sees it 31 s late** Traefik span starts 13:41:15.16Z; timeout 13:41:29.05Z; API 499, cloudflared `Incoming request ended abruptly` connIndex 3. |
+| ~13:48 | T+14d 18h | **Dev claim stall: Traefik sees it 30 s late** Traefik span (trace `aec81216…`) starts 13:49:07.10Z; timeout 13:49:22.60Z; 0 dev jobs queued (no queued-age series). |
+| 15:01:00 | T+14d 19h | **grafana-watch counts the repeat; A1 re-dated 2026-12-18** First stalls since 2026-12-02; A1 (review echopoint-runner#139) was past its 2026-12-09 date. |
 
 ## Root cause analysis: the five whys
 
@@ -143,9 +176,9 @@ flowchart TD
 
 | ID | Action | Type | Owner | Due | Status | Ticket | Fixes |
 |---|---|---|---|---|---|---|---|
-| A1 | Bound a silent control-plane connection: HTTP/2 PING after 10 s, 5 s answer, 10 s dial and TLS timeouts; regression test with a frozen proxy | prevent | echopoint-runner reviewer | 2026-12-09 | open | [echopoint-runner#139](https://github.com/nanostack-dev/echopoint-runner/pull/139) | R1, R3 |
+| A1 | Bound a silent control-plane connection: HTTP/2 PING after 10 s, 5 s answer, 10 s dial and TLS timeouts; regression test with a frozen proxy (re-dated from 2026-12-09 after the 2026-12-16 repeat; same decision date as the tunnel postmortem row 136 A6) | prevent | echopoint-runner reviewer | 2026-12-18 | open | [echopoint-runner#139](https://github.com/nanostack-dev/echopoint-runner/pull/139) | R1, R3 |
 | A2 | Count every runner claim `Client.Timeout` on one ledger row and drop the 'normal background' note | process | Nanostack routine (grafana-watch) | 2026-12-02 | done |  | R2 |
-| A3 | Find where packets stop: record TCP retransmits on 8845hs and 1340p and compare them with the next stall | detect | infra owner | 2026-12-16 | open |  | R1 |
+| A3 | Find where packets stop: record TCP retransmits on 8845hs and 1340p and compare them with the next stall. Three dev stalls on 2026-12-16 13:32–13:49Z are the next stalls to compare | detect | infra owner | 2026-12-16 | open |  | R1 |
 
 ## Responders
 
