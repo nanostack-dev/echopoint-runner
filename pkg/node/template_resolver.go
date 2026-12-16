@@ -18,8 +18,8 @@ var stringVariablePattern = regexp.MustCompile(`\{\{([^}]+)\}\}`)
 var singleVariablePattern = regexp.MustCompile(`^\{\{\s*([^{}]+?)\s*\}\}$`)
 
 // TemplateValueMissingCode is the error code of a {{ref}} interpolated as text
-// whose value is null: an output declared but nothing extracted, a JSON null,
-// or a step that did not run.
+// whose value is null: an output declared but nothing extracted or a JSON null.
+// A run_when always step also reads a reference it could not find as null.
 const TemplateValueMissingCode = "TEMPLATE_VALUE_MISSING"
 
 // templateValueMissing reports a {{ref}} whose value is null. Text has no form
@@ -28,6 +28,13 @@ const TemplateValueMissingCode = "TEMPLATE_VALUE_MISSING"
 // {{{ref}}} keeps the null with its type.
 func templateValueMissing(ref string) *spi.UserError {
 	return spi.NewUserError(TemplateValueMissingCode, "template {{"+ref+"}} resolved to no value", nil)
+}
+
+// wholeTemplateMissing reports a field that only text can fill, such as a URL,
+// whose whole template, typically a {{{ref}}}, resolved to null.
+func wholeTemplateMissing(template string) *spi.UserError {
+	return spi.NewUserError(TemplateValueMissingCode,
+		"template "+strings.TrimSpace(template)+" resolved to no value", nil)
 }
 
 // templateValueMissingIn returns the TemplateValueMissingCode error that err

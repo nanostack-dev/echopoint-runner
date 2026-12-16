@@ -277,6 +277,9 @@ func (n *RequestNode) resolveTemplatesWithError(
 	if err != nil {
 		return "", err
 	}
+	if template, isText := value.(string); isText && resolved == nil {
+		return "", wholeTemplateMissing(template)
+	}
 	result, ok := resolved.(string)
 	if !ok {
 		return "", fmt.Errorf("expected string, got %T", resolved)

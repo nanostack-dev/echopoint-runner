@@ -202,6 +202,9 @@ func (n *SseNode) prepareConnection(inputs map[string]any) (string, map[string]s
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to resolve SSE URL templates: %w", err)
 	}
+	if resolvedURL == nil {
+		return "", nil, wholeTemplateMissing(n.Data.URL)
+	}
 	url, ok := resolvedURL.(string)
 	if !ok {
 		return "", nil, fmt.Errorf("resolved SSE URL is not a string: %T", resolvedURL)

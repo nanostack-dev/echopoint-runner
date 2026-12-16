@@ -158,3 +158,62 @@ func TestOperators_NullIsReportedAsNullNotGoSyntax(t *testing.T) {
 	assert.NotContains(t, err.Error(), "<nil>")
 	assert.Contains(t, err.Error(), "null")
 }
+
+func TestAssertFlow_NotEqualsAgainstAMissingEarlierReadFails(t *testing.T) {
+	// End to end through the engine: both reads are null, as in the postmortem
+	// where the counter was missing before and after.
+	flowJSON := []byte(`{
+		"name": "missing counter",
+		"version": "1.0",
+		"nodes": [{
+			"id": "verify",
+			"display_name": "Counter changed",
+			"type": "assert",
+			"data": {},
+			"assertions": [{
+				"extractor_type": "json_path",
+				"extractor_data": {"path": "$.after"},
+				"operator_type": "not_equals",
+				"operator_data": {"value": "{{before}}"}
+			}]
+		}],
+		"edges": []
+	}`)
+
+	result, _, err := runAssertFlow(
+		t, flowJSON, []string{"before", "after"}, map[string]any{"before": nil, "after": nil},
+	)
+
+	require.Error(t, err)
+	assert.False(t, result.Success)
+	assert.Contains(t, err.Error(), "{{before}}")
+}
+
+func TestPrepareRequest_RawNullInAHeaderRendersEmpty(t *testing.T) {
+	reqNode := &node.RequestNode{
+		ID: "step", NodeType: spi.KindRequest,
+		Data: node.RequestData{
+			Method: http.MethodGet, URL: "https://example.com", Timeout: 1000,
+			Headers: map[string]string{"X-Id": "{{{read.id}}}"},
+		},
+	}
+
+	_, headers, _, err := node.PrepareRequestForTest(reqNode, map[string]any{"read.id": nil})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"X-Id": ""}, headers)
+}
+
+func TestPrepareRequest_RawNullURLNamesTheTemplate(t *testing.T) {
+	reqNode := &node.RequestNode{
+		ID: "step", NodeType: spi.KindRequest,
+		Data: node.RequestData{Method: http.MethodGet, URL: "{{{read.url}}}", Timeout: 1000},
+	}
+
+	_, _, _, err := node.PrepareRequestForTest(reqNode, map[string]any{"read.url": nil})
+
+	require.Error(t, err)
+	assert.Equal(t, node.TemplateValueMissingCode, spi.ErrorCode(err))
+	assert.Contains(t, err.Error(), "{{{read.url}}}")
+	assert.NotContains(t, err.Error(), "<nil>")
+}
