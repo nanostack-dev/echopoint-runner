@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/node"
@@ -75,7 +76,60 @@ func (engine *FlowEngine) describeSkipCause(
 			missingInputs
 	}
 
-	var failedDep, skippedDep string
+	cause := engine.inputSkipCause(n, missingInputs, outputView, state)
+	switch {
+	case len(cause.failed.names) > 0:
+		return skipReasonDependencyFailed,
+			"Skipped because " + failedStepsPhrase(cause.failed),
+			missingInputs
+	case cause.skipped != "" && len(cause.skippedAfter.names) > 0:
+		// An always node runs because of a failure, so "because step X
+		// failed" would contradict it: name the skipped step it reads.
+		return skipReasonDependencySkipped,
+			fmt.Sprintf("Skipped because it reads step %q, which was skipped because %s",
+				cause.skipped, failedStepsPhrase(cause.skippedAfter)),
+			missingInputs
+	case cause.skipped != "":
+		return skipReasonDependencySkipped,
+			fmt.Sprintf("Skipped because step %q was skipped", cause.skipped),
+			missingInputs
+	case len(missingInputs) > 0:
+		return skipReasonMissingInputs,
+			fmt.Sprintf("Skipped because required inputs were unavailable: %v", missingInputs),
+			missingInputs
+	case len(state.failureCause[n.GetID()].names) > 0:
+		return skipReasonDependencyFailed,
+			"Skipped because " + failedStepsPhrase(state.failureCause[n.GetID()]),
+			missingInputs
+	default:
+		return skipReasonNotReachable,
+			"Skipped because the node could not be reached after the main phase finished",
+			missingInputs
+	}
+}
+
+// inputSkipCause names the steps behind n's missing inputs.
+type inputSkipCause struct {
+	// failed lists the failed steps n's inputs come from, directly or through
+	// a step that was skipped because of them.
+	failed failedSteps
+	// skipped is the first skipped step an always node reads, and
+	// skippedAfter the failed steps that skipped it, if any.
+	skipped      string
+	skippedAfter failedSteps
+}
+
+// inputSkipCause classifies the producers of n's missing inputs. For an
+// on_success node, a producer skipped because of a failure counts as that
+// failure: the node would be skipped after it anyway. An always node runs
+// after failures, so for it such a producer is a skipped step.
+func (engine *FlowEngine) inputSkipCause(
+	n node.AnyNode,
+	missingInputs []string,
+	outputView spi.OutputView,
+	state *executionState,
+) inputSkipCause {
+	var cause inputSkipCause
 	seen := make(map[string]bool)
 	for _, inputRef := range missingInputs {
 		// resolveDataRef keeps a path rooted at a flow input with that input,
@@ -85,34 +139,34 @@ func (engine *FlowEngine) describeSkipCause(
 			continue
 		}
 		seen[sourceNodeID] = true
-		if cause, failed := state.failureCause[sourceNodeID]; failed && failedDep == "" {
-			failedDep = cause
-		} else if state.skippedNodes[sourceNodeID] && skippedDep == "" {
-			skippedDep = engine.nodeDisplayName(sourceNodeID)
+		failedBy := state.failureCause[sourceNodeID]
+		switch {
+		case state.failedNodes[sourceNodeID] ||
+			(len(failedBy.names) > 0 && n.GetRunWhen() != spi.RunWhenAlways):
+			cause.failed.add(failedBy)
+		case state.skippedNodes[sourceNodeID] && cause.skipped == "":
+			cause.skipped = engine.nodeDisplayName(sourceNodeID)
+			cause.skippedAfter = failedBy
 		}
 	}
+	return cause
+}
 
+// failedStepsPhrase reads `step "a" failed`, `steps "a" and "b" failed`, or
+// `steps "a", "b", "c" and others failed` when more failed than it names.
+func failedStepsPhrase(steps failedSteps) string {
+	quoted := make([]string, len(steps.names))
+	for i, name := range steps.names {
+		quoted[i] = fmt.Sprintf("%q", name)
+	}
 	switch {
-	case failedDep != "":
-		return skipReasonDependencyFailed,
-			fmt.Sprintf("Skipped because step %q failed", failedDep),
-			missingInputs
-	case skippedDep != "":
-		return skipReasonDependencySkipped,
-			fmt.Sprintf("Skipped because step %q was skipped", skippedDep),
-			missingInputs
-	case len(missingInputs) > 0:
-		return skipReasonMissingInputs,
-			fmt.Sprintf("Skipped because required inputs were unavailable: %v", missingInputs),
-			missingInputs
-	case state.failureCause[n.GetID()] != "":
-		return skipReasonDependencyFailed,
-			fmt.Sprintf("Skipped because step %q failed", state.failureCause[n.GetID()]),
-			missingInputs
+	case steps.more:
+		return "steps " + strings.Join(quoted, ", ") + " and others failed"
+	case len(quoted) == 1:
+		return "step " + quoted[0] + " failed"
 	default:
-		return skipReasonNotReachable,
-			"Skipped because the node could not be reached after the main phase finished",
-			missingInputs
+		last := len(quoted) - 1
+		return "steps " + strings.Join(quoted[:last], ", ") + " and " + quoted[last] + " failed"
 	}
 }
 

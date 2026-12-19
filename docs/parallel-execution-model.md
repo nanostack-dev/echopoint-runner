@@ -75,7 +75,12 @@ sequenceDiagram
 
 A failure skips only what depends on it. Every on_success node downstream of the failed node is
 skipped with `dependency_failed`, naming the step that failed, and the skip cascades through that
-subtree. Recording a skipped node always completes its scheduler dependencies,
+subtree. A node below several failed steps names each of them once, in edge order:
+`Skipped because steps "a" and "b" failed`; with one, the message stays
+`Skipped because step "a" failed`. It names at most three, then says
+`steps "a", "b", "c" and others failed`: every skipped node copies its predecessors' causes, so an
+uncapped list grows with failed steps times skipped steps
+([`maxNamedFailures`](../pkg/engine/execution.go)). Recording a skipped node always completes its scheduler dependencies,
 including during the always phase; there is no separate non-cascading skip mode.
 Every other branch keeps starting nodes, so one run reports a verdict for each
 independent case. The flow still ends failed.
@@ -84,7 +89,14 @@ A node that fails an assertion keeps the outputs its response still yields. An a
 cleans up, such as `DELETE /widgets/{{create-widget.widgetId}}`, therefore still has the id.
 
 The always phase starts once the main phase is idle. It runs each always node whose inputs exist and
-skips the others with the reason that names the missing producer. An on_success node placed after an
+skips the others with the reason that names the missing producer. An always node that reads a step
+the failure skipped (for example an `on_failure` handler that reads `{{lookup.id}}` after `create`
+failed and skipped `lookup`) gets `dependency_skipped` and
+`Skipped because it reads step "lookup", which was skipped because step "create" failed`: the failure
+is why the handler was meant to run, so it does not explain the skip
+([`describeSkipCause`](../pkg/engine/skipped.go)). Earlier runner releases gave that
+always node `dependency_failed` and named the failed step, so a check of `skip_reason` on an always
+step must accept `dependency_skipped` once the runner is upgraded. An on_success node placed after an
 always node (for example `delete → verify-gone`) runs in this phase once its own predecessors
 succeeded.
 
