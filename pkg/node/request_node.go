@@ -348,15 +348,19 @@ func (n *RequestNode) makeRequestAndReadBody(
 }
 
 // sendWithTransportRetry sends the request, and sends it again when its
-// connection fails in a way retryableTransportError allows. Every attempt is
-// its own HTTP call, so a retried reset stays visible in the node's calls.
+// connection fails in a way retryableTransportError allows, or when its
+// connection did not open within its share of the node's time (boundConnect),
+// which sent nothing. Every attempt is its own HTTP call, so a retried reset
+// or stall stays visible in the node's calls.
 func (n *RequestNode) sendWithTransportRetry(
 	ctx context.Context, method, url string, header http.Header, payload []byte,
 ) (*http.Response, error) {
 	client := recordingClient(n.GetID(), n.Data.URL, false)
 	for attempt := 1; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, method, url, nil)
+		attemptCtx, bound := boundConnect(ctx, attempt)
+		req, err := http.NewRequestWithContext(attemptCtx, method, url, nil)
 		if err != nil {
+			bound.settle()
 			return nil, err
 		}
 		req.Header = header.Clone()
@@ -365,16 +369,19 @@ func (n *RequestNode) sendWithTransportRetry(
 			req.ContentLength = int64(len(payload))
 		}
 		resp, err := client.Do(req)
+		bound.settle()
 		if err == nil {
 			return resp, nil
 		}
-		if attempt == requestTransportAttempts || !retryableTransportError(method, header, err) {
+		stalled := bound.stalledUnsent(ctx)
+		if attempt == requestTransportAttempts || (!stalled && !retryableTransportError(method, header, err)) {
 			return nil, err
 		}
 		log.Info().
 			Str("nodeID", n.GetID()).
 			Int("attempt", attempt).
 			Str("host", requestHost(url)).
+			Bool("connectStalled", stalled).
 			Msg("Request connection failed before a response; retrying")
 		if waitErr := waitBeforeRetry(ctx, attempt); waitErr != nil {
 			return nil, err
