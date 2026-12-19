@@ -77,7 +77,10 @@ A failure skips only what depends on it. Every on_success node downstream of the
 skipped with `dependency_failed`, naming the step that failed, and the skip cascades through that
 subtree. A node below several failed steps names each of them once, in edge order:
 `Skipped because steps "a" and "b" failed`; with one, the message stays
-`Skipped because step "a" failed`. Recording a skipped node always completes its scheduler dependencies,
+`Skipped because step "a" failed`. It names at most three, then says
+`steps "a", "b", "c" and others failed`: every skipped node copies its predecessors' causes, so an
+uncapped list grows with failed steps times skipped steps
+([`maxNamedFailures`](../pkg/engine/execution.go)). Recording a skipped node always completes its scheduler dependencies,
 including during the always phase; there is no separate non-cascading skip mode.
 Every other branch keeps starting nodes, so one run reports a verdict for each
 independent case. The flow still ends failed.

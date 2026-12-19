@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -59,6 +60,79 @@ func TestSkipMessage_JoinBelowTwoFailedSteps_NamesBoth(t *testing.T) {
 		reason, message := skipReasonOf(t, result.ExecutionResults[id])
 		assert.Equal(t, "dependency_failed", reason, id)
 		assert.Equal(t, `Skipped because steps "a" and "b" failed`, message, id)
+	}
+}
+
+// A skip message names at most three failed steps. Each skipped node copies
+// its predecessors' causes, so an uncapped list would grow with failed steps
+// times skipped steps, in memory and in the results sent to the API.
+func TestSkipMessage_WideJoin_NamesThreeFailedStepsAndOthers(t *testing.T) {
+	const failedCount, chainLength = 40, 40
+	paths := make([]string, failedCount)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("/f%02d", i)
+	}
+	server, _ := failingPathServer(t, paths...)
+
+	var nodes, edges []string
+	for i := range failedCount {
+		id := fmt.Sprintf("f%02d", i)
+		nodes = append(nodes, requestNode(id, "", "GET", server.URL+"/"+id))
+		edges = append(edges, edgeJSON(id, "c00", "success"))
+	}
+	for i := range chainLength {
+		id := fmt.Sprintf("c%02d", i)
+		nodes = append(nodes, requestNode(id, "", "GET", server.URL+"/"+id))
+		if i > 0 {
+			edges = append(edges, edgeJSON(fmt.Sprintf("c%02d", i-1), id, "success"))
+		}
+	}
+	result := runFailureEdgeFlow(t, nodes, edges)
+
+	want := `Skipped because steps "f00", "f01", "f02" and others failed`
+	for i := range chainLength {
+		id := fmt.Sprintf("c%02d", i)
+		reason, message := skipReasonOf(t, result.ExecutionResults[id])
+		assert.Equal(t, "dependency_failed", reason, id)
+		assert.Equal(t, want, message, id)
+	}
+}
+
+// Two paths below the same failed steps name each step once, and "others"
+// appears only when more steps failed than the message names.
+func TestSkipMessage_DiamondBelowSharedFailures_CountsEachStepOnce(t *testing.T) {
+	server, _ := failingPathServer(t, "/a", "/b", "/c", "/d")
+	nodes := []string{
+		requestNode("a", "", "GET", server.URL+"/a"),
+		requestNode("b", "", "GET", server.URL+"/b"),
+		requestNode("c", "", "GET", server.URL+"/c"),
+		requestNode("d", "", "GET", server.URL+"/d"),
+		requestNode("ab1", "", "GET", server.URL+"/ab1"),
+		requestNode("ab2", "", "GET", server.URL+"/ab2"),
+		requestNode("below-ab", "", "GET", server.URL+"/below-ab"),
+		requestNode("abc", "", "GET", server.URL+"/abc"),
+		requestNode("abcd", "", "GET", server.URL+"/abcd"),
+		requestNode("below-all", "", "GET", server.URL+"/below-all"),
+	}
+	edges := []string{
+		edgeJSON("a", "ab1", "success"), edgeJSON("b", "ab1", "success"),
+		edgeJSON("a", "ab2", "success"), edgeJSON("b", "ab2", "success"),
+		edgeJSON("ab1", "below-ab", "success"), edgeJSON("ab2", "below-ab", "success"),
+		edgeJSON("a", "abc", "success"), edgeJSON("b", "abc", "success"), edgeJSON("c", "abc", "success"),
+		edgeJSON("a", "abcd", "success"), edgeJSON("b", "abcd", "success"),
+		edgeJSON("c", "abcd", "success"), edgeJSON("d", "abcd", "success"),
+		edgeJSON("abc", "below-all", "success"), edgeJSON("abcd", "below-all", "success"),
+	}
+	result := runFailureEdgeFlow(t, nodes, edges)
+
+	for id, want := range map[string]string{
+		"below-ab":  `Skipped because steps "a" and "b" failed`,
+		"abc":       `Skipped because steps "a", "b" and "c" failed`,
+		"abcd":      `Skipped because steps "a", "b", "c" and others failed`,
+		"below-all": `Skipped because steps "a", "b", "c" and others failed`,
+	} {
+		_, message := skipReasonOf(t, result.ExecutionResults[id])
+		assert.Equal(t, want, message, id)
 	}
 }
 

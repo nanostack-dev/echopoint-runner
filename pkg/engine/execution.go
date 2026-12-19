@@ -31,9 +31,9 @@ type executionState struct {
 	failedNodes  map[string]bool
 	skippedNodes map[string]bool
 	// failureCause maps a failed node, and every node skipped because of a
-	// failure, to the display names of the steps that failed, in the order the
-	// engine met them. A join below two failed steps names both.
-	failureCause map[string][]string
+	// failure, to the steps that failed above it. A join below two failed
+	// steps names both; the list is capped (see failedSteps).
+	failureCause map[string]failedSteps
 	// deadEdges records, per routing node (source ID), the set of successor IDs
 	// the source routed AWAY from. A successor whose every predecessor edge is
 	// dead (or whose predecessors were all skipped/failed) is itself skipped,
@@ -74,7 +74,7 @@ func (engine *FlowEngine) executeNodes(
 		startTime:       startTime,
 		failedNodes:     make(map[string]bool),
 		skippedNodes:    make(map[string]bool),
-		failureCause:    make(map[string][]string),
+		failureCause:    make(map[string]failedSteps),
 		deadEdges:       make(map[string]map[string]bool),
 		routedAway:      make(map[string]bool),
 	}
@@ -124,7 +124,7 @@ func (engine *FlowEngine) startReadyOnSuccessNodes(scheduler *phaseScheduler, st
 			// routed-away arm. Running it would hard-fail validateInputs and error
 			// the whole flow; skipping it instead yields a graceful
 			// dependency_skipped outcome.
-			if causes := engine.upstreamFailures(readyNode, state); len(causes) > 0 {
+			if causes := engine.upstreamFailures(readyNode, state); len(causes.names) > 0 {
 				state.failureCause[readyNode.GetID()] = causes
 				engine.recordSkippedNode(readyNode, state)
 				skipped = true
@@ -146,24 +146,49 @@ func (engine *FlowEngine) startReadyOnSuccessNodes(scheduler *phaseScheduler, st
 
 // upstreamFailures returns the failed steps that block n: every step that
 // failed among its predecessors, or that skipped a predecessor because it
-// failed. Each name appears once, in the order the predecessors list them.
-// Empty when no predecessor failed.
-func (engine *FlowEngine) upstreamFailures(n node.AnyNode, state *executionState) []string {
-	var causes []string
+// failed, in the order the predecessors list them. Empty when no predecessor
+// failed.
+func (engine *FlowEngine) upstreamFailures(n node.AnyNode, state *executionState) failedSteps {
+	var causes failedSteps
 	for _, predecessor := range engine.nodeEdgeSource[n] {
-		causes = appendNew(causes, state.failureCause[predecessor.GetID()]...)
+		causes.add(state.failureCause[predecessor.GetID()])
 	}
 	return causes
 }
 
-// appendNew appends each name not already in names.
-func appendNew(names []string, more ...string) []string {
-	for _, name := range more {
-		if !slices.Contains(names, name) {
-			names = append(names, name)
-		}
+// maxNamedFailures caps the failed steps one skip message names. Each skipped
+// node copies the causes of its predecessors, so an uncapped list grows with
+// (failed steps x skipped steps) in memory and in the reported results.
+const maxNamedFailures = 3
+
+// failedSteps names up to maxNamedFailures failed steps, each once, in the
+// order the engine met them. more is set when at least one other failed step
+// is not named. Build a value only through add and addName, starting from the
+// zero value, so two nodes never share a names array that is appended to.
+type failedSteps struct {
+	names []string
+	more  bool
+}
+
+// add merges other into f. When other has more steps than it names, so does
+// the union: other names maxNamedFailures distinct steps plus another one.
+func (f *failedSteps) add(other failedSteps) {
+	for _, name := range other.names {
+		f.addName(name)
 	}
-	return names
+	if other.more {
+		f.more = true
+	}
+}
+
+func (f *failedSteps) addName(name string) {
+	switch {
+	case slices.Contains(f.names, name):
+	case len(f.names) < maxNamedFailures:
+		f.names = append(f.names, name)
+	default:
+		f.more = true
+	}
 }
 
 // edgeDead reports whether the edge from predecessor to n can no longer carry
@@ -822,7 +847,9 @@ func (engine *FlowEngine) markNodeComplete(n node.AnyNode, state *executionState
 
 func (engine *FlowEngine) markNodeFailed(n node.AnyNode, state *executionState) {
 	state.failedNodes[n.GetID()] = true
-	state.failureCause[n.GetID()] = []string{engine.nodeDisplayName(n.GetID())}
+	var cause failedSteps
+	cause.addName(engine.nodeDisplayName(n.GetID()))
+	state.failureCause[n.GetID()] = cause
 }
 
 // recordSkippedNode builds the skipped result, stores it, emits a NodeFinished

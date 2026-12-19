@@ -78,11 +78,11 @@ func (engine *FlowEngine) describeSkipCause(
 
 	cause := engine.inputSkipCause(n, missingInputs, outputView, state)
 	switch {
-	case len(cause.failed) > 0:
+	case len(cause.failed.names) > 0:
 		return skipReasonDependencyFailed,
 			"Skipped because " + failedStepsPhrase(cause.failed),
 			missingInputs
-	case cause.skipped != "" && len(cause.skippedAfter) > 0:
+	case cause.skipped != "" && len(cause.skippedAfter.names) > 0:
 		// An always node runs because of a failure, so "because step X
 		// failed" would contradict it: name the skipped step it reads.
 		return skipReasonDependencySkipped,
@@ -97,7 +97,7 @@ func (engine *FlowEngine) describeSkipCause(
 		return skipReasonMissingInputs,
 			fmt.Sprintf("Skipped because required inputs were unavailable: %v", missingInputs),
 			missingInputs
-	case len(state.failureCause[n.GetID()]) > 0:
+	case len(state.failureCause[n.GetID()].names) > 0:
 		return skipReasonDependencyFailed,
 			"Skipped because " + failedStepsPhrase(state.failureCause[n.GetID()]),
 			missingInputs
@@ -112,11 +112,11 @@ func (engine *FlowEngine) describeSkipCause(
 type inputSkipCause struct {
 	// failed lists the failed steps n's inputs come from, directly or through
 	// a step that was skipped because of them.
-	failed []string
+	failed failedSteps
 	// skipped is the first skipped step an always node reads, and
 	// skippedAfter the failed steps that skipped it, if any.
 	skipped      string
-	skippedAfter []string
+	skippedAfter failedSteps
 }
 
 // inputSkipCause classifies the producers of n's missing inputs. For an
@@ -142,8 +142,8 @@ func (engine *FlowEngine) inputSkipCause(
 		failedBy := state.failureCause[sourceNodeID]
 		switch {
 		case state.failedNodes[sourceNodeID] ||
-			(len(failedBy) > 0 && n.GetRunWhen() != spi.RunWhenAlways):
-			cause.failed = appendNew(cause.failed, failedBy...)
+			(len(failedBy.names) > 0 && n.GetRunWhen() != spi.RunWhenAlways):
+			cause.failed.add(failedBy)
 		case state.skippedNodes[sourceNodeID] && cause.skipped == "":
 			cause.skipped = engine.nodeDisplayName(sourceNodeID)
 			cause.skippedAfter = failedBy
@@ -152,18 +152,22 @@ func (engine *FlowEngine) inputSkipCause(
 	return cause
 }
 
-// failedStepsPhrase reads `step "a" failed`, or `steps "a" and "b" failed`
-// when several steps failed.
-func failedStepsPhrase(names []string) string {
-	quoted := make([]string, len(names))
-	for i, name := range names {
+// failedStepsPhrase reads `step "a" failed`, `steps "a" and "b" failed`, or
+// `steps "a", "b", "c" and others failed` when more failed than it names.
+func failedStepsPhrase(steps failedSteps) string {
+	quoted := make([]string, len(steps.names))
+	for i, name := range steps.names {
 		quoted[i] = fmt.Sprintf("%q", name)
 	}
-	if len(quoted) == 1 {
+	switch {
+	case steps.more:
+		return "steps " + strings.Join(quoted, ", ") + " and others failed"
+	case len(quoted) == 1:
 		return "step " + quoted[0] + " failed"
+	default:
+		last := len(quoted) - 1
+		return "steps " + strings.Join(quoted[:last], ", ") + " and " + quoted[last] + " failed"
 	}
-	last := len(quoted) - 1
-	return "steps " + strings.Join(quoted[:last], ", ") + " and " + quoted[last] + " failed"
 }
 
 // routingSource names the predecessor whose dead edge explains a routed-away
