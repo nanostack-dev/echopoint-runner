@@ -91,7 +91,9 @@ the failure skipped (for example an `on_failure` handler that reads `{{lookup.id
 failed and skipped `lookup`) gets `dependency_skipped` and
 `Skipped because it reads step "lookup", which was skipped because step "create" failed`: the failure
 is why the handler was meant to run, so it does not explain the skip
-([`describeSkipCause`](../pkg/engine/skipped.go)). An on_success node placed after an
+([`describeSkipCause`](../pkg/engine/skipped.go)). Earlier runner releases gave that
+always node `dependency_failed` and named the failed step, so a check of `skip_reason` on an always
+step must accept `dependency_skipped` once the runner is upgraded. An on_success node placed after an
 always node (for example `delete → verify-gone`) runs in this phase once its own predecessors
 succeeded.
 
