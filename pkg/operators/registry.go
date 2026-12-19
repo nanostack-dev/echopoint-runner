@@ -1,6 +1,7 @@
 package operators
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -110,19 +111,19 @@ func IsKnown(operatorType OperatorType) bool {
 func between(actual, expected any) (bool, error) {
 	bounds, ok := expected.([]any)
 	if !ok || len(bounds) != 2 {
-		return false, fmt.Errorf("between requires a [min, max] pair, got %v", expected)
+		return false, fmt.Errorf("between requires a [min, max] pair, got %s", describe(expected))
 	}
 	value, err := toFloat(actual)
 	if err != nil {
-		return false, fmt.Errorf("actual value %v is not numeric: %w", actual, err)
+		return false, fmt.Errorf("actual value %s is not numeric: %w", describe(actual), err)
 	}
 	low, err := toFloat(bounds[0])
 	if err != nil {
-		return false, fmt.Errorf("lower bound %v is not numeric: %w", bounds[0], err)
+		return false, fmt.Errorf("lower bound %s is not numeric: %w", describe(bounds[0]), err)
 	}
 	high, err := toFloat(bounds[1])
 	if err != nil {
-		return false, fmt.Errorf("upper bound %v is not numeric: %w", bounds[1], err)
+		return false, fmt.Errorf("upper bound %s is not numeric: %w", describe(bounds[1]), err)
 	}
 	return value >= low && value <= high, nil
 }
@@ -130,11 +131,11 @@ func between(actual, expected any) (bool, error) {
 func compareNumeric(actual, expected any, cmp func(a, b float64) bool) (bool, error) {
 	a, err := toFloat(actual)
 	if err != nil {
-		return false, fmt.Errorf("actual value %v is not numeric: %w", actual, err)
+		return false, fmt.Errorf("actual value %s is not numeric: %w", describe(actual), err)
 	}
 	b, err := toFloat(expected)
 	if err != nil {
-		return false, fmt.Errorf("expected value %v is not numeric: %w", expected, err)
+		return false, fmt.Errorf("expected value %s is not numeric: %w", describe(expected), err)
 	}
 	return cmp(a, b), nil
 }
@@ -153,6 +154,14 @@ func isEmpty(v any) bool {
 	default:
 		return toString(v) == ""
 	}
+}
+
+// describe names a value in an error message: null as "null", never Go's "<nil>".
+func describe(v any) string {
+	if v == nil {
+		return "null"
+	}
+	return fmt.Sprintf("%v", v)
 }
 
 func toString(v any) string {
@@ -177,8 +186,13 @@ func toString(v any) string {
 	}
 }
 
+// errNoValue reports a null operand of a numeric operator.
+var errNoValue = errors.New("no value")
+
 func toFloat(v any) (float64, error) {
 	switch t := v.(type) {
+	case nil:
+		return 0, errNoValue
 	case float64:
 		return t, nil
 	case float32:

@@ -264,13 +264,8 @@ func (n *RequestNode) createResponseBackedErrorResult(
 
 func (n *RequestNode) resolveTemplates(
 	value any, inputs map[string]any,
-) any {
-	resolver := NewTemplateResolverWithDynamics(inputs, n.dynamic)
-	resolved, err := resolver.Resolve(value)
-	if err != nil {
-		return value
-	}
-	return resolved
+) (any, error) {
+	return NewTemplateResolverWithDynamics(inputs, n.dynamic).Resolve(value)
 }
 
 // resolveTemplatesWithError is like resolveTemplates but returns errors.
@@ -281,6 +276,9 @@ func (n *RequestNode) resolveTemplatesWithError(
 	resolved, err := resolver.Resolve(value)
 	if err != nil {
 		return "", err
+	}
+	if template, isText := value.(string); isText && resolved == nil {
+		return "", wholeTemplateMissing(template)
 	}
 	result, ok := resolved.(string)
 	if !ok {

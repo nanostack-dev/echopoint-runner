@@ -12,6 +12,10 @@ Node `data` values reference flow inputs and upstream node outputs through templ
 
 An unresolved reference is left unchanged: `{{ref}}` stays in the text and `{{{ref}}}` returns the original string.
 
+A reference whose value is null, such as an output declared but nothing extracted or a JSON null, has no text form. `{{ref}}` to null fails the node that references it with the message `template {{ref}} resolved to no value` and the code `TEMPLATE_VALUE_MISSING` (an output node keeps `OUTPUT_RESOLUTION_FAILED`); it never renders Go's `<nil>` or empty text, which would send `/accounts/` or make a comparison pass. This holds in URLs, headers, query parameters, bodies, assert and branch targets, set-variable, output, module bindings, bash env and database urls, params and args. `{{{ref}}}` keeps the null with its type: a request body sends JSON `null`, and a text-only field (a header, query parameter, sse header or redis argument) gets empty text. A URL whose whole template resolves to null fails with `TEMPLATE_VALUE_MISSING`. A whole loop `items` reference keeps its type, so a null fails with `loop items resolved to null`.
+
+An assertion expected value that references null, in either form, fails the assertion pass with `assertion references {{ref}}, which has no value`: `equals` or `not_equals` against a missing value would otherwise pass. Assert absence with the `empty` operator instead. Numeric operators report a null operand as `null`, not `<nil>`. The rule comes from [a gate flow whose `not_equals` passed nil against nil](http://nanostack-dev-1340p:4320/postmortems/01a27c4e-81d3-750a-b47e-8677d139cc85).
+
 A loop iterates an array `items` element by element. Any other value is one item, because a `json_path` output whose wildcard matches one element, such as `$.items[*]` over a one-item array, yields that element rather than a one-element array. A loop whose `items` is null fails with `loop items resolved to null`; one whose `items` still contains an unresolved reference fails with `loop items did not resolve`.
 
 ## References

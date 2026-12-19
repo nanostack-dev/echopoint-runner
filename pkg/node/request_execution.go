@@ -34,7 +34,7 @@ func (n *RequestNode) prepareRequest(inputs map[string]any) (requestExchange, er
 	url, err := n.resolveTemplatesWithError(n.Data.URL, inputs)
 	if err != nil {
 		err = fmt.Errorf("failed to resolve URL templates: %w", err)
-		log.Error().
+		log.Debug().
 			Str("nodeID", n.GetID()).
 			Err(err).
 			Msg("URL template resolution failed")
@@ -44,15 +44,17 @@ func (n *RequestNode) prepareRequest(inputs map[string]any) (requestExchange, er
 	// Resolve headers
 	headers := make(map[string]string)
 	for k, v := range n.Data.Headers {
-		resolved := n.resolveTemplates(v, inputs)
-		if s, ok := resolved.(string); ok {
-			headers[k] = s
-		} else {
-			headers[k] = FormatTemplateValue(resolved)
+		resolved, resolveErr := n.resolveTemplates(v, inputs)
+		if resolveErr != nil {
+			return requestExchange{}, fmt.Errorf("failed to resolve header %q: %w", k, resolveErr)
 		}
+		headers[k] = FormatTemplateValue(resolved)
 	}
 
-	body := n.resolveTemplates(n.Data.Body, inputs)
+	body, err := n.resolveTemplates(n.Data.Body, inputs)
+	if err != nil {
+		return requestExchange{}, fmt.Errorf("failed to resolve body templates: %w", err)
+	}
 
 	// Resolve query parameters and append them to the URL. Names and values are
 	// percent-encoded so that a resolved "+", "&", "#", "=" or space reaches the
@@ -60,8 +62,14 @@ func (n *RequestNode) prepareRequest(inputs map[string]any) (requestExchange, er
 	if len(n.Data.QueryParams) > 0 {
 		query := neturl.Values{}
 		for k, v := range n.Data.QueryParams {
-			resolvedK := n.resolveTemplates(k, inputs)
-			resolvedV := n.resolveTemplates(v, inputs)
+			resolvedK, keyErr := n.resolveTemplates(k, inputs)
+			if keyErr != nil {
+				return requestExchange{}, fmt.Errorf("failed to resolve query parameter name: %w", keyErr)
+			}
+			resolvedV, valueErr := n.resolveTemplates(v, inputs)
+			if valueErr != nil {
+				return requestExchange{}, fmt.Errorf("failed to resolve query parameter %q: %w", k, valueErr)
+			}
 			query.Add(FormatTemplateValue(resolvedK), FormatTemplateValue(resolvedV))
 		}
 		if strings.Contains(url, "?") {
