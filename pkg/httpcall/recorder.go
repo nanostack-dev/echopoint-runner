@@ -83,6 +83,7 @@ type record struct {
 	transportErr  spi.HTTPCallErrorClass
 	responseBytes *int64
 	remoteIP      string
+	remoteAddr    string
 }
 
 type groupKey struct {
@@ -161,7 +162,7 @@ func appendCall(group *spi.HTTPCallGroup, call record) {
 		}
 		group.TransportErrors[strconv.Itoa(i)] = call.transportErr
 	}
-	group.RemoteIPs = append(group.RemoteIPs, call.remoteIP)
+	group.RemoteAddresses = append(group.RemoteAddresses, call.remoteAddr)
 	if call.responseBytes != nil {
 		// A node either always reads a response size or never does, so the
 		// array is either complete or absent.
@@ -238,6 +239,7 @@ func (c *Call) Finish(outcome Outcome) {
 	port := c.port
 	if ip, remotePort, err := net.SplitHostPort(outcome.RemoteAddr); err == nil {
 		call.remoteIP = ip
+		call.remoteAddr = outcome.RemoteAddr
 		if parsed, convErr := strconv.Atoi(remotePort); convErr == nil {
 			port = parsed
 		}

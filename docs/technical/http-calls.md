@@ -66,7 +66,7 @@ Calls are grouped by sending node, method, host and path template ([`spi.HTTPCal
 | `status_codes` | `0` when no response arrived. A 4xx or 5xx is a failure the status already says, so it has no class. |
 | `transport_errors` | Index to `dns`, `connect`, `tls` or `timeout`, only for calls without a response. An SSE deadline elapsing before the headers is `timeout`, although the node reports a normal stop. |
 | `response_bytes` | Body size read; absent for SSE. |
-| `remote_ips` | Address each call connected to, `""` when it made no connection (a DNS failure, a refused Cloud address). Read from the connection, so a reused connection reports the address it was opened to. Runners before v0.140.0 leave it out. |
+| `remote_addresses` | `ip:port` each call connected to (`[ip]:port` for IPv6), `""` when it made no connection (a DNS failure, a refused Cloud address). Read from the connection, so a reused connection reports the address it was opened to. Runners before v0.140.0 leave it out. |
 
 A group never holds the resolved URL, query string, headers or body.
 

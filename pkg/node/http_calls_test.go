@@ -101,7 +101,7 @@ func TestRecordingClient_ReportsTheConnectedAddressToTheObserver(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, call.StatusCode)
 	require.NotNil(t, call.ResponseBytes)
 	assert.Equal(t, int64(3), *call.ResponseBytes)
-	assert.Equal(t, []string{"127.0.0.1"}, collector.Groups()[0].RemoteIPs)
+	assert.Equal(t, []string{net.JoinHostPort("127.0.0.1", serverURL.Port())}, collector.Groups()[0].RemoteAddresses)
 }
 
 func TestRecordingClient_ReportsNoAddressWhenTheDialFails(t *testing.T) {
