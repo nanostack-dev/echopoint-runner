@@ -21,7 +21,27 @@ const (
 	webhookRecentRequestsKept   = 5
 	headersCapability           = "headers"
 	queryParamsCapability       = "query_params"
+	minWaitPollTimeout          = time.Second
+	maxWaitPollTimeout          = 5 * time.Second
+	waitPollsPerTimeout         = 4
 )
+
+// boundedPoll bounds each poll of a webhook or email wait to a quarter of the
+// wait's timeout, between 1 s and 5 s. A poll is a small GET to the control
+// plane that answers in milliseconds. One that hangs (an ingress connection
+// dropped mid-request) is abandoned and the next poll sent, instead of holding
+// the wait until its own timeout and failing a wait whose events had arrived.
+// fetch reads its whole answer before it returns.
+func boundedPoll[T any](
+	waitTimeout time.Duration, fetch func(context.Context) (T, error),
+) func(context.Context) (T, error) {
+	bound := min(max(waitTimeout/waitPollsPerTimeout, minWaitPollTimeout), maxWaitPollTimeout)
+	return func(ctx context.Context) (T, error) {
+		pollCtx, cancel := context.WithTimeout(ctx, bound)
+		defer cancel()
+		return fetch(pollCtx)
+	}
+}
 
 // WebhookWaitData configures a wait on the webhook requests captured for this execution.
 // With Expect, the wait checks a set of named events instead of taking the first match.
@@ -136,13 +156,17 @@ func (n *WebhookWaitNode) pollWebhookRequests(
 	assertions []CompositeAssertion,
 ) (capturedRequest, []spi.AssertionResult, []capturedRequest, error) {
 	client := nodeHTTPClient()
+	poll := boundedPoll(time.Duration(n.timeoutMs())*time.Millisecond,
+		func(ctx context.Context) ([]capturedRequest, error) {
+			return n.fetchWebhookRequests(ctx, client, requestsURL, token)
+		})
 	var last []spi.AssertionResult
 	var seen []capturedRequest
 	for {
 		if err := waitCtx.Err(); err != nil {
 			return capturedRequest{}, last, seen, webhookWaitTimeout(err)
 		}
-		items, fetchErr := n.fetchWebhookRequests(waitCtx, client, requestsURL, token)
+		items, fetchErr := poll(waitCtx)
 		if fetchErr != nil {
 			if waitCtx.Err() != nil {
 				return capturedRequest{}, last, seen, webhookWaitTimeout(waitCtx.Err())

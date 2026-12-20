@@ -89,10 +89,11 @@ func (n *WebhookWaitNode) executeExpectations(ctx spi.ExecutionContext) (spi.Any
 	defer cancel()
 
 	client := nodeHTTPClient()
-	fetch := func(ctx context.Context) ([]waitEvent, error) {
-		items, fetchErr := n.fetchWebhookRequests(ctx, client, requestsURL, token)
-		return webhookEvents(items), fetchErr
-	}
+	fetch := boundedPoll(time.Duration(n.timeoutMs())*time.Millisecond,
+		func(ctx context.Context) ([]waitEvent, error) {
+			items, fetchErr := n.fetchWebhookRequests(ctx, client, requestsURL, token)
+			return webhookEvents(items), fetchErr
+		})
 	settle := time.Duration(n.Data.SettleMs) * time.Millisecond
 	outcomes, fetchErr := listenForExpectations(waitCtx, fetch, groups, everyEvent, settle, startTime)
 	if fetchErr != nil {
