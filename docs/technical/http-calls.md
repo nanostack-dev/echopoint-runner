@@ -78,12 +78,14 @@ The self-hosted runtime installs one that logs a line per call at info, with the
 
 | Field | Value |
 | --- | --- |
-| `organization.id` | `ECHOPOINT_ORGANIZATION_ID` |
-| `execution.id`, `flow.id`, `job.id`, `node.id` | The claimed Job and the sending node |
-| `http.request.method`, `server.address`, `server.port`, `url.template` | Method, host, port and path template |
-| `network.peer.address` | Remote IP, empty without a connection |
-| `http.response.status_code`, `duration_ms`, `http.response.body.size` | Status (`0` without a response), duration, response bytes (absent for SSE) |
-| `error.type` | Transport error class, only without a response |
+| `org_id` | `ECHOPOINT_ORGANIZATION_ID` (the Nanostack log collector stores it as `organization.id`) |
+| `execution_id`, `flow_id`, `job_id`, `node_id` | The claimed Job and the sending node |
+| `http_method`, `target_host`, `target_port`, `path_template` | Method, host, port and path template |
+| `remote_ip` | Remote IP, empty without a connection |
+| `http_status`, `duration_ms`, `response_bytes` | Status (`0` without a response), duration, response bytes (absent for SSE) |
+| `transport_error` | Transport error class, only without a response |
+
+The keys avoid `status`, `method`, `duration` and `error`, which the API's request-log alerts read: a target's 503 must not count as an API 5xx.
 
 Echopoint's Cloud worker logs the same message and fields, and the Echopoint API logs them for every call it records from any runner, so one query reads all three.
 

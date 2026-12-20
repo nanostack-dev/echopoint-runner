@@ -19,29 +19,29 @@ const outboundCallMessage = "outbound http call"
 func callLogger(organizationID string, job *controlplane.ClaimedJob) httpcall.Observer {
 	return func(call httpcall.Event) {
 		logOutboundCall(log.Info(), call).
-			Str("organization.id", organizationID).
-			Str("execution.id", job.ExecutionID.String()).
-			Str("flow.id", job.FlowID.String()).
-			Str("job.id", job.JobID.String()).
+			Str("org_id", organizationID).
+			Str("execution_id", job.ExecutionID.String()).
+			Str("flow_id", job.FlowID.String()).
+			Str("job_id", job.JobID.String()).
 			Msg(outboundCallMessage)
 	}
 }
 
 func logOutboundCall(event *zerolog.Event, call httpcall.Event) *zerolog.Event {
 	event = event.
-		Str("node.id", call.NodeID).
-		Str("http.request.method", call.Method).
-		Str("server.address", call.Host).
-		Int("server.port", call.Port).
-		Str("url.template", call.PathTemplate).
-		Str("network.peer.address", call.RemoteIP).
-		Int("http.response.status_code", call.StatusCode).
+		Str("node_id", call.NodeID).
+		Str("http_method", call.Method).
+		Str("target_host", call.Host).
+		Int("target_port", call.Port).
+		Str("path_template", call.PathTemplate).
+		Str("remote_ip", call.RemoteIP).
+		Int("http_status", call.StatusCode).
 		Int64("duration_ms", call.DurationMs)
 	if call.ResponseBytes != nil {
-		event = event.Int64("http.response.body.size", *call.ResponseBytes)
+		event = event.Int64("response_bytes", *call.ResponseBytes)
 	}
 	if call.TransportError != "" {
-		event = event.Str("error.type", string(call.TransportError))
+		event = event.Str("transport_error", string(call.TransportError))
 	}
 	return event
 }
