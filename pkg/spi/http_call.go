@@ -39,6 +39,9 @@ type HTTPCallGroup struct {
 	TransportErrors map[string]HTTPCallErrorClass `json:"transport_errors,omitempty"`
 	// ResponseBytes is absent for streamed responses (SSE).
 	ResponseBytes []int64 `json:"response_bytes,omitempty"`
+	// RemoteIPs[i] is the address call i connected to, empty when it made no
+	// connection. Absent from runners older than v0.140.
+	RemoteIPs []string `json:"remote_ips,omitempty"`
 }
 
 // Count is the number of calls in the group.

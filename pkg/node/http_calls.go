@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptrace"
+	"sync"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/httpcall"
 )
@@ -39,7 +41,10 @@ func (t callTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !t.stream {
 		outcome.ResponseBytes = new(int64)
 	}
+	peer := &remotePeer{}
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), peer.trace()))
 	resp, err := t.inner.RoundTrip(req)
+	outcome.RemoteAddr = peer.addr()
 	if err != nil {
 		outcome.TransportError = callErrorClass(req.URL.String(), err)
 		call.Finish(outcome)
@@ -78,4 +83,29 @@ func (b *callBody) Close() error {
 func (b *callBody) finish() {
 	b.call.Finish(b.outcome)
 	b.call = nil
+}
+
+// remotePeer captures the address of the connection a request went out on.
+type remotePeer struct {
+	mu     sync.Mutex
+	remote string
+}
+
+func (p *remotePeer) trace() *httptrace.ClientTrace {
+	return &httptrace.ClientTrace{
+		GotConn: func(info httptrace.GotConnInfo) {
+			if info.Conn == nil || info.Conn.RemoteAddr() == nil {
+				return
+			}
+			p.mu.Lock()
+			p.remote = info.Conn.RemoteAddr().String()
+			p.mu.Unlock()
+		},
+	}
+}
+
+func (p *remotePeer) addr() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.remote
 }

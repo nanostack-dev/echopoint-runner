@@ -270,6 +270,7 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 		runner.WithMaxResponseBytes(r.config.MaxResponseBytes),
 		runner.WithResponseBudget(r.responseBudget),
 		runner.WithBashEnabled(r.config.BashEnabled),
+		runner.WithHTTPCallObserver(callLogger(r.config.OrganizationID, active.job)),
 	)
 	if execErr != nil {
 		errorMsg := execErr.Error()

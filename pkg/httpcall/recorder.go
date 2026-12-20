@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net"
 	"net/url"
 	"slices"
 	"strconv"
@@ -29,6 +30,7 @@ const LimitExceededCode = "HTTP_CALL_LIMIT_EXCEEDED"
 type (
 	limiterKey   struct{}
 	collectorKey struct{}
+	observerKey  struct{}
 )
 
 // Limiter counts the calls of one execution. It is safe for concurrent use.
@@ -80,6 +82,7 @@ type record struct {
 	statusCode    int
 	transportErr  spi.HTTPCallErrorClass
 	responseBytes *int64
+	remoteIP      string
 }
 
 type groupKey struct {
@@ -158,6 +161,7 @@ func appendCall(group *spi.HTTPCallGroup, call record) {
 		}
 		group.TransportErrors[strconv.Itoa(i)] = call.transportErr
 	}
+	group.RemoteIPs = append(group.RemoteIPs, call.remoteIP)
 	if call.responseBytes != nil {
 		// A node either always reads a response size or never does, so the
 		// array is either complete or absent.
@@ -175,10 +179,12 @@ type Target struct {
 	URLTemplate string
 }
 
-// Call is a started call. A nil *Call and a call started without a collector
-// record nothing.
+// Call is a started call. A nil *Call records nothing; a call started
+// without a collector or observer records nothing either.
 type Call struct {
 	collector *Collector
+	observer  Observer
+	port      int
 	record    record
 }
 
@@ -191,6 +197,8 @@ func Start(ctx context.Context, target Target) (*Call, error) {
 	}
 	return &Call{
 		collector: CollectorFrom(ctx),
+		observer:  observerFrom(ctx),
+		port:      defaultPort(target.URL),
 		record: record{
 			key: groupKey{
 				nodeID:       target.NodeID,
@@ -205,15 +213,19 @@ func Start(ctx context.Context, target Target) (*Call, error) {
 
 // Outcome is how a call ended. StatusCode is 0 when no response arrived, and
 // TransportError then says why. Leave ResponseBytes nil for a streamed body.
+// RemoteAddr is the peer address ("ip:port") of the connection the request
+// went out on, empty when no connection was made.
 type Outcome struct {
 	StatusCode     int
 	TransportError spi.HTTPCallErrorClass
 	ResponseBytes  *int64
+	RemoteAddr     string
 }
 
-// Finish records the call in the node's collector.
+// Finish records the call in the node's collector and reports it to the
+// observer in the context it started on.
 func (c *Call) Finish(outcome Outcome) {
-	if c == nil || c.collector == nil {
+	if c == nil || (c.collector == nil && c.observer == nil) {
 		return
 	}
 	call := c.record
@@ -223,10 +235,22 @@ func (c *Call) Finish(outcome Outcome) {
 	if outcome.StatusCode == 0 {
 		call.transportErr = cmp.Or(outcome.TransportError, spi.HTTPCallErrorConnect)
 	}
+	port := c.port
+	if ip, remotePort, err := net.SplitHostPort(outcome.RemoteAddr); err == nil {
+		call.remoteIP = ip
+		if parsed, convErr := strconv.Atoi(remotePort); convErr == nil {
+			port = parsed
+		}
+	}
 
-	c.collector.mu.Lock()
-	c.collector.calls = append(c.collector.calls, call)
-	c.collector.mu.Unlock()
+	if c.collector != nil {
+		c.collector.mu.Lock()
+		c.collector.calls = append(c.collector.calls, call)
+		c.collector.mu.Unlock()
+	}
+	if c.observer != nil {
+		c.observer(call.event(port))
+	}
 }
 
 func host(rawURL string) string {
@@ -236,3 +260,27 @@ func host(rawURL string) string {
 	}
 	return parsed.Host
 }
+
+// defaultPort is the port the URL names, or its scheme's default.
+func defaultPort(rawURL string) int {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return 0
+	}
+	if port, convErr := strconv.Atoi(parsed.Port()); convErr == nil {
+		return port
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "http", "ws":
+		return httpPort
+	case "https", "wss":
+		return httpsPort
+	default:
+		return 0
+	}
+}
+
+const (
+	httpPort  = 80
+	httpsPort = 443
+)
