@@ -1,6 +1,6 @@
 # Webhook wait
 
-A `webhook_wait` node polls the webhook requests captured for its execution with the job token (and the Job's trace context, see [control-plane calls](architecture.md#control-plane-calls)), every 250 ms, until `timeout_ms` (default 30000). It runs in one of two modes.
+A `webhook_wait` node polls the webhook requests captured for its execution with the job token (and the Job's trace context, see [control-plane calls](architecture.md#control-plane-calls)), every 250 ms, until `timeout_ms` (default 30000). Each poll is bounded to a quarter of `timeout_ms`, between 1 s and 5 s: a poll that hangs (an ingress connection dropped mid-request) is abandoned and the next one sent, so it cannot hold the wait until its timeout. It runs in one of two modes.
 
 ## First match
 
