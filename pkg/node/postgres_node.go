@@ -234,6 +234,9 @@ func (n *PostgresNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) 
 // semantics, and prepares each param for binding.
 func (n *PostgresNode) resolve(ctx spi.ExecutionContext) (string, []any, error) {
 	resolvedURL, err := resolveDatabaseValue(ctx, n.Data.URL)
+	if missing, ok := templateValueMissingIn(err); ok {
+		return "", nil, missing
+	}
 	if err != nil {
 		return "", nil, spi.NewUserError(databaseInputInvalidCode, "could not resolve the url template", nil)
 	}
@@ -246,6 +249,9 @@ func (n *PostgresNode) resolve(ctx spi.ExecutionContext) (string, []any, error) 
 	params := make([]any, 0, len(n.Data.Params))
 	for index, param := range n.Data.Params {
 		resolved, resolveErr := resolveDatabaseValue(ctx, param)
+		if missing, ok := templateValueMissingIn(resolveErr); ok {
+			return "", nil, missing
+		}
 		if resolveErr != nil {
 			return "", nil, spi.NewUserError(
 				databaseInputInvalidCode, fmt.Sprintf("could not resolve params[%d]", index), nil,

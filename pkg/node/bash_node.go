@@ -311,6 +311,9 @@ func (n *BashNode) resolveEnv(ctx spi.ExecutionContext) ([]string, error) {
 	env := make([]string, 0, len(n.Data.Env))
 	for _, key := range slices.Sorted(maps.Keys(n.Data.Env)) {
 		resolved, err := resolver.Resolve(n.Data.Env[key])
+		if missing, ok := templateValueMissingIn(err); ok {
+			return nil, missing
+		}
 		if err != nil {
 			return nil, spi.NewUserError(bashInputInvalidCode, fmt.Sprintf("could not resolve env %s", key), nil)
 		}

@@ -1,6 +1,7 @@
 package node
 
 import (
+	"fmt"
 	"maps"
 	"time"
 
@@ -80,7 +81,17 @@ func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		Int("caseCount", len(n.Data.Cases)).
 		Msg("Starting branch node execution")
 
-	target := n.resolveTarget(ctx.Inputs)
+	target, err := n.resolveTarget(ctx.Inputs)
+	if err != nil {
+		result := &BranchExecutionResult{
+			BaseExecutionResult: failedNodeBase(n.BaseNode, ctx.Inputs, err, failureDetails{
+				Kind: spi.KindBranch, Code: "BRANCH_TARGET_FAILED", Message: err.Error(),
+			}),
+			RoutedTargetIDs: []string{},
+			DurationMs:      time.Since(startTime).Milliseconds(),
+		}
+		return result, err
+	}
 	vc := extractors.NewValueResponseContext(target)
 
 	chosen := ""
@@ -138,21 +149,19 @@ func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 
 // resolveTarget produces the value the branch conditions test. When no explicit
 // target template is configured it defaults to a copy of the node's resolved
-// inputs, so conditions can assert over upstream outputs directly.
-func (n *BranchNode) resolveTarget(inputs map[string]any) any {
+// inputs, so conditions can assert over upstream outputs directly. A target
+// that does not resolve, such as a {{ref}} to null, fails the node rather than
+// routing on the template text.
+func (n *BranchNode) resolveTarget(inputs map[string]any) (any, error) {
 	if n.Data.Target == nil {
 		copied := make(map[string]any, len(inputs))
 		maps.Copy(copied, inputs)
-		return copied
+		return copied, nil
 	}
 	resolver := NewTemplateResolverWithDynamics(inputs, n.dynamic)
 	resolved, err := resolver.Resolve(n.Data.Target)
 	if err != nil {
-		log.Debug().
-			Str("nodeID", n.GetID()).
-			Err(err).
-			Msg("Branch target template resolution failed; using raw target")
-		return n.Data.Target
+		return nil, fmt.Errorf("resolve branch target: %w", err)
 	}
-	return resolved
+	return resolved, nil
 }
