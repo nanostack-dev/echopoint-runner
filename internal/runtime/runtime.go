@@ -86,13 +86,18 @@ func (r *Runtime) Run(ctx context.Context) error {
 		Bool("bash_enabled", r.config.BashEnabled).
 		Msg("starting runner runtime")
 
+	// The heartbeats outlive ctx: a stopping runner still holds the leases of
+	// the runs it finishes, and the control plane takes back one not renewed.
+	heartbeatCtx, stopHeartbeats := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopHeartbeats()
 	heartbeatDone := make(chan error, 1)
 	go func() {
-		heartbeatDone <- r.runHeartbeatLoop(ctx)
+		heartbeatDone <- r.runHeartbeatLoop(heartbeatCtx)
 	}()
 
 	claimErr := r.runClaimLoop(ctx)
 	r.waitForWorkers()
+	stopHeartbeats()
 
 	heartbeatErr := <-heartbeatDone
 	if !errors.Is(claimErr, context.Canceled) {
