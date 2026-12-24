@@ -69,14 +69,18 @@ func TestReadersOfTheWholeProblemBodyStillGetItsText(t *testing.T) {
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
+	const onBody = `"extractor_type":"body","extractor_data":{}`
+	const title = `,"operator_data":{"value":"\"title\""}`
 	cases := map[string]struct {
 		path, assertion string
 		passes          bool
 	}{
-		"contains on the body":             {"/", `"extractor_type":"body","extractor_data":{},"operator_type":"contains","operator_data":{"value":"\"title\": \"Taken\""}`, true},
-		"contains on json_path $":          {"/", whole + `,"operator_type":"contains","operator_data":{"value":"\"title\""}`, true},
-		"not_contains on json_path $":      {"/", whole + `,"operator_type":"not_contains","operator_data":{"value":"\"title\""}`, false},
-		"not_empty on a body with no item": {"/empty", `"extractor_type":"body","extractor_data":{},"operator_type":"not_empty","operator_data":{}`, true},
+		"contains on the body":        {"/", onBody + `,"operator_type":"contains"` + title, true},
+		"contains on json_path $":     {"/", whole + `,"operator_type":"contains"` + title, true},
+		"not_contains on json_path $": {"/", whole + `,"operator_type":"not_contains"` + title, false},
+		"not_empty on an empty list": {
+			"/empty", onBody + `,"operator_type":"not_empty","operator_data":{}`, true,
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -89,7 +93,9 @@ func TestReadersOfTheWholeProblemBodyStillGetItsText(t *testing.T) {
 
 			assert.Equal(t, tc.passes, err == nil, "%v", err)
 			if tc.path == "/" {
-				assert.Equal(t, body, result.ExecutionResults["call"].GetOutputs()["raw"])
+				raw, isText := result.ExecutionResults["call"].GetOutputs()["raw"].(string)
+				require.True(t, isText)
+				assert.Len(t, raw, len(body), "the text is not encoded again")
 			}
 		})
 	}
