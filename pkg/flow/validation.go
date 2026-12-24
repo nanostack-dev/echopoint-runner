@@ -45,7 +45,7 @@ func validateFlowReferences(parsedFlow *Flow, options ParseOptions) error {
 		nodeID := strings.TrimSpace(currentNode.GetID())
 		if nodeID != "" {
 			outputsByNode[nodeID] = buildOutputSet(currentNode.OutputSchema())
-			if mod, isMod := node.AsModuleNode(currentNode); isMod && len(mod.Data.OutputBindings) == 0 {
+			if hasOpenOutputs(currentNode) {
 				openOutputNodes[nodeID] = struct{}{}
 			}
 		}
@@ -383,6 +383,19 @@ func buildOutputSet(outputSchema []string) map[string]struct{} {
 		}
 	}
 	return outputs
+}
+
+// hasOpenOutputs reports whether n is a module node without output bindings. It
+// exports whatever its flow gives, so its outputs are not known in advance.
+func hasOpenOutputs(n node.AnyNode) bool {
+	mod, isModule := node.AsModuleNode(n)
+	return isModule && len(mod.Data.OutputBindings) == 0
+}
+
+// MayGiveOutput reports whether n declares outputKey, or a dotted prefix of it,
+// or is a module node whose outputs are not known in advance.
+func MayGiveOutput(n node.AnyNode, outputKey string) bool {
+	return hasOpenOutputs(n) || hasPathRoot(outputKey, buildOutputSet(n.OutputSchema()))
 }
 
 // hasPathRoot reports whether ref, or a dotted prefix of it that a path such as
