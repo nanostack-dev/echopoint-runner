@@ -116,6 +116,15 @@ step must accept `dependency_skipped` once the runner is upgraded. An on_success
 always node (for example `delete → verify-gone`) runs in this phase once its own predecessors
 succeeded.
 
+A run that reaches its deadline leaves no time for its always steps, unless the transport sets that
+deadline with [`WithTimeLimit`](../pkg/runner/runner.go) and gives them a grace. The always phase then
+keeps going until the grace ends, so the rollback of a deploy the deadline cut is still sent, and one
+under way is not cut ([`alwaysPhaseContext`](../pkg/engine/cleanup.go)). A run whose deadline cut a step
+still fails. A run stopped for another reason, such as a lost lease, sends no cleanup: another runner
+may already hold it. The bodies of loop, poll and module steps follow the same rule; a poll's own
+`timeout_ms` still ends its body, and a module reached after the deadline cleans nothing up because it
+did nothing. The self-hosted runtime sets no run deadline and does not use this option.
+
 ### Failure edges (`on_failure`)
 
 An edge of type `failure` (what a flow file's `on_failure` compiles to) is live only when its source

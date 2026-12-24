@@ -9,6 +9,7 @@ package runner
 import (
 	"context"
 	"maps"
+	"time"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/engine"
 	"github.com/nanostack-dev/echopoint-runner/pkg/flow"
@@ -26,6 +27,10 @@ type Options struct {
 	DynamicVars     spi.DynamicResolver
 	ModuleCallStack []string
 	Ctx             context.Context
+	// TimeLimit ends the run, and CleanupGrace is how much longer its always
+	// steps may take.
+	TimeLimit       time.Duration
+	CleanupGrace    time.Duration
 	Middleware      []engine.Middleware
 	SecretInputKeys []string
 	HTTPCallLimit   int
@@ -71,6 +76,14 @@ func WithModuleCallStack(stack []string) Option {
 // (cancellation + deadlines). Defaults to context.Background().
 func WithContext(ctx context.Context) Option {
 	return func(o *Options) { o.Ctx = ctx }
+}
+
+// WithTimeLimit ends the run after limit, and gives its always steps, such as a
+// rollback, up to cleanupGrace more. A step the limit cuts fails, and so does the
+// run. Cancelling the WithContext context stops the run and its cleanup at any
+// time. Zero or less sets no limit.
+func WithTimeLimit(limit, cleanupGrace time.Duration) Option {
+	return func(o *Options) { o.TimeLimit, o.CleanupGrace = limit, cleanupGrace }
 }
 
 // WithMiddleware wraps each node's execution (outermost first). Use the Retry /
@@ -144,6 +157,13 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 	ctx := options.Ctx
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if options.TimeLimit > 0 {
+		cleanupCtx, cancelCleanup := context.WithTimeout(ctx, options.TimeLimit+max(options.CleanupGrace, 0))
+		defer cancelCleanup()
+		runCtx, cancelRun := context.WithTimeout(cleanupCtx, options.TimeLimit)
+		defer cancelRun()
+		ctx = engine.WithCleanupContext(runCtx, cleanupCtx)
 	}
 	ctx = redact.WithLearner(ctx, redactor)
 	ctx = node.WithMaxResponseBytes(ctx, options.MaxResponseBytes)

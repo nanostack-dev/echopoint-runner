@@ -90,8 +90,16 @@ func (engine *FlowEngine) executeNodes(
 
 	maps.Copy(state.remainingInputs, engine.nodeEdgeInput)
 
+	// A flow that starts after its run ended, such as a module reached past the
+	// deadline, did nothing, so it has nothing to clean up.
+	cleanupCtx, endCleanup := engine.runContext(), context.CancelFunc(func() {})
+	startedInTime := cleanupCtx.Err() == nil
 	engine.runOnSuccessPhase(state)
-	engine.runAlwaysPhase(state)
+	if startedInTime {
+		cleanupCtx, endCleanup = alwaysPhaseContext(cleanupCtx)
+	}
+	defer endCleanup()
+	engine.runAlwaysPhase(cleanupCtx, state)
 
 	return engine.finalizeExecution(state)
 }
@@ -100,7 +108,7 @@ func (engine *FlowEngine) executeNodes(
 // so a slow node (a delay, a long webhook wait) holds only its own successors.
 // A failure skips the nodes downstream of it; every other branch keeps going.
 func (engine *FlowEngine) runOnSuccessPhase(state *executionState) {
-	scheduler := newPhaseScheduler(engine, state)
+	scheduler := newPhaseScheduler(engine.runContext(), engine, state)
 	for {
 		engine.startReadyOnSuccessNodes(scheduler, state)
 		if scheduler.idle() {
@@ -267,9 +275,10 @@ func (engine *FlowEngine) inputsReferenceSkippedNode(n node.AnyNode, state *exec
 
 // runAlwaysPhase runs the cleanup nodes once the main phase is done. An
 // on_success node placed after an always node runs here too, once its own
-// predecessors succeeded.
-func (engine *FlowEngine) runAlwaysPhase(state *executionState) {
-	scheduler := newPhaseScheduler(engine, state)
+// predecessors succeeded. The phase may outlive the run's deadline (see
+// WithCleanupContext).
+func (engine *FlowEngine) runAlwaysPhase(ctx context.Context, state *executionState) {
+	scheduler := newPhaseScheduler(ctx, engine, state)
 	for {
 		engine.startReadyOnSuccessNodes(scheduler, state)
 		if engine.skipRoutedAwayAlwaysNodes(scheduler, state) {
@@ -444,14 +453,16 @@ func (engine *FlowEngine) recordAlwaysResults(completed []nodeRunResult, state *
 // that owns it touches the execution state; a node's goroutine only runs the
 // node and hands the result back on done.
 type phaseScheduler struct {
+	ctx      context.Context
 	engine   *FlowEngine
 	state    *executionState
 	done     chan nodeRunResult
 	inFlight map[node.AnyNode]bool
 }
 
-func newPhaseScheduler(engine *FlowEngine, state *executionState) *phaseScheduler {
+func newPhaseScheduler(ctx context.Context, engine *FlowEngine, state *executionState) *phaseScheduler {
 	return &phaseScheduler{
+		ctx:      ctx,
 		engine:   engine,
 		state:    state,
 		done:     make(chan nodeRunResult, len(engine.flow.Nodes)),
@@ -478,7 +489,7 @@ func (s *phaseScheduler) start(n node.AnyNode) {
 	s.inFlight[n] = true
 	outputView := node.NewOutputView(s.state.allOutputs)
 	go func() {
-		result, err := s.engine.runNode(n, outputView)
+		result, err := s.engine.runNode(s.ctx, n, outputView)
 		s.done <- nodeRunResult{node: n, result: result, err: err}
 	}()
 }
@@ -495,6 +506,7 @@ func (s *phaseScheduler) next() nodeRunResult {
 }
 
 func (engine *FlowEngine) runNode(
+	ctx context.Context,
 	n node.AnyNode,
 	outputView spi.OutputView,
 ) (spi.AnyResult, error) {
@@ -532,7 +544,7 @@ func (engine *FlowEngine) runNode(
 		StartedAt:   startedAt,
 	})
 
-	nodeCtx, calls := engine.nodeCallContext()
+	nodeCtx, calls := nodeCallContext(ctx)
 	executor := recoverPanic(n, chainMiddleware(evalExecutor(n), engine.middleware))
 	result, err := executor(engine.buildExecutionContext(nodeCtx, inputs, outputView))
 	if err != nil && isNilResult(result) {
@@ -893,14 +905,18 @@ type httpCallSetter interface {
 	SetHTTPCalls(groups []spi.HTTPCallGroup)
 }
 
+// runContext returns the context the flow runs on.
+func (engine *FlowEngine) runContext() context.Context {
+	if engine.ctx == nil {
+		return context.Background()
+	}
+	return engine.ctx
+}
+
 // nodeCallContext returns the context a node runs on. A top-level node gets
 // its own HTTP call collector; a node of a loop, poll or module body already
 // runs on its top-level node's context, so its calls join that node's result.
-func (engine *FlowEngine) nodeCallContext() (context.Context, *httpcall.Collector) {
-	ctx := engine.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
+func nodeCallContext(ctx context.Context) (context.Context, *httpcall.Collector) {
 	if httpcall.CollectorFrom(ctx) != nil {
 		return ctx, nil
 	}
