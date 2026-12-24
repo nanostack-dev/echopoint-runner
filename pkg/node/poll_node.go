@@ -157,6 +157,7 @@ func (n *PollNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		res, err := ctx.ModuleExecutor.ExecuteModule(spi.ModuleExecutionRequest{
 			FlowID:         n.GetID() + "#poll",
 			FlowDefinition: n.Data.Body,
+			InlineBody:     true,
 			Inputs:         childInputs,
 			Ctx:            pollCtx,
 		})

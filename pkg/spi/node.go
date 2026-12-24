@@ -38,6 +38,9 @@ type ModuleExecutionRequest struct {
 	// Set by ModuleNode for referenced function/module flows; loop and poll
 	// bodies leave it false so they cannot bypass the flow-level gate.
 	AllowContractNodes bool
+	// InlineBody marks a loop or poll body, whose definition sits inside its
+	// node. It cannot contain itself, so it never counts as a module cycle.
+	InlineBody bool
 	// Ctx bounds the nested flow, such as a poll's timeout_ms. When nil, the
 	// calling node's context is used.
 	Ctx context.Context

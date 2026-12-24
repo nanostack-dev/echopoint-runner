@@ -66,7 +66,7 @@ func (e moduleExecutor) ExecuteModule(request spi.ModuleExecutionRequest) (*spi.
 	if trimmedFlowID == "" {
 		return nil, spi.NewUserError("MODULE_FLOW_ID_REQUIRED", "module flow_id is required", nil)
 	}
-	if slices.Contains(e.callStack, trimmedFlowID) {
+	if !request.InlineBody && slices.Contains(e.callStack, trimmedFlowID) {
 		cycle := append(append([]string{}, e.callStack...), trimmedFlowID)
 		return nil, spi.NewUserError(
 			"MODULE_CYCLE_DETECTED",
