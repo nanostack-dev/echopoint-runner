@@ -420,9 +420,6 @@ func TestMissingFlowInputPathIsReportedAsAMissingInput(t *testing.T) {
 	result, _ := flowEngine.Execute(map[string]any{"route": "b", "account": map[string]any{}})
 
 	require.Contains(t, result.ExecutionResults, "cleanup")
-	skipped, ok := result.ExecutionResults["cleanup"].(*node.RequestExecutionResult)
-	require.True(t, ok)
-	require.NotNil(t, skipped.SkipReason)
-	assert.Equal(t, "missing_inputs", *skipped.SkipReason)
-	assert.Equal(t, []string{"account.id"}, skipped.MissingInputs)
+	require.EqualError(t, result.ExecutionResults["cleanup"].GetError(),
+		`Step "cleanup" needs {{account.id}}, but the run input "account" has no "id"`)
 }
