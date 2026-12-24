@@ -90,7 +90,7 @@ before it runs. It is a failed step like any other: `node.started`, `node.failed
 `error_code` `NODE_INPUT_VALIDATION_FAILED`, and a message that names the reference and what should
 have given it, such as `Step "Health" needs {{ghpush.ref}}, but the run input "ghpush" has no "ref"`
 ([`failMissingInput`](../pkg/engine/execution.go)). Its `on_failure` target and the always nodes run.
-An always node in the same case is skipped instead, as described below.
+An always node in the same case may be skipped instead, as described below.
 
 Every failed step has a result. A node that returns an error without one gets a failed result of its
 kind with code `NODE_FAILED` ([`failedResult`](../pkg/engine/execution.go)), because a transport that
@@ -105,7 +105,11 @@ A node that fails an assertion keeps the outputs its response still yields. An a
 cleans up, such as `DELETE /widgets/{{create-widget.widgetId}}`, therefore still has the id.
 
 The always phase starts once the main phase is idle. It runs each always node whose inputs exist and
-skips the others with the reason that names the missing producer. An always node that reads a step
+skips the ones whose value a failed or skipped step should have given, with the reason that names that
+step. When no such step explains the missing value (the producer passed without that output, or the run
+has no such input), the always node fails with `NODE_INPUT_VALIDATION_FAILED`, like an on_success node
+([`settleAlwaysMissingInputs`](../pkg/engine/execution.go)): a cleanup that did not run must not leave
+the run green. An always node that reads a step
 the failure skipped (for example an `on_failure` handler that reads `{{lookup.id}}` after `create`
 failed and skipped `lookup`) gets `dependency_skipped` and
 `Skipped because it reads step "lookup", which was skipped because step "create" failed`: the failure

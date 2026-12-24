@@ -514,14 +514,14 @@ func TestFlowEngine_Execute_AlwaysNodeRunsAfterMainFailure(t *testing.T) {
 	assert.NoError(t, cleanupResult.GetError())
 }
 
-func TestFlowEngine_Execute_AlwaysNodeSkippedWhenInputsMissing(t *testing.T) {
+func TestFlowEngine_Execute_AlwaysNodeFailsWhenItReadsAnUnknownStep(t *testing.T) {
 	fail := newDataContractMockNode("fail", nil, nil)
 	fail.shouldError = true
 	cleanup := newDataContractMockNode("cleanup", []string{"create.resourceId"}, nil)
 	cleanup.runWhen = spi.RunWhenAlways
 
 	flowInstance := flow.Flow{
-		Name:    "Always Skipped",
+		Name:    "Always Unknown Step",
 		Nodes:   []node.AnyNode{fail, cleanup},
 		Edges:   []edge.Edge{},
 		Version: "1.0",
@@ -534,14 +534,8 @@ func TestFlowEngine_Execute_AlwaysNodeSkippedWhenInputsMissing(t *testing.T) {
 	require.Error(t, err)
 	require.False(t, result.Success)
 	require.Contains(t, result.ExecutionResults, "cleanup")
-	skipped := result.ExecutionResults["cleanup"]
-	require.NoError(t, skipped.GetError())
-	requestResult, ok := skipped.(*node.RequestExecutionResult)
-	require.True(t, ok)
-	base := requestResult.BaseExecutionResult
-	require.NotNil(t, base.SkipReason)
-	assert.Equal(t, "missing_inputs", *base.SkipReason)
-	assert.Equal(t, []string{"create.resourceId"}, base.MissingInputs)
+	require.EqualError(t, result.ExecutionResults["cleanup"].GetError(),
+		`Step "cleanup" needs {{create.resourceId}}, but the run has no step or input "create"`)
 	assert.Nil(t, cleanup.executedAt)
 }
 
