@@ -26,6 +26,8 @@ type Options struct {
 	DynamicVars     spi.DynamicResolver
 	ModuleCallStack []string
 	Ctx             context.Context
+	// CleanupCtx bounds the always steps once Ctx reached its deadline.
+	CleanupCtx      context.Context
 	Middleware      []engine.Middleware
 	SecretInputKeys []string
 	HTTPCallLimit   int
@@ -71,6 +73,14 @@ func WithModuleCallStack(stack []string) Option {
 // (cancellation + deadlines). Defaults to context.Background().
 func WithContext(ctx context.Context) Option {
 	return func(o *Options) { o.Ctx = ctx }
+}
+
+// WithCleanupContext lets the run's always steps, such as a rollback, continue
+// after the WithContext context reaches its deadline, until ctx is done. Derive
+// the run context from ctx, so that stopping the run stops its cleanup too.
+// Without it a run past its deadline sends no cleanup.
+func WithCleanupContext(ctx context.Context) Option {
+	return func(o *Options) { o.CleanupCtx = ctx }
 }
 
 // WithMiddleware wraps each node's execution (outermost first). Use the Retry /
@@ -145,6 +155,7 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	ctx = engine.WithCleanupContext(ctx, options.CleanupCtx)
 	ctx = redact.WithLearner(ctx, redactor)
 	ctx = node.WithMaxResponseBytes(ctx, options.MaxResponseBytes)
 	ctx = node.WithResponseBudget(ctx, options.ResponseBudget)
