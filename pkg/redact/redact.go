@@ -548,6 +548,7 @@ func (set *secretSet) seal(fields map[string]any) {
 	if _, isResult := fields["node_type"]; !isText || !isResult {
 		return
 	}
+	set.maskUnevaluatedCases(fields)
 	if _, sealed := set.sealed[nodeID]; !sealed {
 		set.maskOutputsByName(nodeID, fields["outputs"])
 		return
@@ -577,6 +578,21 @@ func maskComparedValues(results any) {
 			if _, present := compared[key]; present {
 				compared[key] = Mask
 			}
+		}
+	}
+}
+
+// maskUnevaluatedCases masks why a branch could not evaluate its cases when the
+// branch reads a withheld value: the reason can quote that value.
+func (set *secretSet) maskUnevaluatedCases(fields map[string]any) {
+	cases, reported := fields["unevaluated_cases"].([]any)
+	inputs, _ := fields["inputs"].(map[string]any)
+	if !reported || !slices.ContainsFunc(slices.Collect(maps.Keys(inputs)), set.refersToWithheld) {
+		return
+	}
+	for _, unevaluated := range cases {
+		if entry, isObject := unevaluated.(map[string]any); isObject {
+			entry["error"] = Mask
 		}
 	}
 }
