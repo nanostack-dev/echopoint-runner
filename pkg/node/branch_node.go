@@ -20,6 +20,16 @@ type BranchCase struct {
 	Target string             `json:"target"`
 }
 
+// unevaluated says which condition gave no verdict and why. It leaves the value
+// out: it can be secret or large, and the result already reports the inputs.
+func (c *BranchCase) unevaluated(index int, outcome spi.AssertionResult) UnevaluatedBranchCase {
+	reason := "found no value"
+	if outcome.Actual != nil {
+		reason = "cannot compare the value it found"
+	}
+	return UnevaluatedBranchCase{Index: index, Reason: c.When.describe() + ": " + reason}
+}
+
 // BranchData configures value-based routing.
 //
 //   - Target is an optional template; its resolved value is what the case
@@ -72,7 +82,9 @@ func (n *BranchNode) OutputSchema() []string {
 
 // Execute evaluates the branch cases against the resolved target value and
 // selects exactly one successor (or none). It never fails on a "no match"
-// outcome — that is a valid routing decision recorded in the result.
+// outcome — that is a valid routing decision recorded in the result. A condition
+// that cannot be evaluated, such as one on an absent field, counts as no match
+// and is listed in UnevaluatedCases.
 func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
 	n.dynamic = ctx.DynamicVars
@@ -87,6 +99,7 @@ func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 
 	chosen := ""
 	matchedIndex := -1
+	var unevaluated []UnevaluatedBranchCase
 	for i := range n.Data.Cases {
 		res := n.Data.Cases[i].When.Evaluate(vc)
 		if res.Error != "" {
@@ -95,6 +108,7 @@ func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 				Int("caseIndex", i).
 				Str("error", redact.ErrorMessage(ctx.Context(), errors.New(res.Error))).
 				Msg("Branch case condition errored; treating as non-match")
+			unevaluated = append(unevaluated, n.Data.Cases[i].unevaluated(i, res))
 			continue
 		}
 		if res.Passed {
@@ -122,10 +136,11 @@ func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			"matched":      chosen,
 			"matchedIndex": matchedIndex,
 		},
-		ExecutedAt:      time.Now(),
-		MatchedTarget:   chosen,
-		RoutedTargetIDs: routed,
-		DurationMs:      time.Since(startTime).Milliseconds(),
+		ExecutedAt:       time.Now(),
+		MatchedTarget:    chosen,
+		RoutedTargetIDs:  routed,
+		UnevaluatedCases: unevaluated,
+		DurationMs:       time.Since(startTime).Milliseconds(),
 	}
 
 	log.Info().

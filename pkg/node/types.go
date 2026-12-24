@@ -218,7 +218,19 @@ type BranchExecutionResult struct {
 	// RoutedTargetIDs holds the chosen successor node IDs (one element when a
 	// case/default matched, empty otherwise).
 	RoutedTargetIDs []string `json:"routed_targets"`
-	DurationMs      int64    `json:"duration_ms"`
+	// UnevaluatedCases lists the cases whose condition could not be evaluated
+	// and so did not match. A typo in a path shows up here instead of quietly
+	// sending every run to the default.
+	UnevaluatedCases []UnevaluatedBranchCase `json:"unevaluated_cases,omitempty"`
+	DurationMs       int64                   `json:"duration_ms"`
+}
+
+// UnevaluatedBranchCase is a branch case whose condition could not be evaluated.
+type UnevaluatedBranchCase struct {
+	// Index is the 0-based position of the case, as in the matchedIndex output.
+	Index int `json:"index"`
+	// Reason names the condition, never the value it read.
+	Reason string `json:"reason"`
 }
 
 // RoutedTargets implements spi.RoutingResult, returning the successor node IDs

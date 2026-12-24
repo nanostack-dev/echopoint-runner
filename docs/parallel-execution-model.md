@@ -126,6 +126,13 @@ successful source as well.
 `aborted_after_failure` is no longer produced. Executions recorded before this change may still carry
 it.
 
+### Branch conditions
+
+A `branch` case whose condition cannot be evaluated, for example because the value has no field at its
+`json_path`, counts as no match: flows rely on that to test for an optional field. The result lists it
+in `unevaluated_cases` (`index`, 0-based, and `reason`, which never quotes the value), so a typo in a path is visible instead of
+quietly sending every run to the default ([`BranchExecutionResult`](../pkg/node/types.go)).
+
 ## Why `OutputView` Exists
 
 Before the fix, `ExecutionContext.AllOutputs` was a mutable nested map. That created a correctness risk in parallel execution because a node could accidentally mutate shared engine state.
