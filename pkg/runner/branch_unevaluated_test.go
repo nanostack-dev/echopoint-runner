@@ -14,7 +14,8 @@ import (
 // masked there as everywhere else in the result.
 func TestUnevaluatedBranchCaseMasksASecretValue(t *testing.T) {
 	const secret = "s3cr3t-token-value"
-	flowDef := parseFlow(t, `{"version":"1.0","name":"t","initialInputs":{"token":""},"edges":[{"id":"e","source":"router","target":"next","type":"success"}],"nodes":[
+	flowDef := parseFlow(t, `{"version":"1.0","name":"t","initialInputs":{"token":""},
+		"edges":[{"id":"e","source":"router","target":"next","type":"success"}],"nodes":[
 		{"id":"router","type":"branch","data":{"target":"{{token}}","cases":[
 			{"when":{"extractor_type":"body","extractor_data":{},
 				"operator_type":"greater_than","operator_data":{"value":3}},"target":"next"}]}},
