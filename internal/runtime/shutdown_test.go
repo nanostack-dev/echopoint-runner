@@ -114,6 +114,9 @@ func TestStoppedRunnerLeavesARunThatOutlivesItsGracePeriod(t *testing.T) {
 	config := testConfig(server.URL)
 	config.ShutdownGracePeriod = 50 * time.Millisecond
 	r := newRuntime(config, controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL}))
+	// The abandoned run ends while its server still answers, so it logs nothing
+	// into a later test.
+	t.Cleanup(r.workers.Wait)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	ended := make(chan error, 1)
