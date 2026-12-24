@@ -29,6 +29,11 @@ func TestSecretInputOfAnyTypeIsMaskedInText(t *testing.T) {
 			"object", map[string]any{"token": "supersecret", "pin": float64(87654321)},
 			[]string{"supersecret", "87654321"},
 		},
+		{
+			"object of short parts with characters JSON can escape",
+			map[string]any{"p": "a&b", "q": "x<y"},
+			[]string{"a&b", "x<y"},
+		},
 		{"array", []any{"supersecret", []any{"nested-secret"}}, []string{"supersecret", "nested-secret"}},
 	}
 	for _, test := range tests {
@@ -89,4 +94,21 @@ func TestSSEErrorForAnInvalidURLLeavesOutItsQuery(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "LITERAL")
 	assert.Contains(t, err.Error(), "invalid port", "the message still says what is wrong")
+}
+
+// A step can read one object inside a secret one, whose parts are too short to
+// mask each on its own.
+func TestObjectInsideASecretInputIsMasked(t *testing.T) {
+	parsed, err := flow.ParseFromJSONWithOptions([]byte(`{"name":"secret","version":"1.0","edges":[],"nodes":[{
+		"id":"print","display_name":"Print","type":"bash",
+		"data":{"command":"echo \"v=$SECRET\"","env":{"SECRET":"{{secret.db}}"}}}]}`),
+		flow.ParseOptions{AllowedInitialInputKeys: []string{"secret"}})
+	require.NoError(t, err)
+
+	result, err := runner.Run(*parsed,
+		map[string]any{"secret": map[string]any{"db": map[string]any{"u": "admin", "p": "pw&1"}}},
+		runner.WithSecretInputKeys([]string{"secret"}), runner.WithBashEnabled(true))
+
+	require.NoError(t, err)
+	assert.Equal(t, "v=***\n", result.FinalOutputs["print.stdout"])
 }

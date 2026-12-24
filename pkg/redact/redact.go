@@ -244,10 +244,7 @@ func inputTexts(value any) []string {
 	default:
 		return []string{written, leafText(value)}
 	}
-	parts := append(leafTexts(tree, nil), written)
-	if encoded, encodeErr := json.Marshal(value); encodeErr == nil {
-		parts = append(parts, string(encoded))
-	}
+	parts := containerTexts(tree, append(leafTexts(tree, nil), written))
 	var texts []string
 	for _, part := range parts {
 		if utf8.RuneCountInString(part) >= MinLearnedLength {
@@ -255,6 +252,34 @@ func inputTexts(value any) []string {
 		}
 	}
 	return texts
+}
+
+// containerTexts adds the JSON text of value and of every object and array in
+// it, since a template can write any of them. Templates leave <, > and & as they
+// are, while other encoders escape them, so both forms count.
+func containerTexts(value any, into []string) []string {
+	switch typed := value.(type) {
+	case map[string]any:
+		for _, item := range typed {
+			into = containerTexts(item, into)
+		}
+	case []any:
+		for _, item := range typed {
+			into = containerTexts(item, into)
+		}
+	default:
+		return into
+	}
+	if escaped, err := json.Marshal(value); err == nil {
+		into = append(into, string(escaped))
+	}
+	var literal bytes.Buffer
+	encoder := json.NewEncoder(&literal)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err == nil {
+		into = append(into, strings.TrimSuffix(literal.String(), "\n"))
+	}
+	return into
 }
 
 func leafTexts(value any, into []string) []string {
