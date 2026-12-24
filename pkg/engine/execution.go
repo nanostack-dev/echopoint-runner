@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -531,8 +533,11 @@ func (engine *FlowEngine) runNode(
 	})
 
 	nodeCtx, calls := engine.nodeCallContext()
-	executor := chainMiddleware(evalExecutor(n), engine.middleware)
+	executor := recoverPanic(n, chainMiddleware(evalExecutor(n), engine.middleware))
 	result, err := executor(engine.buildExecutionContext(nodeCtx, inputs, outputView))
+	if err != nil && isNilResult(result) {
+		result = failedResult(n, inputs, err)
+	}
 	if setter, ok := result.(httpCallSetter); ok && calls != nil {
 		setter.SetHTTPCalls(calls.Groups())
 	}
@@ -603,19 +608,8 @@ func (engine *FlowEngine) failMissingInput(
 	for _, inputKey := range engine.collectMissingInputs(n, outputView) {
 		delete(inputs, inputKey)
 	}
-	finishedAt := time.Now()
-	result := newKindResult(spi.BaseExecutionResult{
-		NodeID:      n.GetID(),
-		DisplayName: n.GetDisplayName(),
-		NodeType:    n.GetType(),
-		RunWhen:     n.GetRunWhen(),
-		Inputs:      inputs,
-		Outputs:     map[string]any{},
-		Error:       userErr,
-		ErrorCode:   &userErr.Code,
-		ErrorMsg:    &userErr.Message,
-		ExecutedAt:  finishedAt,
-	})
+	result := failedResult(n, inputs, userErr)
+	finishedAt := result.GetExecutedAt()
 
 	engine.observer.NodeStarted(NodeStartedEvent{
 		NodeID:      n.GetID(),
@@ -633,6 +627,64 @@ func (engine *FlowEngine) failMissingInput(
 		Result:      result,
 	})
 	return result, userErr
+}
+
+// failedResult is the result of a node that failed without giving one. Every
+// failed step needs a result: a transport reads the failure from it, and one
+// that finds none reports the step as completed.
+func failedResult(n node.AnyNode, inputs map[string]any, err error) spi.AnyResult {
+	base := spi.BaseExecutionResult{
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    n.GetType(),
+		RunWhen:     n.GetRunWhen(),
+		Inputs:      inputs,
+		Outputs:     map[string]any{},
+		ExecutedAt:  time.Now(),
+	}
+	base.Fail(err, nodeFailedCode)
+	return newKindResult(base)
+}
+
+// isNilResult reports whether result holds nothing, a typed nil pointer from a
+// node or a middleware included.
+func isNilResult(result spi.AnyResult) bool {
+	if result == nil {
+		return true
+	}
+	value := reflect.ValueOf(result)
+	return value.Kind() == reflect.Pointer && value.IsNil()
+}
+
+const (
+	// nodeFailedCode is the code of a failure the node gave no code for.
+	nodeFailedCode = "NODE_FAILED"
+	// nodePanicMessage is all a user sees of a runner defect. The panic value
+	// can quote what the node held, so it goes to the masked log only.
+	nodePanicMessage = "the runner hit an internal error while it ran this step"
+)
+
+// recoverPanic turns a panic in a node into the failure of that node. A node
+// runs in its own goroutine, where a panic would otherwise end the runner
+// process and with it every other run it holds.
+func recoverPanic(n node.AnyNode, next NodeExecutor) NodeExecutor {
+	//nolint:nonamedreturns // the deferred recover sets what the panicking call returns
+	return func(ec spi.ExecutionContext) (result spi.AnyResult, err error) {
+		defer func() {
+			cause := recover()
+			if cause == nil {
+				return
+			}
+			log.Error().
+				Str("nodeID", n.GetID()).
+				Str("nodeType", string(n.GetType())).
+				Str("error", redact.ErrorMessage(ec.Context(), fmt.Errorf("panic: %v", cause))).
+				Str("stack", redact.ErrorMessage(ec.Context(), errors.New(string(debug.Stack())))).
+				Msg("Node panicked")
+			result, err = nil, errors.New(nodePanicMessage)
+		}()
+		return next(ec)
+	}
 }
 
 // learnSecretOutputs adds the values of the node's secret outputs to the run's

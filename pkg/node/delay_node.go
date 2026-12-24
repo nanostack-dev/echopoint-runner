@@ -68,7 +68,13 @@ func (n *DelayNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			Str("nodeID", n.GetID()).
 			Err(cancelErr).
 			Msg("Delay node cancelled before completion")
-		return nil, cancelErr
+		return &DelayExecutionResult{
+			BaseExecutionResult: failedNodeBase(n.BaseNode, ctx.Inputs, cancelErr, failureDetails{
+				Kind: spi.KindDelay, Code: "DELAY_CANCELLED", Message: "the run stopped before the delay ended",
+			}),
+			DelayMs:    int64(delayMs),
+			DelayUntil: startTime.Add(time.Duration(delayMs) * time.Millisecond),
+		}, cancelErr
 	}
 
 	// DelayNode typically doesn't produce outputs, but may pass through declared outputs

@@ -179,6 +179,11 @@ func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		parser: &sseParser{node: n, assertions: assertions, seenIDs: map[string]struct{}{}},
 	}
 	exchange, err := stream.run(streamCtx)
+	// timeout_ms ending the stream is the node's stop condition. The run ending
+	// is not: the stream was cut before the node could judge it.
+	if runErr := ctx.Context().Err(); err == nil && runErr != nil && exchange.StopReason == sseStopTimeout {
+		err = fmt.Errorf("the run stopped before the stream ended: %w", runErr)
+	}
 	if err != nil {
 		return n.createErrorResult(ctx.Inputs, exchange, err, startTime), err
 	}
