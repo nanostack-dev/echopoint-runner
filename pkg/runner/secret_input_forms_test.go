@@ -24,6 +24,7 @@ func TestSecretInputOfAnyTypeIsMaskedInText(t *testing.T) {
 		{"text", "s3cret-text", []string{"s3cret-text"}},
 		{"short number", float64(123456), []string{"v=123456"}},
 		{"number of seven digits or more", float64(12345678), []string{"v=12345678"}},
+		{"number JSON writes with an exponent", 0.000000123456, []string{"0.000000123456"}},
 		{"decimal", 1234.5678, []string{"1234.5678"}},
 		{
 			"object", map[string]any{"token": "supersecret", "pin": float64(87654321)},

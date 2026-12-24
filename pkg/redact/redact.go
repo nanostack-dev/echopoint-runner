@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -242,7 +243,7 @@ func inputTexts(value any) []string {
 		return nil
 	case map[string]any, []any:
 	default:
-		return []string{written, leafText(value)}
+		return append(leafTexts(tree, nil), written)
 	}
 	parts := containerTexts(tree, append(leafTexts(tree, nil), written))
 	var texts []string
@@ -299,6 +300,13 @@ func leafTexts(value any, into []string) []string {
 	}
 	if text := leafText(value); text != "" {
 		into = append(into, text)
+	}
+	// A template never uses an exponent, as JSON does for a very small or very
+	// large number.
+	if number, isNumber := value.(json.Number); isNumber {
+		if parsed, err := number.Float64(); err == nil {
+			into = append(into, strconv.FormatFloat(parsed, 'f', -1, 64))
+		}
 	}
 	return into
 }
