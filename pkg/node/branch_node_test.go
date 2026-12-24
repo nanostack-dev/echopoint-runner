@@ -239,7 +239,7 @@ func TestBranchNode_Execute_ReportsTheCasesItCouldNotEvaluate(t *testing.T) {
 	assert.Equal(t, "paid", matched.MatchedTarget)
 	require.Len(t, matched.UnevaluatedCases, 1, "a case after the match is not evaluated, so not reported")
 	assert.Equal(t, 0, matched.UnevaluatedCases[0].Index)
-	assert.Contains(t, matched.UnevaluatedCases[0].Error, "statsu")
+	assert.Equal(t, "json_path $.statsu equals: found no value", matched.UnevaluatedCases[0].Reason)
 
 	unmatched := spi.MustAs[*node.BranchExecutionResult](
 		mustExec(t, branchNode, map[string]any{"order": map[string]any{"status": "open"}}),

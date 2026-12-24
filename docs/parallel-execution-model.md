@@ -130,7 +130,7 @@ it.
 
 A `branch` case whose condition cannot be evaluated, for example because the value has no field at its
 `json_path`, counts as no match: flows rely on that to test for an optional field. The result lists it
-in `unevaluated_cases` (`index`, 0-based, and `error`), so a typo in a path is visible instead of
+in `unevaluated_cases` (`index`, 0-based, and `reason`, which never quotes the value), so a typo in a path is visible instead of
 quietly sending every run to the default ([`BranchExecutionResult`](../pkg/node/types.go)).
 
 ## Why `OutputView` Exists

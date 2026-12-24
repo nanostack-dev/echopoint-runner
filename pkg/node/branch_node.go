@@ -20,6 +20,16 @@ type BranchCase struct {
 	Target string             `json:"target"`
 }
 
+// unevaluated says which condition gave no verdict and why. It leaves the value
+// out: it can be secret or large, and the result already reports the inputs.
+func (c *BranchCase) unevaluated(index int, outcome spi.AssertionResult) UnevaluatedBranchCase {
+	reason := "found no value"
+	if outcome.Actual != nil {
+		reason = "cannot compare the value it found"
+	}
+	return UnevaluatedBranchCase{Index: index, Reason: c.When.describe() + ": " + reason}
+}
+
 // BranchData configures value-based routing.
 //
 //   - Target is an optional template; its resolved value is what the case
@@ -98,7 +108,7 @@ func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 				Int("caseIndex", i).
 				Str("error", redact.ErrorMessage(ctx.Context(), errors.New(res.Error))).
 				Msg("Branch case condition errored; treating as non-match")
-			unevaluated = append(unevaluated, UnevaluatedBranchCase{Index: i, Error: res.Error})
+			unevaluated = append(unevaluated, n.Data.Cases[i].unevaluated(i, res))
 			continue
 		}
 		if res.Passed {

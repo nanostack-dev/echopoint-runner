@@ -228,8 +228,9 @@ type BranchExecutionResult struct {
 // UnevaluatedBranchCase is a branch case whose condition could not be evaluated.
 type UnevaluatedBranchCase struct {
 	// Index is the 0-based position of the case, as in the matchedIndex output.
-	Index int    `json:"index"`
-	Error string `json:"error"`
+	Index int `json:"index"`
+	// Reason names the condition, never the value it read.
+	Reason string `json:"reason"`
 }
 
 // RoutedTargets implements spi.RoutingResult, returning the successor node IDs

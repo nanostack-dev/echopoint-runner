@@ -12,9 +12,9 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/pkg/runner"
 )
 
-// The error of a condition can quote the value it read, so a secret one is
-// masked there as everywhere else in the result.
-func TestUnevaluatedBranchCaseMasksASecretValue(t *testing.T) {
+// The operator's own error quotes the value it could not compare. The report
+// does not repeat it.
+func TestUnevaluatedBranchCaseLeavesOutTheValue(t *testing.T) {
 	const secret = "s3cr3t-token-value"
 	flowDef := parseFlow(t, `{"version":"1.0","name":"t","initialInputs":{"token":""},
 		"edges":[{"id":"e","source":"router","target":"next","type":"success"}],"nodes":[
@@ -28,13 +28,13 @@ func TestUnevaluatedBranchCaseMasksASecretValue(t *testing.T) {
 	require.NoError(t, err)
 	encoded, err := json.Marshal(result.ExecutionResults["router"])
 	require.NoError(t, err)
-	assert.Contains(t, string(encoded), `"unevaluated_cases":[{`)
+	assert.Contains(t, string(encoded), `"reason":"body greater_than: cannot compare the value it found"`)
 	assert.NotContains(t, string(encoded), secret)
 }
 
-// A secret output too short to mask by value is masked by name instead, so the
-// reason that quotes it is masked whole.
-func TestUnevaluatedBranchCaseMasksAShortSecretOutput(t *testing.T) {
+// A secret output this short is not masked by value, so the reason must not hold
+// it at all.
+func TestUnevaluatedBranchCaseLeavesOutAShortSecretOutput(t *testing.T) {
 	const pin = "zq7x"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -56,6 +56,6 @@ func TestUnevaluatedBranchCaseMasksAShortSecretOutput(t *testing.T) {
 	require.NoError(t, err)
 	encoded, err := json.Marshal(result.ExecutionResults["router"])
 	require.NoError(t, err)
-	assert.Contains(t, string(encoded), `"unevaluated_cases":[{`)
+	assert.Contains(t, string(encoded), `"reason":"body greater_than: cannot compare the value it found"`)
 	assert.NotContains(t, string(encoded), pin)
 }
