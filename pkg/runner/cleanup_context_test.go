@@ -2,6 +2,7 @@ package runner_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -56,41 +57,19 @@ func deployThenRollback(deployMs int, url string) string {
 		"edges":[{"id":"e","source":"deploy","target":"rollback","type":"success"}]}`, deployMs, url)
 }
 
-type runContexts struct {
-	run     context.Context
-	cleanup context.Context
-	stop    context.CancelFunc
-}
-
-// newRunContexts gives a run runTime, and its always steps cleanupTime more.
-// stop ends both, as a lost lease or a stopped worker does.
-func newRunContexts(t *testing.T, cleanupAfterRun time.Duration) runContexts {
-	t.Helper()
-	parent, stop := context.WithCancel(context.Background())
-	cleanup, cancelCleanup := context.WithTimeout(parent, runTime+cleanupAfterRun)
-	run, cancelRun := context.WithTimeout(cleanup, runTime)
-	t.Cleanup(func() {
-		cancelRun()
-		cancelCleanup()
-		stop()
-	})
-	return runContexts{run: run, cleanup: cleanup, stop: stop}
-}
-
-func runWithCleanup(t *testing.T, definition string, contexts runContexts) (*spi.FlowExecutionResult, error) {
+func runWithGrace(
+	ctx context.Context, t *testing.T, definition string, grace time.Duration,
+) (*spi.FlowExecutionResult, error) {
 	t.Helper()
 	parsed, err := flow.ParseFromJSON([]byte(definition))
 	require.NoError(t, err)
-	return runner.Run(*parsed, nil,
-		runner.WithContext(contexts.run),
-		runner.WithCleanupContext(contexts.cleanup),
-	)
+	return runner.Run(*parsed, nil, runner.WithContext(ctx), runner.WithTimeLimit(runTime, grace))
 }
 
 func TestRollbackIsSentWhenTheRunReachesItsDeadline(t *testing.T) {
 	target := newRollbackTarget(t, 0)
 
-	result, err := runWithCleanup(t, deployThenRollback(60_000, target.URL), newRunContexts(t, cleanupTime))
+	result, err := runWithGrace(t.Context(), t, deployThenRollback(60_000, target.URL), cleanupTime)
 
 	require.Error(t, err, "the run still fails: its deadline cut a step")
 	assert.False(t, result.Success)
@@ -102,7 +81,7 @@ func TestRollbackIsSentWhenTheRunReachesItsDeadline(t *testing.T) {
 func TestRollbackUnderWayAtTheDeadlineFinishes(t *testing.T) {
 	target := newRollbackTarget(t, 2*runTime)
 
-	result, err := runWithCleanup(t, deployThenRollback(1, target.URL), newRunContexts(t, cleanupTime))
+	result, err := runWithGrace(t.Context(), t, deployThenRollback(1, target.URL), cleanupTime)
 
 	require.NoError(t, err)
 	assert.True(t, result.Success)
@@ -113,7 +92,7 @@ func TestCleanupEndsWithItsOwnContext(t *testing.T) {
 	target := newRollbackTarget(t, time.Minute)
 	started := time.Now()
 
-	result, err := runWithCleanup(t, deployThenRollback(60_000, target.URL), newRunContexts(t, runTime))
+	result, err := runWithGrace(t.Context(), t, deployThenRollback(60_000, target.URL), runTime)
 
 	require.Error(t, err)
 	require.Error(t, result.ExecutionResults["rollback"].GetError())
@@ -125,22 +104,10 @@ func TestCleanupEndsWithItsOwnContext(t *testing.T) {
 // act any more, cleanup included.
 func TestStoppedRunSendsNoRollback(t *testing.T) {
 	target := newRollbackTarget(t, 0)
-	contexts := newRunContexts(t, cleanupTime)
-	contexts.stop()
+	lease, lose := context.WithCancel(t.Context())
+	lose()
 
-	_, err := runWithCleanup(t, deployThenRollback(60_000, target.URL), contexts)
-
-	require.Error(t, err)
-	assert.Zero(t, target.received.Load())
-}
-
-func TestCancelledRunSendsNoRollbackEvenWhenTheCleanupContextLives(t *testing.T) {
-	target := newRollbackTarget(t, 0)
-	run, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	_, err := runWithCleanup(t, deployThenRollback(60_000, target.URL),
-		runContexts{run: run, cleanup: context.Background()})
+	_, err := runWithGrace(lease, t, deployThenRollback(60_000, target.URL), cleanupTime)
 
 	require.Error(t, err)
 	assert.Zero(t, target.received.Load())
@@ -148,16 +115,17 @@ func TestCancelledRunSendsNoRollbackEvenWhenTheCleanupContextLives(t *testing.T)
 
 func TestRollbackStopsWhenTheRunIsStoppedAfterItsDeadline(t *testing.T) {
 	target := newRollbackTarget(t, time.Minute)
-	contexts := newRunContexts(t, time.Minute)
+	lease, lose := context.WithCancel(t.Context())
+	defer lose()
 	go func() {
 		for target.received.Load() == 0 {
 			time.Sleep(time.Millisecond)
 		}
-		contexts.stop()
+		lose()
 	}()
 	started := time.Now()
 
-	result, err := runWithCleanup(t, deployThenRollback(60_000, target.URL), contexts)
+	result, err := runWithGrace(lease, t, deployThenRollback(60_000, target.URL), time.Minute)
 
 	require.Error(t, err)
 	require.Error(t, result.ExecutionResults["rollback"].GetError())
@@ -170,7 +138,7 @@ func TestRollbackInsideALoopIsSentWhenTheRunReachesItsDeadline(t *testing.T) {
 		{"id":"each","display_name":"Each","type":"loop","data":{"items":[1,2,3],"body":` +
 		deployThenRollback(60_000, target.URL) + `}}]}`
 
-	_, err := runWithCleanup(t, definition, newRunContexts(t, cleanupTime))
+	_, err := runWithGrace(t.Context(), t, definition, cleanupTime)
 
 	require.Error(t, err)
 	assert.EqualValues(t, 1, target.answered.Load(), "only the item under way has something to undo")
@@ -185,8 +153,34 @@ func TestPollTimeoutStillEndsTheBodyCleanup(t *testing.T) {
 		"assertions":[{"extractor_type":"json_path","extractor_data":{"path":"$.x"},
 			"operator_type":"equals","operator_data":{"value":1}}]}]}`
 
-	_, err := runWithCleanup(t, definition, newRunContexts(t, cleanupTime))
+	_, err := runWithGrace(t.Context(), t, definition, cleanupTime)
 
 	require.Error(t, err)
 	assert.Zero(t, target.received.Load())
+}
+
+// The first module ends in time but cleans up past the deadline. The second one
+// then starts too late to do anything, so its rollback would undo work that
+// never ran.
+func TestModuleReachedAfterTheDeadlineSendsNoRollback(t *testing.T) {
+	first := newRollbackTarget(t, 2*runTime)
+	second := newRollbackTarget(t, 0)
+	parsed, err := flow.ParseFromJSON([]byte(`{"name":"two","version":"1.0","nodes":[
+		{"id":"one","display_name":"One","type":"module","data":{"flow_id":"first"}},
+		{"id":"two","display_name":"Two","type":"module","data":{"flow_id":"second"}}],
+		"edges":[{"id":"e","source":"one","target":"two","type":"success"}]}`))
+	require.NoError(t, err)
+
+	_, err = runner.Run(*parsed, nil,
+		runner.WithContext(t.Context()),
+		runner.WithTimeLimit(runTime, cleanupTime),
+		runner.WithReferencedFlows(flow.ReferencedFlowRegistry{
+			"first":  {FlowDefinition: json.RawMessage(deployThenRollback(1, first.URL))},
+			"second": {FlowDefinition: json.RawMessage(deployThenRollback(1, second.URL))},
+		}),
+	)
+
+	require.Error(t, err)
+	assert.EqualValues(t, 1, first.answered.Load())
+	assert.Zero(t, second.received.Load())
 }

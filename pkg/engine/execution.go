@@ -90,8 +90,16 @@ func (engine *FlowEngine) executeNodes(
 
 	maps.Copy(state.remainingInputs, engine.nodeEdgeInput)
 
+	// A flow that starts after its run ended, such as a module reached past the
+	// deadline, did nothing, so it has nothing to clean up.
+	cleanupCtx, endCleanup := engine.runContext(), context.CancelFunc(func() {})
+	startedInTime := cleanupCtx.Err() == nil
 	engine.runOnSuccessPhase(state)
-	engine.runAlwaysPhase(state)
+	if startedInTime {
+		cleanupCtx, endCleanup = alwaysPhaseContext(cleanupCtx)
+	}
+	defer endCleanup()
+	engine.runAlwaysPhase(cleanupCtx, state)
 
 	return engine.finalizeExecution(state)
 }
@@ -269,9 +277,7 @@ func (engine *FlowEngine) inputsReferenceSkippedNode(n node.AnyNode, state *exec
 // on_success node placed after an always node runs here too, once its own
 // predecessors succeeded. The phase may outlive the run's deadline (see
 // WithCleanupContext).
-func (engine *FlowEngine) runAlwaysPhase(state *executionState) {
-	ctx, cancel := alwaysPhaseContext(engine.runContext())
-	defer cancel()
+func (engine *FlowEngine) runAlwaysPhase(ctx context.Context, state *executionState) {
 	scheduler := newPhaseScheduler(ctx, engine, state)
 	for {
 		engine.startReadyOnSuccessNodes(scheduler, state)

@@ -15,35 +15,35 @@ type cleanupScope struct {
 }
 
 // WithCleanupContext lets the always steps of a run on ctx continue after ctx
-// reaches its deadline, until cleanup is done. A run ctx that ends for another
-// reason, such as a lost lease, still stops them. The flows a loop, poll or
-// module step runs inherit it. A nil cleanup changes nothing.
+// reaches its deadline, until cleanup is done. ctx must derive from cleanup, and
+// cleanup must have a deadline: runner.WithTimeLimit builds both. A run that
+// ends for another reason, such as a lost lease, still stops its always steps.
+// The flows a loop, poll or module step runs inherit it.
 func WithCleanupContext(ctx, cleanup context.Context) context.Context {
-	if cleanup == nil {
-		return ctx
-	}
 	return context.WithValue(ctx, cleanupScopeKey{}, cleanupScope{run: ctx, cleanup: cleanup})
 }
 
 // alwaysPhaseContext returns the context the always phase of a flow running on
 // base uses. It keeps the values of base and outlives base only when the run's
-// own deadline ended it: a poll's timeout_ms still ends its body. The caller
-// calls the returned function once the phase is over.
+// own deadline ended it. The caller calls the returned function once the phase
+// is over.
 func alwaysPhaseContext(base context.Context) (context.Context, context.CancelFunc) {
-	scope, ok := base.Value(cleanupScopeKey{}).(cleanupScope)
-	if !ok {
+	scope, scoped := base.Value(cleanupScopeKey{}).(cleanupScope)
+	if !scoped {
+		return base, func() {}
+	}
+	deadline, bounded := scope.cleanup.Deadline()
+	if !bounded {
 		return base, func() {}
 	}
 
-	ctx, cancel := context.WithCancelCause(context.WithoutCancel(base))
-	cancelDeadline := context.CancelFunc(func() {})
-	if deadline, bounded := scope.cleanup.Deadline(); bounded {
-		ctx, cancelDeadline = context.WithDeadline(ctx, deadline)
-	}
-	stopAtCleanupEnd := cancelWith(scope.cleanup, cancel, func() bool { return true })
-	stopAtBaseEnd := cancelWith(base, cancel, func() bool {
-		return !errors.Is(scope.run.Err(), context.DeadlineExceeded)
+	timed, cancelDeadline := context.WithDeadline(context.WithoutCancel(base), deadline)
+	ctx, cancel := context.WithCancelCause(timed)
+	// The deadline of cleanup is the one of timed, so only a cancellation counts.
+	stopAtCleanupEnd := cancelWith(scope.cleanup, cancel, func() bool {
+		return errors.Is(scope.cleanup.Err(), context.Canceled)
 	})
+	stopAtBaseEnd := cancelWith(base, cancel, func() bool { return !endedByRunDeadline(base, scope.run) })
 
 	// Nested flows compare against this phase: once it runs, only its own end
 	// is the end of the run.
@@ -51,9 +51,21 @@ func alwaysPhaseContext(base context.Context) (context.Context, context.CancelFu
 	return nested, func() {
 		stopAtBaseEnd()
 		stopAtCleanupEnd()
-		cancelDeadline()
 		cancel(nil)
+		cancelDeadline()
 	}
+}
+
+// endedByRunDeadline reports whether the deadline of run is what ended base,
+// which derives from it. A poll's timeout_ms gives its body an earlier deadline,
+// and that one still ends the body, cleanup included.
+func endedByRunDeadline(base, run context.Context) bool {
+	if !errors.Is(run.Err(), context.DeadlineExceeded) || !errors.Is(base.Err(), context.DeadlineExceeded) {
+		return false
+	}
+	baseDeadline, _ := base.Deadline()
+	runDeadline, _ := run.Deadline()
+	return !baseDeadline.Before(runDeadline)
 }
 
 // cancelWith calls cancel when source ends and applies agrees. A source that
