@@ -13,4 +13,4 @@ A flow file spells it `body_encoding: form` inside the `request` node ([flow fil
 
 ## Response bodies
 
-The runner parses a response as JSON when its `Content-Type`, in any letter case, is `application/json` or ends in `+json`, such as `application/problem+json`, `application/vnd.api+json` or `application/hal+json` ([`isJSONContentType`](../../pkg/node/request_execution.go)). `json_path` then reads its fields. Any other body, and a declared JSON body that does not parse, stays text.
+The runner parses an `application/json` response as JSON. A type built on it, such as `application/problem+json`, `application/vnd.api+json` or `application/hal+json`, and a type in other letter case stay text in the result, in a `body` output and in a check of the whole body. `json_path` still reads the fields of such a response ([`declaredJSON`](../../pkg/extractors/response_context.go)); `json_path` `$` gives the text. A body that is not valid JSON stays text for every reader.

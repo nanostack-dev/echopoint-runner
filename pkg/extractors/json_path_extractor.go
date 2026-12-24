@@ -15,6 +15,12 @@ type JSONPathExtractor struct {
 	Path string `json:"path"`
 }
 
+// declaredJSONReader gives the JSON of a body that stayed text although its
+// content type, such as application/problem+json, declares JSON.
+type declaredJSONReader interface {
+	declaredJSON() any
+}
+
 func (e JSONPathExtractor) Extract(ctx ResponseContext) (any, error) {
 	log.Debug().
 		Str("extractorType", string(spi.ExtractorTypeJSONPath)).
@@ -52,6 +58,11 @@ func (e JSONPathExtractor) Extract(ctx ResponseContext) (any, error) {
 
 	// Execute the JSONPath query
 	nodes := path.Select(jsonData)
+	if _, isText := jsonData.(string); isText && len(nodes) == 0 {
+		if declared, declares := ctx.(declaredJSONReader); declares {
+			nodes = path.Select(declared.declaredJSON())
+		}
+	}
 
 	log.Debug().
 		Str("path", e.Path).

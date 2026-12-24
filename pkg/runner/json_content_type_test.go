@@ -43,30 +43,54 @@ func TestJSONPathReadsEveryJSONContentType(t *testing.T) {
 			result, err := runner.Run(flowDef, map[string]any{})
 
 			call := spi.MustAs[*node.RequestExecutionResult](result.ExecutionResults["call"])
-			if !isJSON {
+			if isJSON {
+				require.NoError(t, err)
+			} else {
 				require.Error(t, err)
-				assert.IsType(t, "", call.ResponseBodyParsed, "the body stays text")
-				return
 			}
-			require.NoError(t, err)
-			assert.Equal(t, map[string]any{"code": "TAKEN"}, call.ResponseBodyParsed)
+			if contentType != "application/json" && contentType != "application/json; charset=utf-8" {
+				assert.IsType(t, "", call.ResponseBodyParsed, "the reported body stays text")
+			}
 		})
 	}
 }
 
-// A text check of the whole body keeps reading the text the target sent.
-func TestTextAssertionOnAProblemBodyReadsItsText(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+// Saved flows were written while a problem body was text, so whatever read that
+// text keeps its verdict.
+func TestReadersOfTheWholeProblemBodyStillGetItsText(t *testing.T) {
+	const body = `{"title": "Taken", "id": 12345678901234567890}`
+	const whole = `"extractor_type":"json_path","extractor_data":{"path":"$"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
-		_, _ = w.Write([]byte(`{"title": "Taken"}`))
+		if r.URL.Path == "/empty" {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
-	flowDef := parseFlow(t, `{"version":"1.0","name":"t","edges":[],"nodes":[
-		{"id":"call","type":"request","data":{"method":"GET","url":"`+server.URL+`"},
-		 "assertions":[{"extractor_type":"body","extractor_data":{},
-			"operator_type":"contains","operator_data":{"value":"\"title\": \"Taken\""}}]}]}`)
+	cases := map[string]struct {
+		path, assertion string
+		passes          bool
+	}{
+		"contains on the body":             {"/", `"extractor_type":"body","extractor_data":{},"operator_type":"contains","operator_data":{"value":"\"title\": \"Taken\""}`, true},
+		"contains on json_path $":          {"/", whole + `,"operator_type":"contains","operator_data":{"value":"\"title\""}`, true},
+		"not_contains on json_path $":      {"/", whole + `,"operator_type":"not_contains","operator_data":{"value":"\"title\""}`, false},
+		"not_empty on a body with no item": {"/empty", `"extractor_type":"body","extractor_data":{},"operator_type":"not_empty","operator_data":{}`, true},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			flowDef := parseFlow(t, `{"version":"1.0","name":"t","edges":[],"nodes":[
+				{"id":"call","type":"request","data":{"method":"GET","url":"`+server.URL+tc.path+`"},
+				 "outputs":[{"name":"raw","extractor":{"type":"body"}}],
+				 "assertions":[{`+tc.assertion+`}]}]}`)
 
-	_, err := runner.Run(flowDef, map[string]any{})
+			result, err := runner.Run(flowDef, map[string]any{})
 
-	require.NoError(t, err)
+			assert.Equal(t, tc.passes, err == nil, "%v", err)
+			if tc.path == "/" {
+				assert.Equal(t, body, result.ExecutionResults["call"].GetOutputs()["raw"])
+			}
+		})
+	}
 }

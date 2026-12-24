@@ -86,7 +86,7 @@ func (n *RequestNode) parseResponseBody(contentType string, respBody []byte) any
 		Str("contentType", contentType).
 		Msg("Parsing response body")
 
-	if isJSONContentType(contentType) {
+	if strings.Contains(contentType, "application/json") {
 		var parsedBody any
 		if unmarshalErr := json.Unmarshal(trimUTF8BOM(respBody), &parsedBody); unmarshalErr != nil {
 			log.Warn().
@@ -98,15 +98,6 @@ func (n *RequestNode) parseResponseBody(contentType string, respBody []byte) any
 		return parsedBody
 	}
 	return string(respBody)
-}
-
-// isJSONContentType reports whether a response declares a JSON body: JSON itself,
-// or a type built on it such as application/problem+json (RFC 6839).
-func isJSONContentType(contentType string) bool {
-	lowered := strings.ToLower(contentType)
-	mediaType, _, _ := strings.Cut(lowered, ";")
-	return strings.Contains(lowered, "application/json") ||
-		strings.HasSuffix(strings.TrimSpace(mediaType), "+json")
 }
 
 const utf8BOM = "\xEF\xBB\xBF"
