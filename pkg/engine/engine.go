@@ -352,52 +352,45 @@ func sortedInputKeys(inputs map[string]any) []string {
 	return keys
 }
 
-// validateInputs checks that all required inputs for a node are available in allOutputs.
+// validateInputs checks that all required inputs for a node are available in
+// allOutputs. Several can be missing: the error names the first in name order,
+// so the same run gives the same message.
 func (engine *FlowEngine) validateInputs(
 	nodeToExecute node.AnyNode, allOutputs spi.OutputView,
 ) error {
-	for _, inputKey := range nodeToExecute.InputSchema() {
-		sourceNodeID, outputKey, err := resolveDataRef(inputKey, allOutputs)
-		if err != nil {
-			log.Error().
-				Str("flowName", engine.flow.Name).
-				Str("nodeID", nodeToExecute.GetID()).
-				Str("inputKey", inputKey).
-				Err(err).
-				Msg("Invalid input reference")
-			return fmt.Errorf(
-				"node %s: invalid input reference '%s': %w", nodeToExecute.GetID(), inputKey, err,
-			)
-		}
+	missing := engine.collectMissingInputs(nodeToExecute, allOutputs)
+	if len(missing) == 0 {
+		return nil
+	}
+	return errors.New(engine.missingInputMessage(nodeToExecute, slices.Min(missing), allOutputs))
+}
 
-		if !allOutputs.HasNode(sourceNodeID) {
-			log.Warn().
-				Str("flowName", engine.flow.Name).
-				Str("nodeID", nodeToExecute.GetID()).
-				Str("sourceNodeID", sourceNodeID).
-				Str("inputKey", inputKey).
-				Msg("Source node not executed yet")
-			return fmt.Errorf(
-				"node %s: source node '%s' not executed yet (required for input '%s')",
-				nodeToExecute.GetID(), sourceNodeID, inputKey,
-			)
-		}
-
-		_, exists := lookupOutput(allOutputs, sourceNodeID, outputKey)
-		if !exists {
-			log.Warn().
-				Str("flowName", engine.flow.Name).
-				Str("nodeID", nodeToExecute.GetID()).
-				Str("sourceNodeID", sourceNodeID).
-				Str("outputKey", outputKey).
-				Msg("Output not found in source node")
-			return fmt.Errorf(
-				"node %s: output '%s' not found in source node '%s'",
-				nodeToExecute.GetID(), outputKey, sourceNodeID,
-			)
+// missingInputMessage says which value the node needs and what should have
+// given it: a run input, or an earlier step's output.
+func (engine *FlowEngine) missingInputMessage(
+	nodeToExecute node.AnyNode, ref string, allOutputs spi.OutputView,
+) string {
+	needs := fmt.Sprintf("Step %q needs {{%s}}, but ", engine.nodeDisplayName(nodeToExecute.GetID()), ref)
+	sourceNodeID, outputKey, err := resolveDataRef(ref, allOutputs)
+	if err != nil {
+		return needs + err.Error()
+	}
+	if sourceNodeID != "" {
+		source := engine.nodeDisplayName(sourceNodeID)
+		switch {
+		case allOutputs.HasNode(sourceNodeID):
+			return needs + fmt.Sprintf("step %q gave no output %q", source, outputKey)
+		case engine.nodeMap[sourceNodeID] != nil:
+			return needs + fmt.Sprintf("step %q did not run before it", source)
+		default:
+			return needs + fmt.Sprintf("the run has no step or input %q", source)
 		}
 	}
-	return nil
+	root, found := flowInputRoot(ref, allOutputs)
+	if !found {
+		return needs + fmt.Sprintf("the run has no input %q", ref)
+	}
+	return needs + fmt.Sprintf("the run input %q has no %q", root, strings.TrimPrefix(ref, root+"."))
 }
 
 // assembleInputs gathers inputs for a node from previous outputs.
@@ -426,10 +419,7 @@ func resolveDataRef(ref string, allOutputs spi.OutputView) (string, string, erro
 	}
 	// The flow input owns a path rooted at it even when a field is missing,
 	// so the miss is reported as a missing input, not as a skipped step.
-	if hasFlowInputRoot(ref, func(key string) bool {
-		_, found := allOutputs.Get("", key)
-		return found
-	}) {
+	if _, found := flowInputRoot(ref, allOutputs); found {
 		return "", ref, nil
 	}
 	return sourceNodeID, outputKey, nil

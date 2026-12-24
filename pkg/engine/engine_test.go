@@ -963,9 +963,9 @@ func TestDataContract_MissingInput(t *testing.T) {
 
 	require.Error(t, err)
 	require.False(t, result.Success)
-	assert.Contains(
-		t, err.Error(),
-		"node dataContractMockNode: output 'required' not found in source node ''",
+	require.EqualError(
+		t, err,
+		`Step "dataContractMockNode" needs {{required}}, but the run has no input "required"`,
 	)
 }
 
