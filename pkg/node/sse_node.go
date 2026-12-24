@@ -184,6 +184,9 @@ func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	if runErr := ctx.Context().Err(); err == nil && runErr != nil && exchange.StopReason == sseStopTimeout {
 		err = fmt.Errorf("the run stopped before the stream ended: %w", runErr)
 	}
+	if err == nil && len(exchange.Events) == 0 && len(assertions) > 0 && n.stopOnAssertionFailure() {
+		err = spi.NewUserError("SSE_FAILED", noEventMessage(exchange.StopReason, timeout), nil)
+	}
 	if err != nil {
 		return n.createErrorResult(ctx.Inputs, exchange, err, startTime), err
 	}
@@ -197,6 +200,15 @@ func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		Int64("durationMs", result.DurationMs).
 		Msg("SSE node executed successfully")
 	return result, nil
+}
+
+// noEventMessage explains why a node with assertions failed on a stream that
+// sent no event: they had nothing to check.
+func noEventMessage(stopReason string, timeout time.Duration) string {
+	if stopReason == sseStopTimeout {
+		return fmt.Sprintf("no event arrived within %s, so the assertions checked nothing", timeout)
+	}
+	return "the stream ended before any event arrived, so the assertions checked nothing"
 }
 
 // prepareConnection resolves the templated URL and headers.
