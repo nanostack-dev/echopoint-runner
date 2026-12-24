@@ -98,16 +98,13 @@ func NewFromSources(sources ...Source) *Redactor {
 	known := make(map[string]struct{})
 	for _, source := range sources {
 		for _, key := range source.SecretKeys {
-			value, present := source.Inputs[key]
-			if !present || value == nil {
-				continue
+			for _, text := range inputTexts(source.Inputs[key]) {
+				if _, seen := known[text]; text == "" || seen {
+					continue
+				}
+				known[text] = struct{}{}
+				secrets = append(secrets, text)
 			}
-			text := fmt.Sprintf("%v", value)
-			if _, seen := known[text]; text == "" || seen {
-				continue
-			}
-			known[text] = struct{}{}
-			secrets = append(secrets, text)
 		}
 	}
 	if len(secrets) == 0 {
@@ -229,6 +226,36 @@ func addKey(set map[string]struct{}, key string) map[string]struct{} {
 }
 
 func outputRef(nodeID, name string) string { return nodeID + "." + name }
+
+// inputTexts lists the texts a secret input appears as in a report. A template
+// writes a number as JSON does, and an object or array as its JSON text. The
+// JSON text and each leaf of an object or array count when they are long enough
+// not to mask common text, such as {}, all over the run.
+func inputTexts(value any) []string {
+	written := fmt.Sprintf("%v", value)
+	tree, err := jsonTree(value)
+	if err != nil {
+		return []string{written}
+	}
+	switch tree.(type) {
+	case nil:
+		return nil
+	case map[string]any, []any:
+	default:
+		return []string{written, leafText(value)}
+	}
+	parts := append(leafTexts(tree, nil), written)
+	if encoded, encodeErr := json.Marshal(value); encodeErr == nil {
+		parts = append(parts, string(encoded))
+	}
+	var texts []string
+	for _, part := range parts {
+		if utf8.RuneCountInString(part) >= MinLearnedLength {
+			texts = append(texts, part)
+		}
+	}
+	return texts
+}
 
 func leafTexts(value any, into []string) []string {
 	switch typed := value.(type) {
