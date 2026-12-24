@@ -1,12 +1,14 @@
 package node
 
 import (
+	"errors"
 	"maps"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/extractors"
+	"github.com/nanostack-dev/echopoint-runner/pkg/redact"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
@@ -91,7 +93,7 @@ func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			log.Debug().
 				Str("nodeID", n.GetID()).
 				Int("caseIndex", i).
-				Str("error", res.Error).
+				Str("error", redact.ErrorMessage(ctx.Context(), errors.New(res.Error))).
 				Msg("Branch case condition errored; treating as non-match")
 			continue
 		}
