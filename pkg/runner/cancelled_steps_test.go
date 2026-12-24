@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/engine"
 	"github.com/nanostack-dev/echopoint-runner/pkg/flow"
@@ -86,4 +87,21 @@ func TestStepOfEveryKindStoppedWithItsRunReportsAFailedResult(t *testing.T) {
 			assert.NotEmpty(t, wire.Message)
 		})
 	}
+}
+
+// continue_on_error collects the failures of the items, not the end of the
+// run: a run cut in the last iteration must not pass.
+func TestLoopThatContinuesOnErrorFailsWhenItsRunStopsInTheLastIteration(t *testing.T) {
+	parsed, err := flow.ParseFromJSON([]byte(`{"name":"stopped","version":"1.0","edges":[],"nodes":[{
+		"id":"each","display_name":"Each","type":"loop","data":{"items":[1],"continue_on_error":true,"body":{
+			"name":"body","version":"1.0","edges":[],"nodes":[
+				{"id":"in","display_name":"in","type":"delay","data":{"duration":60000}}]}}}]}`))
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	result, err := runner.Run(*parsed, nil, runner.WithContext(ctx))
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.False(t, result.Success)
 }

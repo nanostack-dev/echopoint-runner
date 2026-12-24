@@ -98,7 +98,8 @@ finds no result reports the step as completed. A panic in a node is a runner def
 step with the same code and a generic message, logs the masked panic and stack at error, and leaves
 the other steps, the cleanup and the other runs of the process going. A step the run's deadline or
 lease cuts fails too, a `delay` with `DELAY_CANCELLED` and an `sse` stream with `SSE_FAILED`; only the
-stream's own `timeout_ms` ends it cleanly.
+stream's own `timeout_ms` ends it cleanly. A loop with `continue_on_error` fails too: it collects the
+errors of its items, not the end of the run.
 
 A node that fails an assertion keeps the outputs its response still yields. An always node that
 cleans up, such as `DELETE /widgets/{{create-widget.widgetId}}`, therefore still has the id.
