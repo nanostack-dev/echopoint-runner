@@ -2,6 +2,7 @@ package redact
 
 import (
 	"context"
+	"strings"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -33,7 +34,41 @@ func Withhold(ctx context.Context, nodeID, name string) {
 	}
 }
 
-// Withheld reports whether the Redactor ctx carries masks ref by name.
+// Seal reduces the report of node nodeID, in the Redactor ctx carries, to the
+// fields that cannot carry a value that masking by value would miss. See
+// Redactor.Seal.
+func Seal(ctx context.Context, nodeID string) {
+	if r, ok := ctx.Value(learnerKey{}).(*Redactor); ok {
+		r.Seal(nodeID)
+	}
+}
+
+// Sealed reports whether the Redactor ctx carries reduces the report of node nodeID.
+func Sealed(ctx context.Context, nodeID string) bool {
+	r, ok := ctx.Value(learnerKey{}).(*Redactor)
+	return ok && r.Sealed(nodeID)
+}
+
+// Watch gives add the values that the Redactor ctx carries masks by value, now and as
+// the run learns them, until the caller calls the function that it returns. It is for a
+// program that must hide them itself, such as a browser that takes pictures. See
+// Redactor.Watch.
+func Watch(ctx context.Context, add func(secrets ...string)) func() {
+	if r, ok := ctx.Value(learnerKey{}).(*Redactor); ok {
+		return r.Watch(add)
+	}
+	return func() {}
+}
+
+// Hides reports whether the Redactor ctx carries would change text: it holds a
+// secret value of the run.
+func Hides(ctx context.Context, text string) bool {
+	r, ok := ctx.Value(learnerKey{}).(*Redactor)
+	return ok && r.Text(text) != text
+}
+
+// Withheld reports whether the Redactor ctx carries masks ref by name. See
+// Redactor.Withheld.
 func Withheld(ctx context.Context, ref string) bool {
 	r, ok := ctx.Value(learnerKey{}).(*Redactor)
 	return ok && r.Withheld(ref)
@@ -63,4 +98,17 @@ func SafeCut(ctx context.Context, s string, n int) int {
 		return r.load().safeCut(s, n)
 	}
 	return n
+}
+
+// Ellipsis ends a text that was cut.
+const Ellipsis = "…"
+
+// HideCut masks the start of a secret that stands before an Ellipsis. Whoever cut
+// the text did not know the secret, and masking by value finds only whole ones.
+func HideCut(ctx context.Context, s string) string {
+	r, ok := ctx.Value(learnerKey{}).(*Redactor)
+	if !ok || !strings.Contains(s, Ellipsis) {
+		return s
+	}
+	return r.load().hideCut(s)
 }

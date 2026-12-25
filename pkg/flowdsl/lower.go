@@ -150,6 +150,8 @@ func lowerNode(n *dslNode) (wire.FlowNode, error) {
 		return lowerRedis(n)
 	case kindBash:
 		return lowerBash(n)
+	case kindBrowser:
+		return lowerBrowser(n)
 	case kindInput:
 		return lowerInput(n)
 	case kindOutput:

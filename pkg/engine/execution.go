@@ -696,6 +696,7 @@ func applyAssertionsAndOutputs(
 		failer.SetAssertionResults(assertionResults)
 	}
 	if assertErr != nil {
+		assertErr = withoutWithheldValues(ec.Context(), n, res, assertionResults, assertErr)
 		if failer != nil {
 			failer.MergeOutputs(extractAvailableOutputs(n, rc))
 			failer.Fail(assertErr, "ASSERTION_FAILED")
@@ -742,6 +743,21 @@ func applyAssertionsAndOutputs(
 	}
 
 	return res, nil
+}
+
+// withoutWithheldValues returns the error of a failed assertion without the values it
+// compared when the node reports a secret that is masked by name only: masking by value
+// would not find it in the message. The secret outputs of n are learned first.
+func withoutWithheldValues(
+	ctx context.Context, n node.AnyNode, res spi.AnyResult, results []spi.AssertionResult, err error,
+) error {
+	learnSecretOutputs(ctx, n, res)
+	if !redact.Sealed(ctx, n.GetID()) {
+		return err
+	}
+	failed := results[len(results)-1]
+	return spi.NewUserError("ASSERTION_FAILED", fmt.Sprintf("assertion %d failed: %s %s; the values are left out, "+
+		"because they could show a secret that is too short to mask", failed.Index+1, failed.Extractor, failed.Operator), nil)
 }
 
 // extractAvailableOutputs keeps every output a failed node's response still

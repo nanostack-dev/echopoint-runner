@@ -76,6 +76,27 @@ A `bash` node is a [bash step](bash-node.md). The file writes its `command`, `en
 
 Compile refuses a missing or blank `command`, one longer than 64 KiB or containing `{{` (pass values in `env`), an `env` that is not a map, has more than 32 entries, a key that does not match `^[A-Z_][A-Z0-9_]*$` or that the runner reserves (`PATH`, `HOME`, `LANG`, `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `IFS`, `PS4`, `LD_*`, `DYLD_*`), or a value that is not a string, a `timeout_ms` that is not 1 to 600000, and a `status` check. `env` values are checked as references like any other template. The node publishes `exit_code`, `stdout`, `stderr`, `stdout_truncated`, `stderr_truncated` and `duration_ms` for `{{node.name}}` references, whether or not the file lists them. Decompile writes `env` keys sorted. The Echopoint contract has no bash node kind yet, so [`wire.BashFlowNode`](../../pkg/flowdsl/wire/types.go) is the shape the runner reads. Tests: [`bash_test.go`](../../pkg/flowdsl/bash_test.go).
 
+## Browser steps
+
+A `browser` node is a [browser step](browser-node.md). The file writes the same fields as the stored node, with the steps in the [format of saltimbanque](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md):
+
+```yaml
+  checkout:
+    browser:
+      base_url: https://shop.example
+      steps:
+        - goto: /login
+        - fill: textbox "Email"
+          value: "{{signup.email}}"
+        - click: button "Sign in"
+        - expect: heading "Your orders"
+        - read: {testid: order-id}
+          save_as: order
+    next: report                      # reads {{checkout.values.order}}
+```
+
+saltimbanque reads and checks the steps ([`steps.ParseNode`](https://pkg.go.dev/github.com/nanostack-dev/saltimbanque/steps#ParseNode)), the same code that runs them, and each problem carries its line in the flow file. Compile also refuses the keys `name`, `inputs` and `browser` (the steps run in Chromium), more than 200 steps, more than 7 `screenshot` steps, steps of more than 1 MiB, a `timeout_ms` over 600000, an `upload` of a name that is not in `files`, a file without a `filename` and `content`, and a `status` check. It warns about a file that no step uploads. The node publishes `values`, `final_url`, `title` and `duration_ms`. `{{steps.name}}` inside the steps is a value that a `read` step saved, not a reference to a node. The stored node keeps targets as objects (`{"role": "button", "name": "Sign in"}`); decompile writes the short forms back. Tests: [`browser_test.go`](../../pkg/flowdsl/browser_test.go).
+
 ## Flow header: absent and empty differ
 
 `description` and `tags` lower only when the file writes them. An absent key leaves `description` and `tags` out of the create request. A key written empty (`description: ""`, a YAML null such as `description:` or `description: ~`, or `tags: []`) lowers to `"description": ""` (on the request and its `flow_definition`) and `"tags": []`, so an update can tell "clear it" from "keep it". Only `tags: []` clears tags: a YAML null `tags:` or `tags: ~` is the compile error `tags: line N: expected a list`, because a stray empty key that cleared tags could drop a flow from a tag-selected monitor. `role` needs no empty form: write `role: test` to stop a flow being a function.

@@ -30,7 +30,7 @@ A secret output's value is learned leaf by leaf, a number or boolean in the text
 
 - The output is masked by name: in its node's `outputs`, in `final_outputs` (`mint.pin`), in the `inputs` of every node that references it (`mint.pin`, `mint.pin.0`), in a module's `child_final_outputs`, and in a module output bound to it.
 - The other outputs of its node that carry what the node read are masked in the node's `outputs` and in `final_outputs`: the message of an email wait, and what a database or bash node returned ([`sealedOutputs`](../../pkg/redact/redact.go)).
-- The node that extracted it is reported with only the fields that cannot carry it: `node_id`, `display_name`, `node_type`, `run_when`, `inputs`, `outputs`, `error_code`, `error_message`, `skip_reason`, `missing_inputs`, `executed_at`, `duration_ms`, `response_status_code`, `http_calls` and `assertion_results` with `actual` and `expected` masked. Its request, response and child detail are dropped.
+- The node that extracted it is reported with only the fields that cannot carry it: `node_id`, `display_name`, `node_type`, `run_when`, `inputs`, `outputs`, `error_code`, `error_message`, `skip_reason`, `missing_inputs`, `executed_at`, `duration_ms`, `response_status_code`, `http_calls` and `assertion_results` with `actual`, `expected` and `error` masked. Its request, response and child detail are dropped. When one of its assertions fails, the message has the position, the extractor and the operator, not the values ([`withoutWithheldValues`](../../pkg/engine/execution.go)).
 
 A body flagged secret therefore masks its long leaves wherever they appear, keeps short text such as `ok` or `true` readable in other nodes, and drops the response that produced it.
 
@@ -51,5 +51,7 @@ Log lines are written outside the reporting boundary, so no producer logs a reso
 Tests: [`pkg/redact`](../../pkg/redact/redact_test.go), [secret input redaction](../../pkg/runner/redaction_test.go), [secret output redaction](../../pkg/runner/secret_output_test.go) and [log redaction](../../pkg/runner/log_redaction_test.go).
 
 A bash node cuts its stdout and stderr at 64 KiB before a secret that straddles the cut ([`redact.SafeCut`](../../pkg/redact/context.go)), so no part of it is left for masking to miss; see [bash node](bash-node.md#secrecy).
+
+A browser node gives the page all secrets of the run, also those that another node learns meanwhile ([`redact.Watch`](../../pkg/redact/context.go)), and screenshots cover them. A browser node that uses a withheld value is sealed too ([`redact.Seal`](../../pkg/redact/context.go)), because the page can show it anywhere; see [browser node](browser-node.md#secrecy).
 
 Database nodes sanitize the connection URL and its password out of every error text they write, because a driver error repeats the URL; see [database nodes](database-nodes.md#secrecy).

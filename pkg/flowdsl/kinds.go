@@ -39,6 +39,8 @@ func (g *graph) parseKind(node *dslNode, key string, body *yaml.Node) {
 		g.parseDatabase(node, body)
 	case kindBash:
 		g.parseBash(node, body)
+	case kindBrowser:
+		g.parseBrowser(node, body)
 	case kindInput:
 		g.parseInput(node, body)
 	case kindOutput:
@@ -308,7 +310,7 @@ func (g *graph) takeNonNegative(node *dslNode, m ymap, key string) *int {
 
 func (g *graph) takeInline(node *dslNode, m ymap) *graph {
 	if body, ok := m.take("body"); ok {
-		return parseGraph(g.path, body, true)
+		return parseGraph(g.path, g.source, body, true)
 	}
 	_, hasNodes := m.val["nodes"]
 	_, hasSteps := m.val["steps"]
@@ -316,7 +318,7 @@ func (g *graph) takeInline(node *dslNode, m ymap) *graph {
 		g.add(Error, node.line, "node %q needs a body", node.id)
 		return nil
 	}
-	child := &graph{path: g.path, inline: true, version: defaultFlowVersion, line: m.line}
+	child := &graph{path: g.path, source: g.source, inline: true, version: defaultFlowVersion, line: m.line}
 	child.readTopology(m)
 	if len(child.nodes) == 0 {
 		child.add(Error, m.line, "flow has no nodes")
@@ -464,7 +466,7 @@ func countTrue(flags ...bool) int {
 func outputsAllowed(kind string) bool {
 	switch kind {
 	case kindRequest, kindModule, kindAssert, kindWebhook, kindEmail, kindSSE, kindIntegration,
-		kindPostgres, kindRedis, kindBash:
+		kindPostgres, kindRedis, kindBash, kindBrowser:
 		return true
 	default:
 		return false

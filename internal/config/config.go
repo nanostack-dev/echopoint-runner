@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+
+	"github.com/nanostack-dev/echopoint-runner/pkg/node"
 )
 
 const (
@@ -26,6 +28,8 @@ const (
 	defaultLogFormat           = "json"
 	defaultDotEnvPath          = ".env"
 	defaultMaxResponseBytes    = 10 << 20
+	// A heavy page needs about 1 GB, so two is a careful start.
+	defaultBrowserMaxConcurrent = 2
 )
 
 // DefaultMaxBufferedResponseBytes bounds the response bodies one runner process
@@ -56,6 +60,17 @@ type Config struct {
 	// BashEnabled lets this runner run `bash` nodes and declare the bash_node
 	// capability. The operator sets it; it is off by default.
 	BashEnabled bool
+	// BrowserEnabled lets this runner run `browser` nodes and declare the
+	// browser_node capability. The operator sets it; it is off by default.
+	BrowserEnabled bool
+	// BrowserPath is the Chromium to start; empty looks for an installed one.
+	BrowserPath string
+	// BrowserMaxConcurrent bounds the browsers that run at once.
+	BrowserMaxConcurrent int
+	// BrowserNetwork says which addresses pages may reach.
+	BrowserNetwork string
+	// BrowserSandbox turns on Chromium's own sandbox, which few containers allow.
+	BrowserSandbox bool
 }
 
 func Load() (Config, error) {
@@ -146,11 +161,39 @@ func Load() (Config, error) {
 		MaxBufferedResponseBytes: maxBufferedResponseBytes,
 		BashEnabled:              bashEnabled,
 	}
+	if err = loadBrowser(&config); err != nil {
+		return Config{}, err
+	}
 
 	if validationErr := validate(config); validationErr != nil {
 		return Config{}, validationErr
 	}
 	return config, nil
+}
+
+// loadBrowser reads the options of browser nodes (docs/technical/browser-node.md).
+func loadBrowser(config *Config) error {
+	var err error
+	if config.BrowserEnabled, err = getBoolEnv("ECHOPOINT_BROWSER_ENABLED", false); err != nil {
+		return err
+	}
+	if config.BrowserSandbox, err = getBoolEnv("ECHOPOINT_BROWSER_SANDBOX", false); err != nil {
+		return err
+	}
+	config.BrowserMaxConcurrent, err = getIntEnv("ECHOPOINT_BROWSER_MAX_CONCURRENT", defaultBrowserMaxConcurrent)
+	if err != nil {
+		return err
+	}
+	config.BrowserPath = strings.TrimSpace(os.Getenv("ECHOPOINT_BROWSER_PATH"))
+	config.BrowserNetwork = strings.TrimSpace(
+		getEnvOrDefault("ECHOPOINT_BROWSER_NETWORK", node.BrowserNetworkPrivate))
+	if config.BrowserMaxConcurrent < 1 {
+		return errors.New("ECHOPOINT_BROWSER_MAX_CONCURRENT must be at least 1")
+	}
+	if config.BrowserNetwork != node.BrowserNetworkPrivate && config.BrowserNetwork != node.BrowserNetworkPublic {
+		return errors.New("ECHOPOINT_BROWSER_NETWORK must be private or public")
+	}
+	return nil
 }
 
 func validate(config Config) error {

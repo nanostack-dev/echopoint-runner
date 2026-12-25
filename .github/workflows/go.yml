@@ -12,6 +12,7 @@ on:
       - '**/go.sum'
       - 'it/**/*.json'
       - 'Dockerfile'
+      - 'Dockerfile.browser'
       - '.github/workflows/go.yml'
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - '**/go.sum'
       - 'it/**/*.json'
       - 'Dockerfile'
+      - 'Dockerfile.browser'
       - '.github/workflows/go.yml'
   workflow_dispatch:
 
@@ -96,6 +98,10 @@ jobs:
           go install gotest.tools/gotestsum@v1.13.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
+      # The build that saltimbanque pins; its version comes from go.mod.
+      - name: Install Chromium for the browser node tests
+        run: go run github.com/nanostack-dev/saltimbanque/cmd/saltimbanque install
+
       - name: Run tests
         run: gotestsum --format github-actions -- ./...
 
@@ -159,6 +165,17 @@ jobs:
             org.opencontainers.image.description=Self-hosted flow runner for Echopoint
             org.opencontainers.image.vendor=${{ github.repository_owner }}
 
+      # Immutable tag for deploys. `latest` moves, so a redeploy of "latest"
+      # cannot be traced back to a commit; this matches the `type=sha,
+      # prefix={{branch}}-` tag pushed above (docker/metadata-action's short
+      # sha is 7 chars) and doubles as the COMMIT_SHA label infra applies.
+      - name: Resolve deploy image tag
+        id: deploy_tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'tag=%s-%s\n' "${GITHUB_REF_NAME}" "${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
       - name: Build and push container image
         uses: docker/build-push-action@v7
         with:
@@ -171,16 +188,21 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # Immutable tag for deploys. `latest` moves, so a redeploy of "latest"
-      # cannot be traced back to a commit; this matches the `type=sha,
-      # prefix={{branch}}-` tag pushed above (docker/metadata-action's short
-      # sha is 7 chars) and doubles as the COMMIT_SHA label infra applies.
-      - name: Resolve deploy image tag
-        id: deploy_tag
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf 'tag=%s-%s\n' "${GITHUB_REF_NAME}" "${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+      # The runner with Chromium, for browser nodes: main-<sha>-browser and
+      # latest-browser. The deploy in infra adds -browser to the tag it deploys.
+      - name: Build and push browser container image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile.browser
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/echopoint-runner:${{ steps.deploy_tag.outputs.tag }}-browser
+            ghcr.io/${{ github.repository_owner }}/echopoint-runner:latest-browser
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=browser
+          cache-to: type=gha,mode=max,scope=browser
 
   # Auto-deploy on main: dev first, then infra's router promotes to prod when
   # the dev deploy succeeds (same contract echopoint and anchor use).
