@@ -10,7 +10,7 @@ golangci-lint run --path-mode=abs
 Use golangci-lint v2.14.0, matching the pinned CI version. A floating linter
 release can reject the configuration before linting any code.
 
-The [CI workflow](../../.github/workflows/go.yml) runs lint, then `gotestsum -- ./...`. The `it` package starts WireMock through Testcontainers and needs a working Docker daemon; the database node tests also start `postgres:17-alpine`, `redis:7-alpine` and `valkey/valkey:8-alpine` the first time a test needs one (first run pulls the images); [its setup](../../it/shared/test_setup.go) owns container configuration. A container startup failure means integration coverage is unavailable, not that engine assertions passed.
+The [CI workflow](../../.github/workflows/go.yml) runs lint and `gotestsum -- -count=1 ./...` in parallel ([how it stays fast](ci.md)). The `it` package starts WireMock through Testcontainers and needs a working Docker daemon; the database node tests also start `postgres:17-alpine`, `redis:7-alpine` and `valkey/valkey:8-alpine` the first time a test needs one (first run pulls the images); [its setup](../../it/shared/test_setup.go) owns container configuration. A container startup failure means integration coverage is unavailable, not that engine assertions passed.
 
 The [PR body lint](../../.github/workflows/pr-body-lint.yml) fails a pull request whose description uses a closing keyword (`fix`, `close`, `resolve`) on an issue or pull request reference: merging would close that item, even in another repository. Cite other items with "see"; editing the description re-runs the check.
 

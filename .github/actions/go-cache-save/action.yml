@@ -1,0 +1,26 @@
+name: Save the Go caches
+description: >-
+  Saves what ./.github/actions/go-cache-restore decided to save, without the
+  build cache entries this job did not use and without module zips.
+runs:
+  using: composite
+  steps:
+    - name: Drop what the job did not use
+      if: env.GO_CACHE_SAVE == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        find "$HOME/.cache/go-build" -type f -name '*-[ad]' ! -newermt @946684801 -delete
+        if [[ -d $HOME/go/pkg/mod/cache/download ]]; then
+          find "$HOME/go/pkg/mod/cache/download" -name '*.zip' -delete
+        fi
+        du -sh "$HOME/.cache/go-build" "$HOME/.cache/golangci-lint" "$HOME/go/pkg/mod"
+
+    - if: env.GO_CACHE_SAVE == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+          ~/go/pkg/mod
+        key: ${{ env.GO_CACHE_KEY }}
