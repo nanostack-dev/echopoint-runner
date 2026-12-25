@@ -16,7 +16,10 @@ A request node sends a request up to three times when its connection fails befor
 | --- | --- |
 | Dial failure, such as a refused connection: no request left the runner | Every method |
 | Connection reset or closed (`EOF`) after the request was written | `GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT`, `DELETE`, and any request with an `Idempotency-Key` or `X-Idempotency-Key` header |
-| Timeout, DNS, TLS, cancellation, HTTP call limit, any HTTP status | Never |
+| Connection not open (DNS, dial and TLS) within the attempt's share of the node's time: no request left the runner | Every method |
+| Any other timeout, DNS or TLS error, cancellation, HTTP call limit, any HTTP status | Never |
+
+An attempt that is not the last gets the node's remaining time divided by the attempts left to open its connection ([`request_connect.go`](../../pkg/node/request_connect.go)): a 10 s node gives its first connection 3.3 s. A connection that has not opened by then is abandoned and a new one is opened, for every method, because a request is never written before its connection opens (the runner also checks that no header was written). The last attempt has the rest of the node's time, and a node whose share would be under 1.5 s keeps one attempt with all of its time, as before. Without this bound, one stalled TLS handshake to the Cloudflare edge spent a monitor's whole timeout ([postmortem](https://github.com/nanostack-dev/echopoint/blob/main/docs/postmortems/2026-11-08-monitor-transport-failure.md)). SSE nodes do not use the bound.
 
 A `POST` or `PATCH` without an idempotency key is not resent after a reset: the target may already have run it, and a second send could create a duplicate. HTTP statuses and assertion failures are left to the flow. The motivating failures were Cloudflare connection resets that failed about 1% of the dev gate-flow runs in November 2026.
 
