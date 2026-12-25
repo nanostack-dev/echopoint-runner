@@ -66,8 +66,32 @@ Calls are grouped by sending node, method, host and path template ([`spi.HTTPCal
 | `status_codes` | `0` when no response arrived. A 4xx or 5xx is a failure the status already says, so it has no class. |
 | `transport_errors` | Index to `dns`, `connect`, `tls` or `timeout`, only for calls without a response. An SSE deadline elapsing before the headers is `timeout`, although the node reports a normal stop. |
 | `response_bytes` | Body size read; absent for SSE. |
+| `remote_addresses` | `ip:port` each call connected to (`[ip]:port` for IPv6), `""` when it made no connection (a DNS failure, a refused Cloud address). Read from the connection, so a reused connection reports the address it was opened to. Runners before v0.140.0 leave it out. |
 
 A group never holds the resolved URL, query string, headers or body.
+
+## Observing calls
+
+`runner.WithHTTPCallObserver(fn)` calls `fn` with an [`httpcall.Event`](../../pkg/httpcall/observer.go) when each call finishes: node, method, host without port, port (the connection's, else the URL's or its scheme's default), path template, remote IP, status, transport error, start, duration and response bytes. Run masks secret values in the host and path template before the observer sees them, as it does in results. The event never holds the query string, headers or bodies. The observer runs on the sending node's goroutine, so it must be quick and safe for concurrent use.
+
+The self-hosted runtime installs one that logs a line per call at info, with the message `outbound http call` and these fields ([`call_log.go`](../../internal/runtime/call_log.go)):
+
+| Field | Value |
+| --- | --- |
+| `org_id` | `ECHOPOINT_ORGANIZATION_ID` (the Nanostack log collector stores it as `organization.id`) |
+| `execution_id`, `flow_id`, `job_id`, `node_id` | The claimed Job and the sending node |
+| `http_method`, `target_host`, `target_port`, `path_template` | Method, host, port and path template |
+| `remote_ip` | Remote IP, empty without a connection |
+| `http_status`, `duration_ms`, `response_bytes` | Status (`0` without a response), duration, response bytes (absent for SSE) |
+| `transport_error` | Transport error class, only without a response |
+
+The keys avoid `status`, `method`, `duration` and `error`, which the API's request-log alerts read: a target's 503 must not count as an API 5xx.
+
+Echopoint's Cloud worker logs the same message and fields, and the Echopoint API logs them for every call it records from any runner, so one query reads all three.
+
+## Cloud jobs
+
+A process with `CLOUD_JOB_ID` set (the Echopoint Cloud worker sets it) sends flow requests through [`clouddial.Client`](../../pkg/clouddial/dial.go). It resolves the host itself and refuses the call when any resolved address is in a reserved block of the IANA special-purpose registry: private (10/8, 172.16/12, 192.168/16, fc00::/7), loopback (127/8, ::1), link-local (169.254/16, fe80::/10, including the 169.254.169.254 metadata address), CGNAT (100.64/10), multicast, documentation and benchmark ranges, and IPv4-mapped forms of these. It then dials the address it checked, so a second DNS answer cannot swap in a local one, ignores proxy settings, and does not follow redirects: the 3xx is the result the flow sees. Database steps refuse to run on a Cloud job (`databaseCloudJobError`).
 
 ## Limit
 

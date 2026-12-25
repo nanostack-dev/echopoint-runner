@@ -37,6 +37,8 @@ type Options struct {
 	// BashEnabled lets the run's bash nodes run. Off, they fail with
 	// node.BashNotEnabledCode.
 	BashEnabled bool
+	// HTTPCallObserver receives every outbound HTTP call of the run.
+	HTTPCallObserver httpcall.Observer
 }
 
 // Option mutates Options.
@@ -111,6 +113,13 @@ func WithBashEnabled(enabled bool) Option {
 	return func(o *Options) { o.BashEnabled = enabled }
 }
 
+// WithHTTPCallObserver reports every outbound HTTP call the run's nodes send
+// (redirects, retries and nested flows included) to observer when the call
+// finishes. A Cloud worker logs them so the targets of a run can be audited.
+func WithHTTPCallObserver(observer httpcall.Observer) Option {
+	return func(o *Options) { o.HTTPCallObserver = observer }
+}
+
 // Run executes flowDef. It overlays inputs on the flow's declared InitialInputs
 // (inputs win), resolves referenced flows into the module resolver, and runs the
 // engine. The returned result is the single source of truth; callers serialize
@@ -140,6 +149,14 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 	ctx = node.WithMaxResponseBytes(ctx, options.MaxResponseBytes)
 	ctx = node.WithResponseBudget(ctx, options.ResponseBudget)
 	ctx = node.WithBashEnabled(ctx, options.BashEnabled)
+	if observer := options.HTTPCallObserver; observer != nil {
+		ctx = httpcall.WithObserver(ctx, func(call httpcall.Event) {
+			// A host or path template can hold a secret value, as in a result.
+			call.Host = redactor.Text(call.Host)
+			call.PathTemplate = redactor.Text(call.PathTemplate)
+			observer(call)
+		})
+	}
 
 	result, err := engine.ExecuteFlowDefinition(flowDef, mergedInputs, &engine.Options{
 		Observer:        redactingObserver{inner: options.Observer, redactor: redactor},

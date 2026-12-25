@@ -174,8 +174,9 @@ func (n *EmailWaitNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error)
 	// secret outputs of every message it read become secret, not only those
 	// of the matched one.
 	defer func() { n.learnSeenSecrets(ctx.Context(), everSeen) }()
+	poll := boundedPoll(time.Duration(n.timeoutMs())*time.Millisecond, fetch)
 	if len(n.Data.Expect) > 0 {
-		return n.executeExpectations(waitCtx, ctx, fetch, startTime)
+		return n.executeExpectations(waitCtx, ctx, poll, startTime)
 	}
 
 	assertions, unresolved := resolveAssertionTemplates(ctx, n.GetAssertions())
@@ -183,7 +184,7 @@ func (n *EmailWaitNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error)
 		err = unresolvedReferencesError(unresolved)
 		return n.errorResult(ctx.Inputs, err, startTime), err
 	}
-	message, results, seen, waitErr := pollInbox(waitCtx, fetch, assertions)
+	message, results, seen, waitErr := pollInbox(waitCtx, poll, assertions)
 	if waitErr != nil {
 		failed := n.errorResult(ctx.Inputs, waitErr, startTime)
 		failed.AssertionResults = truncateActuals(results)
