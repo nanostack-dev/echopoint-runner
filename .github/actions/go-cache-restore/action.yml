@@ -1,0 +1,57 @@
+name: Install Go and restore its caches
+description: >-
+  Installs the Go version go.mod pins and restores the modules, build cache and
+  golangci-lint cache of one job (docs/development/ci.md). Run
+  ./.github/actions/go-cache-save as the last step.
+inputs:
+  name:
+    description: Cache name. One per job that compiles something different.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: go.mod
+        cache: false
+
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/.cache/golangci-lint
+          ~/go/pkg/mod
+        key: go-v1-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/go.mod', '**/go.sum') }}
+        restore-keys: |
+          go-v1-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-
+
+    # Main saves when go.mod or go.sum changed. A pull request saves only when
+    # nothing matched: its cache is visible to that pull request alone.
+    - name: Prepare the Go caches
+      shell: bash
+      env:
+        KEY: ${{ steps.restore.outputs.cache-primary-key }}
+        MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+        ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+      run: |
+        set -euo pipefail
+        # Go and golangci-lint delete entries unused for 5 days when their last
+        # cleanup is over a day old. In a restored cache that is everything the
+        # first command did not touch, so say the cleanup just ran.
+        for dir in "$HOME/.cache/go-build" "$HOME/.cache/golangci-lint"; do
+          mkdir -p "$dir"
+          date +%s > "$dir/trim.txt"
+        done
+        save=false
+        if [[ $MATCHED != "$KEY" && ( $ON_MAIN == true || -z $MATCHED ) ]]; then
+          save=true
+          # Go moves the time of an entry it uses to now. What still says 2000
+          # after the job was not used, and go-cache-save leaves it out.
+          find "$HOME/.cache/go-build" -type f -name '*-[ad]' -exec touch -d @946684800 {} +
+        fi
+        {
+          echo "GO_CACHE_KEY=$KEY"
+          echo "GO_CACHE_SAVE=$save"
+        } >> "$GITHUB_ENV"
+        echo "$HOME/go/bin" >> "$GITHUB_PATH"
