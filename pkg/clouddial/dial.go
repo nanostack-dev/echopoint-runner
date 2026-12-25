@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -34,19 +35,32 @@ func Job() bool {
 //
 // 10.1.2.3 is refused. 1.1.1.1 is allowed. A 302 from 1.1.1.1 is the result
 // the flow sees. The Location target is not dialed.
+//
+// Each call returns a new client, which the caller may change. They share one
+// connection pool: a kept connection goes to an address that was checked when
+// it was dialed.
 func Client() *http.Client {
+	return &http.Client{
+		Transport: sharedTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// The Cloud worker runs each job in its own process, so no two jobs share it.
+//
+//nolint:gochecknoglobals // a connection pool only helps when it outlives one request
+var sharedTransport = sync.OnceValue(newTransport)
+
+func newTransport() *http.Transport {
 	dialer := &net.Dialer{Timeout: dialTimeout, KeepAlive: dialKeepAlive}
 	transport := cloneDefaultTransport()
 	transport.Proxy = nil
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		return dialChecked(ctx, dialer, network, addr)
 	}
-	return &http.Client{
-		Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	return transport
 }
 
 const (

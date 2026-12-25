@@ -97,7 +97,8 @@ func TestLiveRedirectIsReturnedWithoutASecondDial(t *testing.T) {
 	t.Cleanup(first.Close)
 
 	client := clouddial.Client()
-	transport := client.Transport.(*http.Transport)
+	transport := client.Transport.(*http.Transport).Clone()
+	client.Transport = transport
 	original := transport.DialContext
 	firstAddr := first.Listener.Addr().String()
 	secondDials := 0
