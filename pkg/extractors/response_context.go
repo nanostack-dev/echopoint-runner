@@ -1,6 +1,7 @@
 package extractors
 
 import (
+	"io"
 	"net/http"
 	"sync"
 )
@@ -12,6 +13,7 @@ type concreteResponseContext struct {
 	resp        *http.Response
 	rawBody     []byte
 	parsedBody  any
+	bodyReader  io.Reader
 	contentType string
 }
 
@@ -23,6 +25,7 @@ func NewResponseContext(
 		resp:        resp,
 		rawBody:     rawBody,
 		parsedBody:  parsedBody,
+		bodyReader:  io.NopCloser(io.Reader(nil)),
 		contentType: resp.Header.Get("Content-Type"),
 	}
 }
@@ -83,6 +86,7 @@ func NewLazyResponseContext(resp *http.Response, rawBody []byte, parse func() an
 	return &lazyResponseContext{
 		resp:        resp,
 		rawBody:     rawBody,
+		bodyReader:  io.NopCloser(io.Reader(nil)),
 		contentType: resp.Header.Get("Content-Type"),
 		parse:       parse,
 	}

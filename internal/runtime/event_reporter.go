@@ -156,7 +156,12 @@ func (r *jobEventReporter) NodeFinished(evt engine.NodeFinishedEvent) {
 	}
 }
 
-func (r *jobEventReporter) FlowFinished(engine.FlowFinishedEvent) {}
+func (r *jobEventReporter) FlowFinished(evt engine.FlowFinishedEvent) {
+	if evt.Result == nil {
+		return
+	}
+	_ = evt
+}
 
 // FlushWithRetry sends every pending event, retrying a transient failure with
 // backoff until ctx ends. The deadline of ctx is the whole retry budget.
