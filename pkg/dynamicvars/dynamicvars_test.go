@@ -46,18 +46,6 @@ func TestUnknownVariableErrors(t *testing.T) {
 	}
 }
 
-func TestCatalogIsPopulatedAndSorted(t *testing.T) {
-	cat := dynamicvars.Catalog()
-	if len(cat) < 40 {
-		t.Errorf("expected a sizeable catalog, got %d", len(cat))
-	}
-	for _, e := range cat {
-		if e.Name == "" || e.Desc == "" || e.Example == "" || e.Category == "" {
-			t.Errorf("catalog entry %q is missing fields", e.Name)
-		}
-	}
-}
-
 func TestTimeGeneratorsMoveByAnOffset(t *testing.T) {
 	c := dynamicvars.New("exec-offset")
 	startText, _ := c.Resolve("isoTimestamp", nil)

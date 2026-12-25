@@ -44,6 +44,7 @@ func TestLocalRanges(t *testing.T) {
 		"5f00::1",
 		"fd00::1",
 		"fe80::1",
+		"fe80::1%en0",
 		"ff02::1",
 		"::ffff:10.1.2.3",
 		"::ffff:203.0.113.1",

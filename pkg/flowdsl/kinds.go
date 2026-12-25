@@ -232,7 +232,7 @@ func (g *graph) parseCases(node *dslNode, body *yaml.Node) []branchCase {
 			g.add(Error, m.keyLine("target"), "node %q case needs a target", node.id)
 		}
 		g.rejectNodeFields(node.id, m)
-		cases = append(cases, branchCase{when: check, target: target, line: item.Line})
+		cases = append(cases, branchCase{when: check, target: target})
 	}
 	return cases
 }
@@ -414,7 +414,7 @@ func (g *graph) parseSSE(node *dslNode, body *yaml.Node) {
 	if !ok {
 		return
 	}
-	method := g.optionalMethod(m)
+	method := strings.TrimSpace(g.takeString(m, "method"))
 	g.checkMethod(node, method, m.keyLine("method"))
 	spec := &sseSpec{
 		url:     requireString(g, node, m, "url"),
@@ -440,13 +440,6 @@ func (g *graph) parseSSE(node *dslNode, body *yaml.Node) {
 	}
 	g.rejectNodeFields(node.id, m)
 	node.sse = spec
-}
-
-func (g *graph) optionalMethod(m ymap) string {
-	if _, ok := m.val["method"]; !ok {
-		return ""
-	}
-	return strings.TrimSpace(g.takeString(m, "method"))
 }
 
 func (g *graph) checkMethod(node *dslNode, method string, line int) {

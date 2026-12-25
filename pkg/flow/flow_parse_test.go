@@ -18,7 +18,6 @@ import (
 )
 
 func init() {
-	// Enable debug logging with human-readable format for tests
 	logger.SetDebugLogging()
 }
 
@@ -29,7 +28,6 @@ func TestSimpleParseFromJson(t *testing.T) {
 	require.NoError(t, err, "should parse from json")
 	require.NotNil(t, flow, "flow should not be nil")
 
-	// Validate flow metadata
 	assert.Equal(t, "User API Test", flow.Name, "flow name should match")
 	assert.Equal(
 		t, "Test user endpoints with branching", flow.Description, "flow description should match",
@@ -52,13 +50,11 @@ func TestSimpleParseFromJson(t *testing.T) {
 			assert.Equal(t, "POST", data.Method, "method should be POST")
 			assert.Equal(t, "https://api.example.com/users", data.URL, "url should match")
 
-			// Validate headers
 			assert.Equal(
 				t, "application/json", data.Headers["Content-Type"],
 				"Content-Type header should match",
 			)
 
-			// Validate body
 			body, ok := data.Body.(map[string]any)
 			require.True(t, ok, "body should be a map")
 			assert.Equal(t, "John Doe", body["name"], "body name should match")
@@ -66,32 +62,26 @@ func TestSimpleParseFromJson(t *testing.T) {
 
 			assert.Equal(t, 30000, data.Timeout, "timeout should be 30000")
 
-			// Validate assertions - they should have extractors now
 			assertions := reqNode.GetAssertions()
 			require.Len(t, assertions, 2, "should have 2 assertions")
 
-			// First assertion should have StatusCode extractor
 			firstAssertion := assertions[0]
 			require.NotNil(t, firstAssertion.Extractor, "first assertion should have extractor")
 			_, isStatusCode := firstAssertion.Extractor.(httpextractors.StatusCodeExtractor)
 			assert.True(t, isStatusCode, "first assertion extractor should be StatusCodeExtractor")
 
-			// Second assertion should have JSONPath extractor
 			secondAssertion := assertions[1]
 			require.NotNil(t, secondAssertion.Extractor, "second assertion should have extractor")
 			jsonExt, ok := secondAssertion.Extractor.(extractors.JSONPathExtractor)
 			assert.True(t, ok, "second assertion extractor should be JSONPathExtractor")
 			assert.Equal(t, "$.user.id", jsonExt.Path, "JSONPath should match")
 
-			// Validate outputs with extractors
 			outputs := reqNode.GetOutputs()
 			require.Len(t, outputs, 2, "should have 2 outputs")
 
-			// First output: userId with JSONPath extractor
 			assert.Equal(t, "userId", outputs[0].Name, "first output name should be userId")
 			require.NotNil(t, outputs[0].Extractor, "first output should have extractor")
 
-			// Second output: statusCode with StatusCode extractor
 			assert.Equal(
 				t, "status_code", outputs[1].Name, "second output name should be statusCode",
 			)
@@ -113,17 +103,14 @@ func TestSimpleParseFromJson(t *testing.T) {
 			assert.Equal(t, "GET", data.Method, "method should be GET")
 			assert.Equal(t, "https://api.example.com/users", data.URL, "url should match")
 
-			// Validate assertions
 			assertions := reqNode.GetAssertions()
 			require.Len(t, assertions, 1, "should have 1 assertion")
 
-			// The assertion should have a StatusCode extractor
 			assertion := assertions[0]
 			require.NotNil(t, assertion.Extractor, "assertion should have extractor")
 			_, isStatusCode := assertion.Extractor.(httpextractors.StatusCodeExtractor)
 			assert.True(t, isStatusCode, "assertion extractor should be StatusCodeExtractor")
 
-			// Validate outputs
 			outputs := reqNode.GetOutputs()
 			require.Len(t, outputs, 1, "should have 1 output")
 			assert.Equal(
@@ -151,10 +138,8 @@ func TestSimpleParseFromJson(t *testing.T) {
 			require.True(t, ok, "body should be a map")
 			assert.Equal(t, "User creation failed", body["error"], "error message should match")
 
-			// Validate assertions
 			assert.Empty(t, reqNode.GetAssertions(), "should have 0 assertions")
 
-			// Validate outputs
 			outputs := reqNode.GetOutputs()
 			assert.Empty(t, outputs, "should have 0 outputs")
 		},
@@ -523,7 +508,6 @@ func TestParseFromJSON_RejectsUnknownSourceNodeOutputs(t *testing.T) {
 }
 
 func TestParseFromJSON_ExtractorTypes(t *testing.T) {
-	// Test that extractors are properly unmarshaled with correct types
 	file, err := os.ReadFile("test.json")
 	require.NoError(t, err, "should read test.json file")
 	flowResult, err := flow.ParseFromJSON(file)
@@ -537,12 +521,10 @@ func TestParseFromJSON_ExtractorTypes(t *testing.T) {
 			outputs := reqNode.GetOutputs()
 			require.Len(t, outputs, 2, "should have 2 outputs")
 
-			// First output should be JSONPath extractor
 			firstOutput := outputs[0]
 			assert.Equal(t, "userId", firstOutput.Name, "first output should be userId")
 			require.NotNil(t, firstOutput.Extractor, "first output should have extractor")
 
-			// Verify it's a JSONPath extractor by checking type
 			jsonPathExt, ok := firstOutput.Extractor.(extractors.JSONPathExtractor)
 			require.True(
 				t, ok, "first extractor should be JSONPathExtractor, got type %T",
@@ -560,12 +542,10 @@ func TestParseFromJSON_ExtractorTypes(t *testing.T) {
 			outputs := reqNode.GetOutputs()
 			require.Len(t, outputs, 2, "should have 2 outputs")
 
-			// Second output should be StatusCode extractor
 			secondOutput := outputs[1]
 			assert.Equal(t, "status_code", secondOutput.Name, "second output should be statusCode")
 			require.NotNil(t, secondOutput.Extractor, "second output should have extractor")
 
-			// Verify it's a StatusCode extractor by checking type
 			_, ok = secondOutput.Extractor.(httpextractors.StatusCodeExtractor)
 			require.True(
 				t, ok, "second extractor should be StatusCodeExtractor, got type %T",
@@ -576,7 +556,6 @@ func TestParseFromJSON_ExtractorTypes(t *testing.T) {
 }
 
 func TestParseFromJSON_ExtractorFactory(t *testing.T) {
-	// Test the extractor factory directly
 	t.Run(
 		"StatusCodeExtractor", func(t *testing.T) {
 			data := []byte(`{"type": "status_code"}`)

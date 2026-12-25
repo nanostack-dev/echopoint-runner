@@ -15,7 +15,9 @@ import (
 func TestDottedFlowInputResolvesFromTheFlowInputs(t *testing.T) {
 	n := newSetVariableAssertionNode(
 		map[string]any{"target": "{{webhook.url}}"},
-		[]node.CompositeAssertion{jsonPathEquals(t, "$.target", "https://hooks.example/webhook/abc")},
+		[]node.CompositeAssertion{
+			mkAssertionJSON(t, "json_path", "$.target", "equals", "https://hooks.example/webhook/abc"),
+		},
 	)
 
 	flowInstance := flow.Flow{Name: "f", Nodes: []node.AnyNode{n}, Version: "1.0"}

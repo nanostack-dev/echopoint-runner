@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,19 +60,12 @@ func tokenNodes(secret bool) string {
 	return `[
 		{"id":"mint","type":"request","data":{"method":"POST","url":"{{baseURL}}/token"},
 		 "outputs":[
-			{"name":"jwt","secret":` + jsonBool(secret) + `,"extractor":{"type":"json_path","path":"$.jwt"}},
+			{"name":"jwt","secret":` + strconv.FormatBool(secret) + `,"extractor":{"type":"json_path","path":"$.jwt"}},
 			{"name":"session","extractor":{"type":"json_path","path":"$.session"}}
 		 ]},
 		{"id":"me","type":"request","data":{"method":"GET","url":"{{baseURL}}/me",
 		 "headers":{"Authorization":"Bearer {{mint.jwt}}"}}}
 	]`
-}
-
-func jsonBool(value bool) string {
-	if value {
-		return "true"
-	}
-	return "false"
 }
 
 func TestRun_MasksASecretOutputInEveryReportAfterItsExtraction(t *testing.T) {
@@ -229,6 +223,8 @@ func pinServer(t *testing.T) *httptest.Server {
 	return server
 }
 
+// nodeResult decodes a reported node result: the redactor reports a masked
+// result as a JSON tree, not as its typed struct.
 func nodeResult(t *testing.T, result *spi.FlowExecutionResult, nodeID string) map[string]any {
 	t.Helper()
 	var decoded map[string]any

@@ -10,8 +10,6 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
-// branchJSON builds a branch node wire definition with the given target value,
-// cases (jsonPath==value -> target), and default.
 const branchWireGT = `{
   "id": "router",
   "type": "branch",

@@ -21,24 +21,19 @@ func (e JSONPathExtractor) Extract(ctx ResponseContext) (any, error) {
 		Str("path", e.Path).
 		Msg("Starting JSONPath extraction")
 
-	// Parse the JSONPath expression
 	path, err := jsonpath.Parse(e.Path)
 	if err != nil {
 		err = fmt.Errorf("invalid JSONPath expression '%s': %w", e.Path, err)
 		return nil, err
 	}
 
-	// Get parsed body from context using ParsedBodyReader interface
-	var jsonData any
-
-	// Try to get parsed body from context
 	pbr, ok := ctx.(ParsedBodyReader)
 	if !ok {
 		errParsedBody := errors.New("context does not support ParsedBodyReader interface")
 		return nil, errParsedBody
 	}
 
-	jsonData = pbr.GetParsedBody()
+	jsonData := pbr.GetParsedBody()
 	if jsonData == nil {
 		log.Debug().
 			Msg("Parsed body is nil, attempting manual JSON parse")
@@ -50,7 +45,6 @@ func (e JSONPathExtractor) Extract(ctx ResponseContext) (any, error) {
 		}
 	}
 
-	// Execute the JSONPath query
 	nodes := path.Select(jsonData)
 
 	log.Debug().
@@ -58,13 +52,11 @@ func (e JSONPathExtractor) Extract(ctx ResponseContext) (any, error) {
 		Int("matchCount", len(nodes)).
 		Msg("JSONPath query executed")
 
-	// Handle results
 	if len(nodes) == 0 {
 		jsonPathError := fmt.Errorf("JSONPath '%s' did not match any nodes", e.Path)
 		return nil, jsonPathError
 	}
 
-	// If single result, return the value directly
 	if len(nodes) == 1 {
 		log.Debug().
 			Str("path", e.Path).
@@ -72,7 +64,6 @@ func (e JSONPathExtractor) Extract(ctx ResponseContext) (any, error) {
 		return nodes[0], nil
 	}
 
-	// If multiple results, return as slice
 	results := make([]any, len(nodes))
 	copy(results, nodes)
 	log.Debug().

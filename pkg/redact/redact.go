@@ -401,12 +401,8 @@ func (set *secretSet) value(v any) any {
 	return set.mask(tree)
 }
 
-// Map is Value for a map, keeping the map type. A value that cannot be
+// mapValues is value for a map, keeping the map type. A value that cannot be
 // normalized yields an empty map rather than the original.
-func (r *Redactor) Map(values map[string]any) map[string]any {
-	return r.load().mapValues(values)
-}
-
 func (set *secretSet) mapValues(values map[string]any) map[string]any {
 	if set == nil || values == nil {
 		return values
@@ -603,13 +599,13 @@ func (set *secretSet) refersToWithheld(key string) bool {
 func (set *secretSet) maskBase64(encoded string) string {
 	decoded, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return set.maskText(encoded)
+		return set.text(encoded)
 	}
 	masked := set.maskBody(decoded)
 	if masked != string(decoded) {
 		return base64.StdEncoding.EncodeToString([]byte(masked))
 	}
-	if set.maskText(encoded) == encoded {
+	if set.text(encoded) == encoded {
 		return encoded
 	}
 	// Masking inside the encoded text would leave a body nobody can decode, so
@@ -627,15 +623,15 @@ func (set *secretSet) maskBase64(encoded string) string {
 // JSON encoder writes a secret in.
 func (set *secretSet) maskBody(decoded []byte) string {
 	if !json.Valid(decoded) {
-		return set.maskText(string(decoded))
+		return set.text(string(decoded))
 	}
 	tree, err := decodeJSON(decoded)
 	if err != nil {
-		return set.maskText(string(decoded))
+		return set.text(string(decoded))
 	}
 	before, err := json.Marshal(tree)
 	if err != nil {
-		return set.maskText(string(decoded))
+		return set.text(string(decoded))
 	}
 	after, err := json.Marshal(set.mask(tree))
 	if err != nil {
@@ -645,14 +641,6 @@ func (set *secretSet) maskBody(decoded []byte) string {
 		return string(decoded)
 	}
 	return string(after)
-}
-
-// maskText masks every form of every secret in body text.
-func (set *secretSet) maskText(s string) string {
-	for _, form := range set.bodyForms {
-		s = strings.ReplaceAll(s, form, Mask)
-	}
-	return s
 }
 
 // jsonTree normalizes v to its wire shape: maps, slices, strings, bools, nil

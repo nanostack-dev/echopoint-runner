@@ -23,7 +23,6 @@ type CompositeAssertion struct {
 // operator_type/operator_data); older callers may send a nested extractor object.
 type assertionWire struct {
 	Extractor json.RawMessage `json:"extractor"`
-	Operator  json.RawMessage `json:"operator"`
 
 	ExtractorType string          `json:"extractor_type"`
 	ExtractorData json.RawMessage `json:"extractor_data"`

@@ -58,12 +58,5 @@ func idempotentRequest(method string, header http.Header) bool {
 // waitBeforeRetry sleeps before retry number attempt, or returns the context's
 // error when the node is cancelled or runs out of time first.
 func waitBeforeRetry(ctx context.Context, attempt int) error {
-	timer := time.NewTimer(time.Duration(attempt) * requestTransportBackoff)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
+	return sleepCtx(ctx, time.Duration(attempt)*requestTransportBackoff)
 }

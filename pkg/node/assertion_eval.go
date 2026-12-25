@@ -3,8 +3,6 @@ package node
 import (
 	"fmt"
 
-	"github.com/rs/zerolog/log"
-
 	"github.com/nanostack-dev/echopoint-runner/pkg/extractors"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -114,30 +112,4 @@ func ValidateOutputs(outputSchema []string, produced map[string]any) error {
 		}
 	}
 	return nil
-}
-
-// runAssertions delegates to EvaluateAssertions, logging at the node level. Kept
-// so existing request-node test seams and call sites stay behavior-identical.
-func (n *RequestNode) runAssertions(
-	rc extractors.ResponseContext,
-) ([]spi.AssertionResult, error) {
-	assertions := n.GetAssertions()
-	log.Debug().
-		Str("nodeID", n.GetID()).
-		Int("assertionCount", len(assertions)).
-		Msg("Running assertions")
-
-	results, err := EvaluateAssertions(assertions, rc)
-	if err != nil {
-		log.Error().
-			Str("nodeID", n.GetID()).
-			Err(err).
-			Msg("Assertion evaluation failed")
-		return results, err
-	}
-
-	log.Debug().
-		Str("nodeID", n.GetID()).
-		Msg("All assertions passed")
-	return results, nil
 }

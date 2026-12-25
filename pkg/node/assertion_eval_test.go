@@ -215,18 +215,13 @@ func TestEvaluateAssertions_EvalErrorIsUserError(t *testing.T) {
 	}
 }
 
-// reqNode builds a RequestNode carrying the given assertions for runAssertions tests.
-func reqNode(assertions ...node.CompositeAssertion) *node.RequestNode {
-	return &node.RequestNode{Assertions: assertions}
-}
-
-func TestRunAssertions_RecordsEveryPass(t *testing.T) {
-	n := reqNode(
+func TestEvaluateAssertions_RecordsEveryPass(t *testing.T) {
+	assertions := []node.CompositeAssertion{
 		mkAssertion(t, "status_code", "", "equals", "200"),
 		mkAssertion(t, "json_path", "$.name", "equals", "eptest"),
-	)
+	}
 	ctx := fakeCtx{status: 200, parsed: map[string]any{"name": "eptest"}}
-	results, err := node.RunAssertionsForTest(n, ctx)
+	results, err := node.EvaluateAssertions(assertions, ctx)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
@@ -243,14 +238,14 @@ func TestRunAssertions_RecordsEveryPass(t *testing.T) {
 	}
 }
 
-func TestRunAssertions_RecordsFailureWithActual(t *testing.T) {
-	n := reqNode(
+func TestEvaluateAssertions_RecordsFailureWithActual(t *testing.T) {
+	assertions := []node.CompositeAssertion{
 		mkAssertion(t, "status_code", "", "equals", "200"),    // passes
 		mkAssertion(t, "json_path", "$.name", "equals", "no"), // fails: actual "eptest"
 		mkAssertion(t, "json_path", "$.x", "equals", "y"),     // never reached
-	)
+	}
 	ctx := fakeCtx{status: 200, parsed: map[string]any{"name": "eptest"}}
-	results, err := node.RunAssertionsForTest(n, ctx)
+	results, err := node.EvaluateAssertions(assertions, ctx)
 	if err == nil {
 		t.Fatal("expected a failure error")
 	}
@@ -274,8 +269,8 @@ func TestRunAssertions_RecordsFailureWithActual(t *testing.T) {
 // TestAssertionResults_SerializeInPayload proves the recorded results survive the
 // marshal path used to build the run-output payload (interface -> concrete struct).
 func TestAssertionResults_SerializeInPayload(t *testing.T) {
-	n := reqNode(mkAssertion(t, "status_code", "", "equals", "200"))
-	results, err := node.RunAssertionsForTest(n, fakeCtx{status: 200})
+	assertions := []node.CompositeAssertion{mkAssertion(t, "status_code", "", "equals", "200")}
+	results, err := node.EvaluateAssertions(assertions, fakeCtx{status: 200})
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}

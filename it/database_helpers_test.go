@@ -130,19 +130,11 @@ func pathOutput(name, path string) map[string]any {
 }
 
 func assertions(list ...map[string]any) map[string]any {
-	items := make([]any, len(list))
-	for i, item := range list {
-		items[i] = item
-	}
-	return map[string]any{"assertions": items}
+	return map[string]any{"assertions": list}
 }
 
 func outputs(list ...map[string]any) map[string]any {
-	items := make([]any, len(list))
-	for i, item := range list {
-		items[i] = item
-	}
-	return map[string]any{"outputs": items}
+	return map[string]any{"outputs": list}
 }
 
 // uniqueName returns a table name or key prefix no other run uses.

@@ -65,7 +65,7 @@ func validateModuleReferences(
 			}
 		}
 
-		nextStack := append(cloneStringSlice(callStack), targetFlowID)
+		nextStack := append(slices.Clone(callStack), targetFlowID)
 		validateErr := validateModuleReferences(targetFlow, resolver, parsedFlows, nextStack, targetInputs)
 		if validateErr != nil {
 			return validateErr
@@ -77,7 +77,7 @@ func validateModuleReferences(
 
 func detectModuleCycle(callStack []string, targetFlowID string) error {
 	if slices.Contains(callStack, targetFlowID) {
-		cycle := append(cloneStringSlice(callStack), targetFlowID)
+		cycle := append(slices.Clone(callStack), targetFlowID)
 		// A module cycle is an invalid flow graph authored by the user, not a
 		// runner fault. Classify it as a UserError so the node executor logs it
 		// at debug instead of error — mirroring moduleExecutor.ExecuteModule and

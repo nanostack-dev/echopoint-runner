@@ -188,18 +188,12 @@ func (g *graph) takeOptionalBool(node *dslNode, propName string, m ymap, key str
 func lowerInput(n *dslNode) (wire.FlowNode, error) {
 	props := make(map[string]wire.InputProperty, len(n.input.properties))
 	for _, p := range n.input.properties {
-		wp := wire.InputProperty{}
-		if p.schemaType != "" {
-			v := p.schemaType
-			wp.Type = &v
-		}
-		if p.format != "" {
-			v := p.format
-			wp.Format = &v
-		}
-		if p.description != "" {
-			v := p.description
-			wp.Description = &v
+		wp := wire.InputProperty{
+			Type:        strPtr(p.schemaType),
+			Format:      strPtr(p.format),
+			Description: strPtr(p.description),
+			Required:    secretPtr(p.required),
+			Secret:      secretPtr(p.secret),
 		}
 		if len(p.enum) > 0 {
 			enum := append([]any{}, p.enum...)
@@ -208,14 +202,6 @@ func lowerInput(n *dslNode) (wire.FlowNode, error) {
 		if p.hasDefault {
 			def := p.defaultVal
 			wp.Default = &def
-		}
-		if p.required {
-			req := true
-			wp.Required = &req
-		}
-		if p.secret {
-			sec := true
-			wp.Secret = &sec
 		}
 		props[p.name] = wp
 	}
@@ -238,26 +224,16 @@ func lowerInput(n *dslNode) (wire.FlowNode, error) {
 func lowerOutput(n *dslNode) (wire.FlowNode, error) {
 	props := make(map[string]wire.OutputProperty, len(n.output.properties))
 	for _, p := range n.output.properties {
-		wp := wire.OutputProperty{Value: p.value}
-		if p.schemaType != "" {
-			v := p.schemaType
-			wp.Type = &v
-		}
-		if p.format != "" {
-			v := p.format
-			wp.Format = &v
-		}
-		if p.description != "" {
-			v := p.description
-			wp.Description = &v
+		wp := wire.OutputProperty{
+			Type:        strPtr(p.schemaType),
+			Format:      strPtr(p.format),
+			Description: strPtr(p.description),
+			Value:       p.value,
+			Secret:      secretPtr(p.secret),
 		}
 		if len(p.enum) > 0 {
 			enum := append([]any{}, p.enum...)
 			wp.Enum = &enum
-		}
-		if p.secret {
-			sec := true
-			wp.Secret = &sec
 		}
 		props[p.name] = wp
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -64,14 +65,6 @@ func testConfig(baseURL string) configpkg.Config {
 	}
 }
 
-func repeatLevel(level string, count int) []string {
-	levels := make([]string, count)
-	for i := range levels {
-		levels[i] = level
-	}
-	return levels
-}
-
 func runClaimLoopAgainst(t *testing.T, claimStatuses []int) *bytes.Buffer {
 	t.Helper()
 	logs := captureLogs(t)
@@ -103,31 +96,34 @@ func runClaimLoopAgainst(t *testing.T, claimStatuses []int) *bytes.Buffer {
 }
 
 func TestClaimLoopEscalatesTransientFailuresAfterThreshold(t *testing.T) {
-	statuses := repeatStatus(http.StatusBadGateway, claimFailureEscalationThreshold+1)
+	statuses := slices.Repeat([]int{http.StatusBadGateway}, claimFailureEscalationThreshold+1)
 
 	logs := runClaimLoopAgainst(t, statuses)
 
-	expected := append(repeatLevel("warn", claimFailureEscalationThreshold-1), "error", "error")
+	expected := append(slices.Repeat([]string{"warn"}, claimFailureEscalationThreshold-1), "error", "error")
 	assert.Equal(t, expected, levelsOf(t, logs, "failed to claim runner job"))
 }
 
 func TestClaimLoopResetsFailureCountAfterAnAnsweredPoll(t *testing.T) {
-	statuses := append(repeatStatus(http.StatusBadGateway, claimFailureEscalationThreshold-1), http.StatusNoContent)
-	statuses = append(statuses, repeatStatus(http.StatusBadGateway, claimFailureEscalationThreshold-1)...)
+	statuses := append(
+		slices.Repeat([]int{http.StatusBadGateway}, claimFailureEscalationThreshold-1),
+		http.StatusNoContent,
+	)
+	statuses = append(statuses, slices.Repeat([]int{http.StatusBadGateway}, claimFailureEscalationThreshold-1)...)
 
 	logs := runClaimLoopAgainst(t, statuses)
 
 	assert.Equal(t,
-		repeatLevel("warn", 2*(claimFailureEscalationThreshold-1)),
+		slices.Repeat([]string{"warn"}, 2*(claimFailureEscalationThreshold-1)),
 		levelsOf(t, logs, "failed to claim runner job"))
 }
 
 func TestClaimLoopLogsEdgeNotFoundAtWarnUntilItPersists(t *testing.T) {
-	statuses := repeatStatus(http.StatusNotFound, claimFailureEscalationThreshold)
+	statuses := slices.Repeat([]int{http.StatusNotFound}, claimFailureEscalationThreshold)
 
 	logs := runClaimLoopAgainst(t, statuses)
 
-	expected := append(repeatLevel("warn", claimFailureEscalationThreshold-1), "error")
+	expected := append(slices.Repeat([]string{"warn"}, claimFailureEscalationThreshold-1), "error")
 	assert.Equal(t, expected, levelsOf(t, logs, "failed to claim runner job"))
 }
 
@@ -137,28 +133,30 @@ func TestClaimLoopLogsRejectedRunnerKeyAtErrorImmediately(t *testing.T) {
 	assert.Equal(t, []string{"error"}, levelsOf(t, logs, "failed to claim runner job"))
 }
 
-func repeatStatus(status, count int) []int {
-	statuses := make([]int, count)
-	for i := range statuses {
-		statuses[i] = status
-	}
-	return statuses
-}
-
-func TestJobWithUnknownInitialVariableFailsAtWarn(t *testing.T) {
-	logs := captureLogs(t)
-	var completion controlplane.CompleteJobRequest
+// controlPlaneStub answers a job's control-plane calls and keeps its completion.
+func controlPlaneStub(t *testing.T) (string, *controlplane.CompleteJobRequest) {
+	t.Helper()
+	completion := &controlplane.CompleteJobRequest{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/complete") {
-			assert.NoError(t, json.NewDecoder(r.Body).Decode(&completion))
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(completion))
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		_, _ = w.Write([]byte(`{}`))
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server.URL, completion
+}
 
-	r := newRuntime(testConfig(server.URL), controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL}))
+func TestJobWithUnknownInitialVariableFailsAtWarn(t *testing.T) {
+	logs := captureLogs(t)
+	controlPlaneURL, completion := controlPlaneStub(t)
+
+	r := newRuntime(
+		testConfig(controlPlaneURL),
+		controlplane.NewRunnerClient(controlplane.Config{BaseURL: controlPlaneURL}),
+	)
 	job := &controlplane.ClaimedJob{
 		JobID:       uuid.New(),
 		ExecutionID: uuid.New(),
@@ -187,16 +185,7 @@ func TestClaimedJobLimitFailsTheCallPastIt(t *testing.T) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer target.Close()
-	var completion controlplane.CompleteJobRequest
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/complete") {
-			assert.NoError(t, json.NewDecoder(r.Body).Decode(&completion))
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer server.Close()
+	controlPlaneURL, completion := controlPlaneStub(t)
 
 	claim := `{
 		"job_id": "` + uuid.NewString() + `",
@@ -215,7 +204,10 @@ func TestClaimedJobLimitFailsTheCallPastIt(t *testing.T) {
 	var job controlplane.ClaimedJob
 	require.NoError(t, json.Unmarshal([]byte(claim), &job))
 	assert.Equal(t, 1, job.MaxHTTPCallsPerExecution)
-	r := newRuntime(testConfig(server.URL), controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL}))
+	r := newRuntime(
+		testConfig(controlPlaneURL),
+		controlplane.NewRunnerClient(controlplane.Config{BaseURL: controlPlaneURL}),
+	)
 
 	outcome, err := r.executeClaimedJob(context.Background(), &activeJob{job: &job, startedAt: time.Now()})
 
@@ -279,17 +271,8 @@ func TestClaimedJobFailsAResponsePastTheConfiguredMaxResponseBytes(t *testing.T)
 		_, _ = w.Write([]byte(strings.Repeat("a", 2048)))
 	}))
 	defer target.Close()
-	var completion controlplane.CompleteJobRequest
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/complete") {
-			assert.NoError(t, json.NewDecoder(r.Body).Decode(&completion))
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer server.Close()
-	config := testConfig(server.URL)
+	controlPlaneURL, completion := controlPlaneStub(t)
+	config := testConfig(controlPlaneURL)
 	config.MaxResponseBytes = 1024
 	job := &controlplane.ClaimedJob{
 		JobID:       uuid.New(),
@@ -300,7 +283,7 @@ func TestClaimedJobFailsAResponsePastTheConfiguredMaxResponseBytes(t *testing.T)
 		}`),
 		Inputs: map[string]any{},
 	}
-	r := newRuntime(config, controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL}))
+	r := newRuntime(config, controlplane.NewRunnerClient(controlplane.Config{BaseURL: controlPlaneURL}))
 
 	outcome, err := r.executeClaimedJob(context.Background(), &activeJob{job: job, startedAt: time.Now()})
 
@@ -316,16 +299,12 @@ func TestJobFailedByTargetStreamRefusalLogsAtWarn(t *testing.T) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer target.Close()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/complete") {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer server.Close()
+	controlPlaneURL, _ := controlPlaneStub(t)
 
-	r := newRuntime(testConfig(server.URL), controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL}))
+	r := newRuntime(
+		testConfig(controlPlaneURL),
+		controlplane.NewRunnerClient(controlplane.Config{BaseURL: controlPlaneURL}),
+	)
 	job := &controlplane.ClaimedJob{
 		JobID:       uuid.New(),
 		ExecutionID: uuid.New(),

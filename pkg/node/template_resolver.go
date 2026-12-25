@@ -69,18 +69,6 @@ func (tr *TemplateResolver) Resolve(value any) (any, error) {
 		return tr.resolveMap(v)
 	case []any:
 		return tr.resolveSlice(v)
-	case json.RawMessage:
-		// Handle JSON raw messages
-		log.Debug().
-			Msg("Resolving JSON raw message")
-		var unmarshalled any
-		if err := json.Unmarshal(v, &unmarshalled); err != nil {
-			log.Error().
-				Err(err).
-				Msg("Failed to unmarshal JSON raw message")
-			return nil, err
-		}
-		return tr.Resolve(unmarshalled)
 	default:
 		return v, nil
 	}

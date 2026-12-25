@@ -57,16 +57,6 @@ func AsPollNode(node AnyNode) (*PollNode, bool) {
 	return pollNode, ok
 }
 
-// MustAsPollNode casts an AnyNode to a PollNode, panicking if it fails.
-// Use this when you're certain the node is a PollNode.
-func MustAsPollNode(node AnyNode) *PollNode {
-	pollNode, ok := AsPollNode(node)
-	if !ok {
-		panic("expected PollNode but got different type")
-	}
-	return pollNode
-}
-
 func (n *PollNode) GetData() PollData {
 	return n.Data
 }

@@ -2,7 +2,8 @@ package ephemeral
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/nanostack-dev/echopoint-runner/internal/controlplane"
@@ -19,7 +20,7 @@ import (
 func Run(pkg *Package, opts ...runner.Option) Result {
 	startedAt := time.Now().UTC()
 
-	inputKeys := sortedKeys(pkg.Inputs)
+	inputKeys := slices.Sorted(maps.Keys(pkg.Inputs))
 	log.Info().
 		Str("execution_id", pkg.ExecutionID).
 		Str("flow_id", pkg.FlowID).
@@ -120,13 +121,4 @@ func toPayload(result *spi.FlowExecutionResult) (*map[string]any, error) {
 		return nil, err
 	}
 	return &payload, nil
-}
-
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

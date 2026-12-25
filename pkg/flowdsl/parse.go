@@ -103,7 +103,7 @@ func (g *graph) readFile(m ymap) {
 	g.inputs = g.takeStringList(m, "inputs")
 	g.public = g.takeStringList(m, "outputs")
 	if g.name == "" {
-		g.add(Error, orLine(m, "name"), "name is required")
+		g.add(Error, m.keyLine("name"), "name is required")
 	}
 	if g.role != "" && g.role != string(wire.FlowRoleTest) && g.role != string(wire.FlowRoleFunction) {
 		g.add(Error, m.keyLine("role"), "role must be test or function")
@@ -231,10 +231,7 @@ func (g *graph) parseNode(id string, m ymap) *dslNode {
 	if in, ok := m.take("inputs"); ok {
 		g.applyInputs(node, in)
 	}
-	for _, key := range m.leftover() {
-		g.add(Error, m.keyLine(key), "node %q: unknown field %q", id, key)
-		delete(m.val, key)
-	}
+	g.rejectNodeFields(id, m)
 	return node
 }
 

@@ -130,48 +130,13 @@ type ClaimedJob struct {
 }
 
 func (j *ClaimedJob) UnmarshalJSON(data []byte) error {
-	type claimedJobAlias struct {
-		JobID           uuid.UUID                      `json:"job_id"`
-		ExecutionID     uuid.UUID                      `json:"execution_id"`
-		FlowID          uuid.UUID                      `json:"flow_id"`
-		LeaseExpiresAt  time.Time                      `json:"lease_expires_at"`
-		FlowDefinition  json.RawMessage                `json:"flow_definition"`
-		Inputs          map[string]any                 `json:"inputs"`
-		Environment     map[string]string              `json:"environment"`
-		SecretInputKeys []string                       `json:"secret_input_keys,omitempty"`
-		ReferencedFlows flowpkg.ReferencedFlowRegistry `json:"referenced_flows,omitempty"`
-		JobToken        string                         `json:"job_token,omitempty"`
-		MaxHTTPCalls    int                            `json:"max_http_calls_per_execution,omitempty"`
-		TraceContext    *spi.TraceContext              `json:"trace_context,omitempty"`
-	}
-
-	var raw claimedJobAlias
+	type fields ClaimedJob
+	var raw fields
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return fmt.Errorf("decode claimed job: %w", err)
 	}
-
-	inputs := raw.Inputs
-	if len(inputs) == 0 && len(raw.Environment) > 0 {
-		inputs = make(map[string]any, len(raw.Environment))
-		for key, value := range raw.Environment {
-			inputs[key] = value
-		}
-	}
-
-	j.JobID = raw.JobID
-	j.ExecutionID = raw.ExecutionID
-	j.FlowID = raw.FlowID
-	j.LeaseExpiresAt = raw.LeaseExpiresAt
-	j.FlowDefinition = raw.FlowDefinition
-	j.Inputs = inputs
-	j.SecretInputKeys = raw.SecretInputKeys
-	j.JobToken = raw.JobToken
-	j.ReferencedFlows = raw.ReferencedFlows
-	j.MaxHTTPCallsPerExecution = raw.MaxHTTPCalls
-	j.TraceContext = spi.TraceContext{}
-	if raw.TraceContext != nil {
-		j.TraceContext = raw.TraceContext.Sanitized()
-	}
+	raw.TraceContext = raw.TraceContext.Sanitized()
+	*j = ClaimedJob(raw)
 	return nil
 }
 

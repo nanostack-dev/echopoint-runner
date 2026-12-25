@@ -55,8 +55,7 @@ func failingFlowJSON() []byte {
 			"data": {
 				"method": "POST",
 				"url": "http://127.0.0.1:1/unreachable",
-				"timeout": 100,
-				"assertions": [{"type": "status_code", "operator": "equals", "value": 200}]
+				"timeout": 100
 			}
 		}],
 		"edges": []

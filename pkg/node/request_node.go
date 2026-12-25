@@ -74,14 +74,6 @@ func (n *RequestNode) GetData() RequestData {
 	return n.Data
 }
 
-func (n *RequestNode) GetOutputs() []Output {
-	return n.Outputs
-}
-
-func (n *RequestNode) GetAssertions() []CompositeAssertion {
-	return n.Assertions
-}
-
 // InputSchema infers inputs from template variables in URL, Headers, QueryParams, and Body.
 func (n *RequestNode) InputSchema() []string {
 	si := &SchemaInference{}
@@ -231,35 +223,6 @@ func (n *RequestNode) createErrorResult(
 		}),
 		DurationMs: duration.Milliseconds(),
 	}
-}
-
-func (n *RequestNode) createResponseBackedErrorResult(
-	inputs map[string]any,
-	exchange requestExchange,
-	assertionResults []spi.AssertionResult,
-	err error,
-	duration time.Duration,
-) spi.AnyResult {
-	result := n.createErrorResult(inputs, err, duration)
-	reqResult, ok := result.(*RequestExecutionResult)
-	if !ok {
-		return result
-	}
-
-	reqResult.RequestMethod = n.Data.Method
-	reqResult.RequestURL = exchange.URL
-	reqResult.RequestHeaders = exchange.Headers
-	reqResult.RequestBody = exchange.Body
-	if exchange.Response != nil {
-		reqResult.ResponseStatusCode = exchange.Response.StatusCode
-		reqResult.ResponseHeaders = exchange.Response.Header
-	}
-	reqResult.ResponseBody, reqResult.ResponseBodyParsed, reqResult.ResponseBodyTruncated = reportedBody(
-		exchange.ResponseBody, exchange.responseSize(), exchange.ParsedBody,
-	)
-	reqResult.AssertionResults = assertionResults
-
-	return reqResult
 }
 
 func (n *RequestNode) resolveTemplates(

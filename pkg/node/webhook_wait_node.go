@@ -91,11 +91,17 @@ func (n *WebhookWaitNode) timeoutMs() int {
 // them itself from completed outputs, so a final check that runs after a failed
 // branch still evaluates every group whose references exist.
 func (n *WebhookWaitNode) ResolvedReferences() []string {
-	values := make([]any, 0, len(n.GetAssertions()))
-	for _, assertion := range n.GetAssertions() {
+	return waitReferences(n.GetAssertions(), n.Data.Expect)
+}
+
+// waitReferences names the {{refs}} in the values that a wait's own assertions
+// and its expected events compare with.
+func waitReferences(assertions []CompositeAssertion, expectations []WebhookExpectation) []string {
+	values := make([]any, 0, len(assertions))
+	for _, assertion := range assertions {
 		values = append(values, assertion.ExpectedValue)
 	}
-	for _, expectation := range n.Data.Expect {
+	for _, expectation := range expectations {
 		for _, assertion := range expectation.Assertions {
 			values = append(values, assertion.ExpectedValue)
 		}
@@ -317,14 +323,8 @@ func (n *WebhookWaitNode) errorResult(
 }
 
 func lookupFlowInput(ctx spi.ExecutionContext, key string) string {
-	if ctx.FlowInputs != nil {
-		if value, ok := ctx.FlowInputs[key]; ok {
-			if text, isText := value.(string); isText {
-				return text
-			}
-		}
-	}
-	return ""
+	text, _ := ctx.FlowInputs[key].(string)
+	return text
 }
 
 func webhookRequestsFetchFatal(err error) bool {

@@ -46,7 +46,6 @@ type Config struct {
 	ShutdownGracePeriod time.Duration
 	LogLevel            zerolog.Level
 	LogFormat           string
-	FlowAPIKey          string
 	MaxResponseBytes    int64
 	// Labels route jobs to this runner: a claim takes only jobs whose flow
 	// labels it has all of. None declares the control plane's `default`.
@@ -141,7 +140,6 @@ func Load() (Config, error) {
 		ShutdownGracePeriod: shutdownGracePeriod,
 		LogLevel:            logLevel,
 		LogFormat:           strings.TrimSpace(getEnvOrDefault("ECHOPOINT_LOG_FORMAT", defaultLogFormat)),
-		FlowAPIKey:          strings.TrimSpace(os.Getenv("ECHOPOINT_FLOW_API_KEY")),
 		MaxResponseBytes:    maxResponseBytes,
 		Labels:              labels,
 

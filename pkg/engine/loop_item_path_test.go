@@ -93,29 +93,37 @@ func TestModuleChildReadsAPathIntoABoundInput(t *testing.T) {
 	assert.True(t, result.Success)
 }
 
+// skippedAccountStepFlow routes away from the step "account", which has the
+// name of a flow input that the step "consumer" reads a path into.
+const skippedAccountStepFlow = `{
+	"name": "f", "version": "1.0",
+	"nodes": [
+		{"id": "router", "type": "branch", "data": {"target": "{{route}}", "cases": [
+			{"when": {"extractor_type": "body", "extractor_data": {}, "operator_type": "equals",
+				"operator_data": {"value": "a"}}, "target": "account"},
+			{"when": {"extractor_type": "body", "extractor_data": {}, "operator_type": "equals",
+				"operator_data": {"value": "b"}}, "target": "other"}]}},
+		{"id": "account", "type": "set_variable", "data": {"variables": {"x": "1"}}},
+		{"id": "other", "type": "set_variable", "data": {"variables": {"y": "2"}}},
+		{"id": "consumer", "type": "set_variable",
+			"data": {"variables": {"first_id": "{{account.id}}"}}}
+	],
+	"edges": [
+		{"id": "e1", "source": "router", "target": "account"},
+		{"id": "e2", "source": "router", "target": "other"},
+		{"id": "e3", "source": "other", "target": "consumer"}
+	],
+	"initial_inputs": {"route": "b", "account": {}}
+}`
+
 // A branch skips a step named like a flow input; a consumer reading a path
 // into that input still runs.
 func TestPathIntoAFlowInputIgnoresASkippedStepOfTheSameName(t *testing.T) {
-	outputs := executeFlowJSON(t, `{
-		"name": "f", "version": "1.0",
-		"nodes": [
-			{"id": "router", "type": "branch", "data": {"target": "{{route}}", "cases": [
-				{"when": {"extractor_type": "body", "extractor_data": {}, "operator_type": "equals",
-					"operator_data": {"value": "a"}}, "target": "account"},
-				{"when": {"extractor_type": "body", "extractor_data": {}, "operator_type": "equals",
-					"operator_data": {"value": "b"}}, "target": "other"}]}},
-			{"id": "account", "type": "set_variable", "data": {"variables": {"x": "1"}}},
-			{"id": "other", "type": "set_variable", "data": {"variables": {"y": "2"}}},
-			{"id": "consumer", "type": "set_variable",
-				"data": {"variables": {"first_id": "{{account.id}}"}}}
-		],
-		"edges": [
-			{"id": "e1", "source": "router", "target": "account"},
-			{"id": "e2", "source": "router", "target": "other"},
-			{"id": "e3", "source": "other", "target": "consumer"}
-		],
-		"initial_inputs": {"route": "b", "account": {}}
-	}`, map[string]any{"route": "b", "account": map[string]any{"id": "a1"}})
+	outputs := executeFlowJSON(
+		t,
+		skippedAccountStepFlow,
+		map[string]any{"route": "b", "account": map[string]any{"id": "a1"}},
+	)
 
 	require.Contains(t, outputs, "consumer")
 	assert.Equal(t, "a1", outputs["consumer"].(map[string]any)["first_id"])
@@ -150,26 +158,7 @@ func TestModuleChildReadsAPathIntoAnInheritedInput(t *testing.T) {
 // consumer fails on the missing input rather than being skipped because an
 // unrelated step named account was.
 func TestMissingFieldOfAFlowInputFailsInsteadOfSkipping(t *testing.T) {
-	parsed, err := flow.ParseFromJSONWithOptions([]byte(`{
-		"name": "f", "version": "1.0",
-		"nodes": [
-			{"id": "router", "type": "branch", "data": {"target": "{{route}}", "cases": [
-				{"when": {"extractor_type": "body", "extractor_data": {}, "operator_type": "equals",
-					"operator_data": {"value": "a"}}, "target": "account"},
-				{"when": {"extractor_type": "body", "extractor_data": {}, "operator_type": "equals",
-					"operator_data": {"value": "b"}}, "target": "other"}]}},
-			{"id": "account", "type": "set_variable", "data": {"variables": {"x": "1"}}},
-			{"id": "other", "type": "set_variable", "data": {"variables": {"y": "2"}}},
-			{"id": "consumer", "type": "set_variable",
-				"data": {"variables": {"first_id": "{{account.id}}"}}}
-		],
-		"edges": [
-			{"id": "e1", "source": "router", "target": "account"},
-			{"id": "e2", "source": "router", "target": "other"},
-			{"id": "e3", "source": "other", "target": "consumer"}
-		],
-		"initial_inputs": {"route": "b", "account": {}}
-	}`), flow.ParseOptions{})
+	parsed, err := flow.ParseFromJSONWithOptions([]byte(skippedAccountStepFlow), flow.ParseOptions{})
 	require.NoError(t, err)
 	flowEngine, err := engine.NewFlowEngine(*parsed, &engine.Options{})
 	require.NoError(t, err)

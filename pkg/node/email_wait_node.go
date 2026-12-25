@@ -86,16 +86,7 @@ func (n *EmailWaitNode) OutputSchema() []string {
 // ResolvedReferences names the {{refs}} in assertion values, which the wait
 // resolves itself, as a webhook wait does.
 func (n *EmailWaitNode) ResolvedReferences() []string {
-	values := make([]any, 0, len(n.GetAssertions()))
-	for _, assertion := range n.GetAssertions() {
-		values = append(values, assertion.ExpectedValue)
-	}
-	for _, expectation := range n.Data.Expect {
-		for _, assertion := range expectation.Assertions {
-			values = append(values, assertion.ExpectedValue)
-		}
-	}
-	return (&SchemaInference{}).ExtractTemplateVariables(values)
+	return waitReferences(n.GetAssertions(), n.Data.Expect)
 }
 
 // Validate rejects a configuration the wait could never run: a timeout past

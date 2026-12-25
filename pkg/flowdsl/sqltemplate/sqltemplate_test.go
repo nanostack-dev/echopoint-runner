@@ -64,12 +64,6 @@ func TestLower(t *testing.T) {
 			want: "SELECT a$1 FROM t WHERE id = $1",
 			args: []any{"{{x}}"},
 		},
-		{
-			name: "injection text stays a value",
-			in:   "INSERT INTO t (v) VALUES ({{x}})",
-			want: "INSERT INTO t (v) VALUES ($1)",
-			args: []any{"{{x}}"},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

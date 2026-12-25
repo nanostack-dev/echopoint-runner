@@ -23,7 +23,6 @@ type jobEventReporter struct {
 	client         *controlplane.Client
 	jobID          uuid.UUID
 	executionID    uuid.UUID
-	flowName       string
 	runnerID       string
 	bootID         uuid.UUID
 	requestTimeout time.Duration
@@ -99,7 +98,6 @@ func (r *jobEventReporter) LastSequencePtr() *int64 {
 }
 
 func (r *jobEventReporter) FlowStarted(evt engine.FlowStartedEvent) {
-	r.flowName = evt.FlowName
 	if err := r.enqueue(string(spi.EventFlowStarted), flowStartedPayload{
 		ExecutionID: r.executionID.String(),
 		FlowName:    evt.FlowName,
@@ -158,12 +156,7 @@ func (r *jobEventReporter) NodeFinished(evt engine.NodeFinishedEvent) {
 	}
 }
 
-func (r *jobEventReporter) FlowFinished(evt engine.FlowFinishedEvent) {
-	if evt.Result == nil {
-		return
-	}
-	_ = evt
-}
+func (r *jobEventReporter) FlowFinished(engine.FlowFinishedEvent) {}
 
 // FlushWithRetry sends every pending event, retrying a transient failure with
 // backoff until ctx ends. The deadline of ctx is the whole retry budget.

@@ -37,9 +37,6 @@ type AssertNode struct {
 	BaseNode
 
 	Data AssertData `json:"data"`
-
-	// dynamic resolves {{$name}} variables; set per execution, not serialized.
-	dynamic spi.DynamicResolver
 }
 
 // AsAssertNode safely casts an AnyNode to an AssertNode.
@@ -73,7 +70,6 @@ func (n *AssertNode) OutputSchema() []string {
 // single shared seam owns assertion/output evaluation and retry behavior.
 func (n *AssertNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
-	n.dynamic = ctx.DynamicVars
 
 	log.Debug().
 		Str("nodeID", n.GetID()).
@@ -115,7 +111,7 @@ func (n *AssertNode) resolveTarget(ctx spi.ExecutionContext) any {
 		return mapOf(ctx.FlowInputs)
 	}
 
-	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, n.dynamic)
+	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)
 	resolved, err := resolver.Resolve(n.Data.Target)
 	if err != nil {
 		log.Warn().

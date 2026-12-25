@@ -12,36 +12,16 @@ import (
 //
 //nolint:gochecknoinits // register built-in extractors at package load
 func init() {
-	RegisterExtractor(spi.ExtractorTypeJSONPath, func(data []byte) (AnyExtractor, error) {
-		var extractor JSONPathExtractor
-		if err := json.Unmarshal(data, &extractor); err != nil {
-			return nil, err
-		}
-		return extractor, nil
-	})
-	RegisterExtractor(spi.ExtractorTypeXMLPath, func(data []byte) (AnyExtractor, error) {
-		var extractor XMLPathExtractor
-		if err := json.Unmarshal(data, &extractor); err != nil {
-			return nil, err
-		}
-		return extractor, nil
-	})
-	RegisterExtractor(spi.ExtractorTypeHTML, func(data []byte) (AnyExtractor, error) {
-		var extractor HTMLExtractor
-		if err := json.Unmarshal(data, &extractor); err != nil {
-			return nil, err
-		}
-		return extractor, nil
-	})
-	RegisterExtractor(spi.ExtractorTypeRegex, func(data []byte) (AnyExtractor, error) {
-		var extractor RegexExtractor
-		if err := json.Unmarshal(data, &extractor); err != nil {
-			return nil, err
-		}
-		return extractor, nil
-	})
-	RegisterExtractor(spi.ExtractorTypeBody, func(data []byte) (AnyExtractor, error) {
-		var extractor BodyExtractor
+	registerBuiltin[JSONPathExtractor](spi.ExtractorTypeJSONPath)
+	registerBuiltin[XMLPathExtractor](spi.ExtractorTypeXMLPath)
+	registerBuiltin[HTMLExtractor](spi.ExtractorTypeHTML)
+	registerBuiltin[RegexExtractor](spi.ExtractorTypeRegex)
+	registerBuiltin[BodyExtractor](spi.ExtractorTypeBody)
+}
+
+func registerBuiltin[T AnyExtractor](extractorType spi.ExtractorType) {
+	RegisterExtractor(extractorType, func(data []byte) (AnyExtractor, error) {
+		var extractor T
 		if err := json.Unmarshal(data, &extractor); err != nil {
 			return nil, err
 		}

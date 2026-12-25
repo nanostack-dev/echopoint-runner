@@ -213,11 +213,7 @@ func (n *SseNode) prepareConnection(inputs map[string]any) (string, map[string]s
 		if resolveErr != nil {
 			return "", nil, fmt.Errorf("failed to resolve SSE header %q: %w", key, resolveErr)
 		}
-		if s, isString := resolved.(string); isString {
-			headers[key] = s
-		} else {
-			headers[key] = FormatTemplateValue(resolved)
-		}
+		headers[key] = FormatTemplateValue(resolved)
 	}
 
 	return url, headers, nil
