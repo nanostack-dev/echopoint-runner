@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/engine"
 	"github.com/nanostack-dev/echopoint-runner/pkg/node"
@@ -42,20 +41,5 @@ func TestRetry_StopsOnCancelledContext(t *testing.T) {
 	_, _ = runner.Retry(5)(base)(spi.ExecutionContext{Ctx: ctx})
 	if calls != 1 {
 		t.Errorf("a cancelled context must stop retries after 1 attempt, got %d", calls)
-	}
-}
-
-func TestTimeout_SetsDeadline(t *testing.T) {
-	var hadDeadline bool
-	base := engine.NodeExecutor(func(ec spi.ExecutionContext) (spi.AnyResult, error) {
-		_, hadDeadline = ec.Context().Deadline()
-		return &node.DelayExecutionResult{}, nil
-	})
-
-	if _, err := runner.Timeout(time.Second)(base)(spi.ExecutionContext{}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !hadDeadline {
-		t.Error("Timeout middleware should set a deadline on the execution context")
 	}
 }

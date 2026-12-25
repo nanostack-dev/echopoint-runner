@@ -41,10 +41,29 @@ func NewSkippedResult(nodeType spi.Kind, base spi.BaseExecutionResult) (spi.AnyR
 	return kind.newSkipped(base), true
 }
 
-func applyRunWhenDefault(base *BaseNode) {
+// typedNode is a built-in node: a struct that embeds BaseNode.
+type typedNode interface {
+	AnyNode
+
+	base() *BaseNode
+}
+
+// decodeNode fills node from its JSON, validates it when its kind has a
+// Validate method and applies the run_when default.
+func decodeNode(data []byte, node typedNode) (AnyNode, error) {
+	if err := json.Unmarshal(data, node); err != nil {
+		return nil, err
+	}
+	if checked, ok := node.(interface{ Validate() error }); ok {
+		if err := checked.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	base := node.base()
 	if base.RunWhen == "" {
 		base.RunWhen = spi.RunWhenOnSuccess
 	}
+	return node, nil
 }
 
 //nolint:gochecknoinits // register built-in node kinds at package load
@@ -60,40 +79,19 @@ func init() {
 // registerCoreNodeKinds registers the original primitive node kinds.
 func registerCoreNodeKinds() {
 	RegisterNodeKind(spi.KindRequest,
-		func(data []byte) (AnyNode, error) {
-			var n RequestNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &RequestNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &RequestExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindDelay,
-		func(data []byte) (AnyNode, error) {
-			var n DelayNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &DelayNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &DelayExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindModule,
-		func(data []byte) (AnyNode, error) {
-			var n ModuleNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &ModuleNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &ModuleExecutionResult{BaseExecutionResult: base}
 		},
@@ -103,79 +101,37 @@ func registerCoreNodeKinds() {
 // registerFlowNodeKinds registers the flow-authoring node kinds.
 func registerFlowNodeKinds() {
 	RegisterNodeKind(spi.KindSetVariable,
-		func(data []byte) (AnyNode, error) {
-			var n SetVariableNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &SetVariableNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &SetVariableExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindLoop,
-		func(data []byte) (AnyNode, error) {
-			var n LoopNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &LoopNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &LoopExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindPoll,
-		func(data []byte) (AnyNode, error) {
-			var n PollNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &PollNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &PollExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindAssert,
-		func(data []byte) (AnyNode, error) {
-			var n AssertNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &AssertNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &AssertExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindBranch,
-		func(data []byte) (AnyNode, error) {
-			var n BranchNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &BranchNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &BranchExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindSse,
-		func(data []byte) (AnyNode, error) {
-			var n SseNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &SseNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &SseExecutionResult{BaseExecutionResult: base}
 		},
@@ -184,30 +140,13 @@ func registerFlowNodeKinds() {
 
 func registerContractNodeKinds() {
 	RegisterNodeKind(spi.KindInput,
-		func(data []byte) (AnyNode, error) {
-			var n InputNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &InputNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &InputExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindOutput,
-		func(data []byte) (AnyNode, error) {
-			var n OutputNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			if err := n.Validate(); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &OutputNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &OutputExecutionResult{BaseExecutionResult: base}
 		},
@@ -218,71 +157,30 @@ func registerContractNodeKinds() {
 // the run from outside: an HTTP request or an email.
 func registerWaitNodeKinds() {
 	RegisterNodeKind(spi.KindWebhookWait,
-		func(data []byte) (AnyNode, error) {
-			var n WebhookWaitNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			if err := n.validateSettle(); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &WebhookWaitNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &WebhookWaitExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindEmailWait,
-		func(data []byte) (AnyNode, error) {
-			var n EmailWaitNode
-			if err := json.Unmarshal(data, &n); err != nil {
-				return nil, err
-			}
-			if err := n.Validate(); err != nil {
-				return nil, err
-			}
-			applyRunWhenDefault(&n.BaseNode)
-			return &n, nil
-		},
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &EmailWaitNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &EmailWaitExecutionResult{BaseExecutionResult: base}
 		},
 	)
 }
 
-// databaseNode is what the decoder of a database node kind needs of its node.
-type databaseNode interface {
-	AnyNode
-
-	Validate() error
-	base() *BaseNode
-}
-
-// decodeDatabaseNode fills node from its JSON, validates it and applies the
-// run_when default.
-func decodeDatabaseNode(data []byte, node databaseNode) (AnyNode, error) {
-	if err := json.Unmarshal(data, node); err != nil {
-		return nil, err
-	}
-	if err := node.Validate(); err != nil {
-		return nil, err
-	}
-	applyRunWhenDefault(node.base())
-	return node, nil
-}
-
 // registerDatabaseNodeKinds registers the nodes that write to a customer's
 // private database from a self-hosted runner: PostgreSQL and Redis or Valkey.
 func registerDatabaseNodeKinds() {
 	RegisterNodeKind(spi.KindPostgres,
-		func(data []byte) (AnyNode, error) { return decodeDatabaseNode(data, &PostgresNode{}) },
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &PostgresNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &PostgresExecutionResult{BaseExecutionResult: base}
 		},
 	)
 	RegisterNodeKind(spi.KindRedis,
-		func(data []byte) (AnyNode, error) { return decodeDatabaseNode(data, &RedisNode{}) },
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &RedisNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &RedisExecutionResult{BaseExecutionResult: base}
 		},
@@ -293,7 +191,7 @@ func registerDatabaseNodeKinds() {
 // self-hosted runner whose operator enabled it.
 func registerBashNodeKind() {
 	RegisterNodeKind(spi.KindBash,
-		func(data []byte) (AnyNode, error) { return decodeDatabaseNode(data, &BashNode{}) },
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &BashNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &BashExecutionResult{BaseExecutionResult: base}
 		},

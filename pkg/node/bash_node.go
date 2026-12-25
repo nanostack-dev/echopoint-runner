@@ -104,16 +104,6 @@ type BashNode struct {
 	Data BashData `json:"data"`
 }
 
-// AsBashNode safely casts an AnyNode to a BashNode.
-func AsBashNode(n AnyNode) (*BashNode, bool) {
-	typed, ok := n.(*BashNode)
-	return typed, ok
-}
-
-func (n *BashNode) base() *BaseNode {
-	return &n.BaseNode
-}
-
 func (n *BashNode) GetData() BashData {
 	return n.Data
 }

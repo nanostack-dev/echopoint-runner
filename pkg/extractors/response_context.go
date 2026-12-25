@@ -50,24 +50,16 @@ func (rc *concreteResponseContext) HasCapability(capability string) bool {
 		return false
 	}
 }
+
 func (rc *concreteResponseContext) GetStatus() int {
-	if rc.resp == nil {
-		return 0
-	}
 	return rc.resp.StatusCode
 }
 
 func (rc *concreteResponseContext) GetHeader(key string) string {
-	if rc.resp == nil {
-		return ""
-	}
 	return rc.resp.Header.Get(key)
 }
 
 func (rc *concreteResponseContext) Headers() http.Header {
-	if rc.resp == nil {
-		return http.Header{}
-	}
 	return rc.resp.Header
 }
 

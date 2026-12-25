@@ -1,6 +1,6 @@
 # Dynamic template variables — reference
 
-Auto-generated from the generator registry (`pkg/dynamicvars`). Use any of these as `{{$name}}` (or `{{$name:arg}}`) anywhere a flow node template is resolved (URL, headers, body). Values are generated per execution, seeded from the execution id.
+Lists every generator of the registry in [`pkg/dynamicvars`](../pkg/dynamicvars/dynamicvars.go); add a new one here too. Use any of these as `{{$name}}` (or `{{$name:arg}}`) anywhere a flow node template is resolved (URL, headers, body). Values are generated per execution, seeded from the execution id.
 
 
 ## address
@@ -100,10 +100,10 @@ Auto-generated from the generator registry (`pkg/dynamicvars`). Use any of these
 | Variable | Description | Example |
 |---|---|---|
 | `{{$futureDate}}` | A random RFC3339 date in the future. | `{{$futureDate}}` |
-| `{{$isoTimestamp}}` | RFC3339 timestamp at execution start (stable). | `{{$isoTimestamp}}` |
+| `{{$isoTimestamp}}` | RFC3339 timestamp at execution start (stable). Arg: an offset such as +15s or -1h. | `{{$isoTimestamp:+15s}}` |
 | `{{$pastDate}}` | A random RFC3339 date in the past. | `{{$pastDate}}` |
 | `{{$runId}}` | Stable short id for this execution (same everywhere in one run). | `{{$runId}}` |
-| `{{$timestamp}}` | Unix seconds at execution start (stable). | `{{$timestamp}}` |
+| `{{$timestamp}}` | Unix seconds at execution start (stable). Arg: an offset such as +15s or -1h. | `{{$timestamp:+15s}}` |
 | `{{$today}}` | Execution date as YYYY-MM-DD (stable). | `{{$today}}` |
 | `{{$weekday}}` | A weekday name. | `{{$weekday}}` |
 

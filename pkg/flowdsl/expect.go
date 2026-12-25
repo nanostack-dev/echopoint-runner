@@ -231,10 +231,7 @@ func splitCheck(match string) (string, string, string, bool, error) {
 
 func takeTarget(text string) (string, string, error) {
 	if !strings.HasPrefix(text, `"`) {
-		head, rest, found := strings.Cut(text, " ")
-		if !found {
-			return head, "", nil
-		}
+		head, rest, _ := strings.Cut(text, " ")
 		return head, rest, nil
 	}
 	quoted, err := strconv.QuotedPrefix(text)

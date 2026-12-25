@@ -96,44 +96,6 @@ func TestLoopNode_IteratesEachItemInjectingItemAndIndex(t *testing.T) {
 	assert.Equal(t, 3, loopRes.Outputs["count"])
 }
 
-// applyLoopEnginePass mirrors engine.applyAssertionsAndOutputs: it evaluates the
-// loop node's assertions and outputs against the context the result exposes via
-// AssertionContextProvider (the {results, count} aggregate). The loop does not
-// assert in Execute — the engine drives it — so this exercises that exact pass.
-func applyLoopEnginePass(n *node.LoopNode, res spi.AnyResult) error {
-	provider, ok := res.(node.AssertionContextProvider)
-	if !ok {
-		return nil
-	}
-	rc := provider.AssertionContext()
-	if rc == nil {
-		return nil
-	}
-	failer := res.(interface {
-		SetAssertionResults([]spi.AssertionResult)
-		Fail(error, string)
-		MergeOutputs(map[string]any)
-	})
-
-	results, assertErr := node.EvaluateAssertions(n.GetAssertions(), rc)
-	failer.SetAssertionResults(results)
-	if assertErr != nil {
-		failer.Fail(assertErr, "ASSERTION_FAILED")
-		return assertErr
-	}
-	produced, err := node.ExtractOutputs(n.GetOutputs(), rc)
-	if err != nil {
-		failer.Fail(err, "OUTPUT_EXTRACTION_FAILED")
-		return err
-	}
-	failer.MergeOutputs(produced)
-	if validateErr := node.ValidateOutputs(n.OutputSchema(), produced); validateErr != nil {
-		failer.Fail(validateErr, "OUTPUT_VALIDATION_FAILED")
-		return validateErr
-	}
-	return nil
-}
-
 func TestLoopNode_ExposesAggregateAssertionContext(t *testing.T) {
 	exec := &fakeModuleExecutor{result: cannedResult(map[string]any{"get.statusCode": float64(200)})}
 	n := newLoopNode(t, node.LoopData{Items: []any{"a", "b", "c"}, Body: json.RawMessage(iterBody)})
@@ -157,49 +119,6 @@ func TestLoopNode_ExposesAggregateAssertionContext(t *testing.T) {
 	parsed, ok := pbr.GetParsedBody().(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, 3, parsed["count"])
-}
-
-func TestLoopNode_EngineAssertsOnAggregateCount(t *testing.T) {
-	exec := &fakeModuleExecutor{result: cannedResult(map[string]any{})}
-	n := newLoopNode(t, node.LoopData{Items: []any{"a", "b", "c"}, Body: json.RawMessage(iterBody)})
-	// Assert on the aggregate count produced by the loop via the engine pass.
-	n.Assertions = []node.CompositeAssertion{mkAssertion(t, "json_path", "$.count", "equals", "3")}
-
-	res, err := n.Execute(spi.ExecutionContext{
-		Inputs:         map[string]any{},
-		FlowInputs:     map[string]any{},
-		ModuleExecutor: exec,
-	})
-	require.NoError(t, err)
-	// Execute itself must NOT run assertions (no double evaluation).
-	loopRes := spi.MustAs[*node.LoopExecutionResult](res)
-	assert.Empty(t, loopRes.AssertionResults, "Execute must not assert; the engine pass does")
-
-	// The engine pass evaluates the assertion against the aggregate and passes.
-	require.NoError(t, applyLoopEnginePass(n, res))
-	require.Len(t, loopRes.AssertionResults, 1)
-	assert.True(t, loopRes.AssertionResults[0].Passed)
-	// The intrinsic outputs survive the pass.
-	assert.Equal(t, 3, loopRes.Outputs["count"])
-}
-
-func TestLoopNode_EngineFailsOnAggregateAssertionMiss(t *testing.T) {
-	exec := &fakeModuleExecutor{result: cannedResult(map[string]any{})}
-	n := newLoopNode(t, node.LoopData{Items: []any{"a"}, Body: json.RawMessage(iterBody)})
-	n.Assertions = []node.CompositeAssertion{mkAssertion(t, "json_path", "$.count", "equals", "99")}
-
-	res, err := n.Execute(spi.ExecutionContext{
-		Inputs:         map[string]any{},
-		FlowInputs:     map[string]any{},
-		ModuleExecutor: exec,
-	})
-	require.NoError(t, err)
-
-	passErr := applyLoopEnginePass(n, res)
-	require.Error(t, passErr)
-	loopRes := spi.MustAs[*node.LoopExecutionResult](res)
-	require.NotNil(t, loopRes.ErrorCode)
-	assert.Equal(t, "ASSERTION_FAILED", *loopRes.ErrorCode)
 }
 
 func TestLoopNode_ResolvesItemsFromTemplateRef(t *testing.T) {

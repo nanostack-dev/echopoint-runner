@@ -31,4 +31,4 @@
 | Flow file | A YAML file holding one flow, which `pkg/flowdsl` compiles to the create-flow request and decompiles back. It keeps an absent `description` or `tags` key apart from one written empty, so an update can clear them. See [flow files](docs/technical/flow-files.md). |
 | Transient control-plane error | A 5xx, 429 or edge 404 answer (a 404 whose body has no API error code), a network error, an EOF or a single-attempt timeout from the control plane (`controlplane.IsTransient`). Completion and the final event flush retry it with capped backoff inside a 60 s budget; any other answer stops them at once, including a 404 with a code such as `RUNNER_JOB_NOT_FOUND`. |
 
-The [architecture](docs/technical/architecture.md) identifies current implementation packages. Proposed `pkg/core` types do not replace the live vocabulary until consumers migrate.
+The [architecture](docs/technical/architecture.md) identifies current implementation packages.

@@ -45,9 +45,6 @@ func WithObserver(ctx context.Context, observer Observer) context.Context {
 }
 
 func observerFrom(ctx context.Context) Observer {
-	if ctx == nil {
-		return nil
-	}
 	observer, _ := ctx.Value(observerKey{}).(Observer)
 	return observer
 }

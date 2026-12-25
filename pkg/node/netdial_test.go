@@ -37,7 +37,7 @@ func TestTargetHTTPClient_DialsThroughTheInstalledDialer(t *testing.T) {
 	t.Cleanup(server.Close)
 	dials := countingDialer(t, server.Listener.Addr().String())
 
-	response, err := node.TargetHTTPClientForTest("n1", server.URL).Get(server.URL)
+	response, err := node.RecordingClientForTest("n1", server.URL).Get(server.URL)
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
 	assert.Equal(t, int32(1), dials.Load(), "a request step dials its target through the dialer")
@@ -54,7 +54,7 @@ func TestTargetHTTPClient_ReusesConnectionsAcrossSteps(t *testing.T) {
 	dials := countingDialer(t, server.Listener.Addr().String())
 
 	for range 2 {
-		response, err := node.TargetHTTPClientForTest("n1", server.URL).Get(server.URL)
+		response, err := node.RecordingClientForTest("n1", server.URL).Get(server.URL)
 		require.NoError(t, err)
 		_, _ = io.Copy(io.Discard, response.Body)
 		require.NoError(t, response.Body.Close())

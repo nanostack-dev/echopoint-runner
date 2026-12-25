@@ -607,9 +607,6 @@ func checkLine(check wire.CompositeAssertion) (string, error) {
 	if op == string(wire.OperatorTypeEquals) && target == statusWord && statusNumber(text) {
 		return "status: " + text, nil
 	}
-	if text == "" {
-		return target + " " + op + " ", nil
-	}
 	return target + " " + op + " " + text, nil
 }
 

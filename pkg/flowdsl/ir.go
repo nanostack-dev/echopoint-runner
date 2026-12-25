@@ -320,7 +320,6 @@ type assertSpec struct {
 type branchCase struct {
 	when   wire.CompositeAssertion
 	target string
-	line   int
 }
 
 type branchSpec struct {

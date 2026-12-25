@@ -261,8 +261,8 @@ func TestRun_MasksASecretThatJSONEscapes(t *testing.T) {
 	}
 }
 
-// (c) Logs are never redacted — the redactor runs on results, not on log lines —
-// so no producer may echo a resolved value at any level.
+// (c) A log line masks only the failure message it carries, so no producer may
+// echo a resolved value at any level.
 func TestRun_NoLogLineCarriesTheSecret(t *testing.T) {
 	logs := captureLogs(t)
 

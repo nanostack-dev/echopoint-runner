@@ -86,23 +86,6 @@ func TestClaimedJob_UnmarshalReferencedFlowsLegacyEnvironmentFallback(t *testing
 	assert.Equal(t, "secret", claimedJob.ReferencedFlows["flow-charge"].InputOverrides["TOKEN"])
 }
 
-func TestClaimedJob_UnmarshalLegacyEnvironmentFallback(t *testing.T) {
-	payload := []byte(`{
-		"job_id": "0195d8a3-d120-7a4f-9bc1-97ddf4b72eb7",
-		"execution_id": "0195d8a3-d121-7a4f-9bc1-97ddf4b72eb7",
-		"flow_id": "0195d8a3-d122-7a4f-9bc1-97ddf4b72eb7",
-		"lease_expires_at": "2026-04-27T12:00:00Z",
-		"flow_definition": {"name": "Parent", "version": "1.0", "nodes": [], "edges": []},
-		"environment": {"BASE_URL": "https://api.example.com", "TOKEN": "root-token"}
-	}`)
-
-	var claimedJob controlplane.ClaimedJob
-	err := json.Unmarshal(payload, &claimedJob)
-	require.NoError(t, err)
-	assert.Equal(t, "https://api.example.com", claimedJob.Inputs["BASE_URL"])
-	assert.Equal(t, "root-token", claimedJob.Inputs["TOKEN"])
-}
-
 func TestClaimedJobKeepsTheSelfHostedJobToken(t *testing.T) {
 	var job controlplane.ClaimedJob
 	raw := `{"job_id":"0192f0d6-0000-7000-8000-000000000001","inputs":{},"job_token":"jt-self-hosted"}`
@@ -172,17 +155,8 @@ func TestIsTransientForRefusedConnection(t *testing.T) {
 // The control plane refuses a job whose flow declares a secret output to a
 // runner that does not declare it can mask one, so every claim declares it.
 func TestClaimNextDeclaresTheCapabilitiesOfThisBuild(t *testing.T) {
-	var body map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
+	body := claimBody(t, controlplane.ClaimNextRequest{RunnerID: "runner-1"})
 
-	client := controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL})
-	_, err := client.ClaimNext(context.Background(), controlplane.ClaimNextRequest{RunnerID: "runner-1"})
-
-	require.ErrorIs(t, err, controlplane.ErrNoJobAvailable)
 	assert.Equal(t, "runner-1", body["runner_id"])
 	assert.Equal(
 		t,

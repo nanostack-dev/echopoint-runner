@@ -98,6 +98,13 @@ func (e moduleExecutor) ExecuteModule(request spi.ModuleExecutionRequest) (*spi.
 }
 
 func NewFlowEngine(flowInstance flow.Flow, options *Options) (*FlowEngine, error) {
+	if options == nil {
+		options = &Options{}
+	}
+	ctx := options.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	nodeMap := make(map[string]node.AnyNode, len(flowInstance.Nodes))
 	nodeEdgeOutput := make(map[node.AnyNode][]node.AnyNode)
 	nodeEdgeSource := make(map[node.AnyNode][]node.AnyNode)
@@ -166,7 +173,7 @@ func NewFlowEngine(flowInstance flow.Flow, options *Options) (*FlowEngine, error
 	}
 
 	observer := ExecutionObserver(NoopObserver{})
-	if options != nil && options.Observer != nil {
+	if options.Observer != nil {
 		observer = ensureSynchronizedObserver(options.Observer)
 	}
 
@@ -185,38 +192,12 @@ func NewFlowEngine(flowInstance flow.Flow, options *Options) (*FlowEngine, error
 		failureOnly:     failureOnlyEdges(flowInstance),
 		nodeMap:         nodeMap,
 		observer:        observer,
-		moduleResolver:  nilIfNoModuleResolverFromOptions(options),
-		moduleCallStack: cloneStringSlice(moduleCallStackFromOptions(options)),
-		dynamicVars:     dynamicVarsFromOptions(options),
-		ctx:             ctxFromOptions(options),
-		middleware:      middlewareFromOptions(options),
+		moduleResolver:  options.ModuleResolver,
+		moduleCallStack: slices.Clone(options.ModuleCallStack),
+		dynamicVars:     options.DynamicVars,
+		ctx:             ctx,
+		middleware:      options.Middleware,
 	}, nil
-}
-
-// middlewareFromOptions returns the middleware chain from engine options, or nil.
-func middlewareFromOptions(options *Options) []Middleware {
-	if options == nil {
-		return nil
-	}
-	return options.Middleware
-}
-
-// ctxFromOptions returns the context from engine options, defaulting to
-// context.Background() when unset.
-func ctxFromOptions(options *Options) context.Context {
-	if options != nil && options.Ctx != nil {
-		return options.Ctx
-	}
-	return context.Background()
-}
-
-// dynamicVarsFromOptions returns the dynamic-variable resolver from engine
-// options, or nil.
-func dynamicVarsFromOptions(options *Options) spi.DynamicResolver {
-	if options == nil {
-		return nil
-	}
-	return options.DynamicVars
 }
 
 func (engine *FlowEngine) Execute(initialInputs map[string]any) (
@@ -225,7 +206,7 @@ func (engine *FlowEngine) Execute(initialInputs map[string]any) (
 	return ExecuteFlowDefinition(engine.flow, initialInputs, &Options{
 		Observer:        engine.observer,
 		ModuleResolver:  engine.moduleResolver,
-		ModuleCallStack: cloneStringSlice(engine.moduleCallStack),
+		ModuleCallStack: slices.Clone(engine.moduleCallStack),
 		DynamicVars:     engine.dynamicVars,
 		Ctx:             engine.ctx,
 		Middleware:      engine.middleware,
@@ -237,6 +218,9 @@ func ExecuteFlowDefinition(
 	initialInputs map[string]any,
 	options *Options,
 ) (*spi.FlowExecutionResult, error) {
+	if options == nil {
+		options = &Options{}
+	}
 	startTime := time.Now()
 	result := &spi.FlowExecutionResult{
 		ExecutionResults: make(map[string]spi.AnyResult),
@@ -246,8 +230,8 @@ func ExecuteFlowDefinition(
 
 	if validateErr := validateModuleGraph(
 		flowInstance,
-		nilIfNoModuleResolverFromOptions(options),
-		moduleCallStackFromOptions(options),
+		options.ModuleResolver,
+		options.ModuleCallStack,
 		append(slices.Collect(maps.Keys(initialInputs)), slices.Collect(maps.Keys(flowInstance.InitialInputs))...),
 	); validateErr != nil {
 		errMsg := validateErr.Error()
@@ -295,16 +279,6 @@ func ExecuteFlowDefinition(
 	}
 
 	execErr := flowEngine.executeNodes(initialInputs, result, startTime)
-	if execErr != nil {
-		flowEngine.observer.FlowFinished(FlowFinishedEvent{
-			FlowName:   flowEngine.flow.Name,
-			StartedAt:  startTime,
-			FinishedAt: time.Now(),
-			DurationMs: result.DurationMS,
-			Result:     result,
-		})
-		return result, execErr
-	}
 	flowEngine.observer.FlowFinished(FlowFinishedEvent{
 		FlowName:   flowEngine.flow.Name,
 		StartedAt:  startTime,
@@ -313,30 +287,7 @@ func ExecuteFlowDefinition(
 		Result:     result,
 	})
 
-	return result, nil
-}
-
-func nilIfNoModuleResolverFromOptions(options *Options) spi.ModuleResolver {
-	if options == nil {
-		return nil
-	}
-	return options.ModuleResolver
-}
-
-func moduleCallStackFromOptions(options *Options) []string {
-	if options == nil {
-		return nil
-	}
-	return options.ModuleCallStack
-}
-
-func cloneStringSlice(values []string) []string {
-	if len(values) == 0 {
-		return nil
-	}
-	cloned := make([]string, len(values))
-	copy(cloned, values)
-	return cloned
+	return result, execErr
 }
 
 func sortedInputKeys(inputs map[string]any) []string {

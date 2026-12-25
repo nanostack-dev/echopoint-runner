@@ -24,7 +24,6 @@ type Options struct {
 	Observer        engine.ExecutionObserver
 	ReferencedFlows flow.ReferencedFlowRegistry
 	DynamicVars     spi.DynamicResolver
-	ModuleCallStack []string
 	Ctx             context.Context
 	Middleware      []engine.Middleware
 	SecretInputKeys []string
@@ -61,20 +60,14 @@ func WithDynamicVars(d spi.DynamicResolver) Option {
 	return func(o *Options) { o.DynamicVars = d }
 }
 
-// WithModuleCallStack seeds the module-cycle-detection call stack (for nested
-// module execution).
-func WithModuleCallStack(stack []string) Option {
-	return func(o *Options) { o.ModuleCallStack = stack }
-}
-
 // WithContext propagates a request-scoped context to every node execution
 // (cancellation + deadlines). Defaults to context.Background().
 func WithContext(ctx context.Context) Option {
 	return func(o *Options) { o.Ctx = ctx }
 }
 
-// WithMiddleware wraps each node's execution (outermost first). Use the Retry /
-// Timeout helpers or any custom engine.Middleware.
+// WithMiddleware wraps each node's execution (outermost first). Use Retry
+// or any custom engine.Middleware.
 func WithMiddleware(middleware ...engine.Middleware) Option {
 	return func(o *Options) { o.Middleware = append(o.Middleware, middleware...) }
 }
@@ -159,12 +152,11 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 	}
 
 	result, err := engine.ExecuteFlowDefinition(flowDef, mergedInputs, &engine.Options{
-		Observer:        redactingObserver{inner: options.Observer, redactor: redactor},
-		ModuleResolver:  ModuleResolver(options.ReferencedFlows),
-		ModuleCallStack: options.ModuleCallStack,
-		DynamicVars:     options.DynamicVars,
-		Ctx:             httpcall.WithLimiter(ctx, httpcall.NewLimiter(options.HTTPCallLimit)),
-		Middleware:      options.Middleware,
+		Observer:       redactingObserver{inner: options.Observer, redactor: redactor},
+		ModuleResolver: ModuleResolver(options.ReferencedFlows),
+		DynamicVars:    options.DynamicVars,
+		Ctx:            httpcall.WithLimiter(ctx, httpcall.NewLimiter(options.HTTPCallLimit)),
+		Middleware:     options.Middleware,
 	})
 	return redactor.FlowResult(result), redactor.Error(err)
 }
@@ -244,17 +236,8 @@ func ModuleResolver(refs flow.ReferencedFlowRegistry) spi.ModuleResolver {
 	for flowID, ref := range refs {
 		resolved[flowID] = spi.ResolvedModuleFlow{
 			FlowDefinition: ref.FlowDefinition,
-			InputOverrides: cloneInputs(ref.InputOverrides),
+			InputOverrides: maps.Clone(ref.InputOverrides),
 		}
 	}
 	return referencedFlowResolver{flows: resolved}
-}
-
-func cloneInputs(src map[string]any) map[string]any {
-	if len(src) == 0 {
-		return nil
-	}
-	cloned := make(map[string]any, len(src))
-	maps.Copy(cloned, src)
-	return cloned
 }

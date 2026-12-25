@@ -23,7 +23,6 @@ type jobEventReporter struct {
 	client         *controlplane.Client
 	jobID          uuid.UUID
 	executionID    uuid.UUID
-	flowName       string
 	runnerID       string
 	bootID         uuid.UUID
 	requestTimeout time.Duration
@@ -99,7 +98,6 @@ func (r *jobEventReporter) LastSequencePtr() *int64 {
 }
 
 func (r *jobEventReporter) FlowStarted(evt engine.FlowStartedEvent) {
-	r.flowName = evt.FlowName
 	if err := r.enqueue(string(spi.EventFlowStarted), flowStartedPayload{
 		ExecutionID: r.executionID.String(),
 		FlowName:    evt.FlowName,

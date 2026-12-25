@@ -1,7 +1,9 @@
 package node
 
 import (
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -15,12 +17,7 @@ func (si *SchemaInference) ExtractTemplateVariables(data any) []string {
 	vars := make(map[string]bool)
 	si.extractVariablesRecursive(data, vars)
 
-	// Convert map to sorted slice
-	result := make([]string, 0, len(vars))
-	for v := range vars {
-		result = append(result, v)
-	}
-	return result
+	return slices.Collect(maps.Keys(vars))
 }
 
 // extractVariablesRecursive recursively extracts variables from nested structures.
@@ -78,12 +75,7 @@ func (si *SchemaInference) InferRequestNodeInputSchema(data RequestData) []strin
 	// Extract from Body
 	si.extractVariablesRecursive(data.Body, vars)
 
-	// Convert to sorted slice
-	result := make([]string, 0, len(vars))
-	for v := range vars {
-		result = append(result, v)
-	}
-	return result
+	return slices.Collect(maps.Keys(vars))
 }
 
 // InferRequestNodeOutputSchema infers output schema from Outputs.

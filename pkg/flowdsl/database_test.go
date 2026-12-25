@@ -58,43 +58,6 @@ func databaseNodes(t *testing.T, src string) map[string]map[string]any {
 	return nodes
 }
 
-func TestDatabaseNodesCompileToTheStoredShape(t *testing.T) {
-	nodes := databaseNodes(t, databaseYAML)
-
-	save := nodes["save"]
-	if save["type"] != "postgres" {
-		t.Fatalf("save: %v", save)
-	}
-	data, _ := save["data"].(map[string]any)
-	integ, _ := data["integration"].(map[string]any)
-	if data["statement"] != "INSERT INTO users (email) VALUES ($1) RETURNING id" ||
-		data["timeout_ms"] != float64(5000) || integ["id"] != "postgres" || len(integ) != 1 {
-		t.Errorf("postgres data: %v", data)
-	}
-	if params, _ := data["params"].([]any); len(params) != 1 || params[0] != "{{$email}}" {
-		t.Errorf("params: %v", data["params"])
-	}
-	for _, filled := range []string{"url", "writes_allowed"} {
-		if _, present := data[filled]; present {
-			t.Errorf("data carries %s, which launch fills", filled)
-		}
-	}
-
-	cache := nodes["cache"]
-	cacheData, _ := cache["data"].(map[string]any)
-	cacheInteg, _ := cacheData["integration"].(map[string]any)
-	if cache["type"] != "redis" || cacheData["command"] != "SET" || cacheInteg["id"] != "valkey" {
-		t.Errorf("redis node: %v", cache)
-	}
-	if args, _ := cacheData["args"].([]any); len(args) != 2 || args[0] != "user:{{save.id}}" {
-		t.Errorf("args: %v", cacheData["args"])
-	}
-	storedInteg, _ := nodes["stored"]["data"].(map[string]any)["integration"].(map[string]any)
-	if storedInteg["id"] != "neon" {
-		t.Errorf("database package: %v", storedInteg)
-	}
-}
-
 // The wire JSON of the example's postgres and redis nodes, for the API contract.
 func TestDatabaseNodeWireJSON(t *testing.T) {
 	nodes := databaseNodes(t, databaseYAML)
@@ -117,6 +80,10 @@ func TestDatabaseNodeWireJSON(t *testing.T) {
 		if string(got) != want {
 			t.Errorf("%s wire JSON:\n got %s\nwant %s", id, got, want)
 		}
+	}
+	storedInteg, _ := nodes["stored"]["data"].(map[string]any)["integration"].(map[string]any)
+	if storedInteg["id"] != "neon" {
+		t.Errorf("database package: %v", storedInteg)
 	}
 }
 

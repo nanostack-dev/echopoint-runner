@@ -180,9 +180,6 @@ nodes:
 	node := findByID(t, array(t, object(t, doc, "flow_definition"), "nodes"), "call")
 	checks := node["assertions"].([]any)
 	between := checks[0].(map[string]any)
-	if between["operator_data"].(map[string]any)["value"] == nil {
-		t.Fatalf("between: %#v", between)
-	}
 	got, _ := json.Marshal(between["operator_data"])
 	if string(got) != `{"value":[200,299]}` {
 		t.Fatalf("operator_data: %s", got)
