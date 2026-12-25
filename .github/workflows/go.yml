@@ -250,6 +250,85 @@ jobs:
           set -euo pipefail
           printf 'tag=%s-%s\n' "${GITHUB_REF_NAME}" "${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
 
+  probe-image:
+    name: Probe image
+    runs-on: ubuntu-latest
+    needs: build-binary
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # An artifact loses the executable bit.
+      - name: Download runner binary
+        uses: actions/download-artifact@v8
+        with:
+          name: runner-binary-linux-amd64
+          path: ${{ runner.temp }}/image
+
+      - name: Make the runner binary executable
+        run: chmod +x "$RUNNER_TEMP/image/out/echopoint-runner"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/echopoint-runner
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha,prefix={{branch}}-
+            type=raw,value=latest,enable={{is_default_branch}}
+          labels: |
+            org.opencontainers.image.title=echopoint-runner
+            org.opencontainers.image.description=Self-hosted flow runner for Echopoint
+            org.opencontainers.image.vendor=${{ github.repository_owner }}
+
+      - name: Build and push container image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          # Takes the place of the Dockerfile's builder stage.
+          build-contexts: |
+            builder=${{ runner.temp }}/image
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - run: |
+          docker images
+          img=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep echopoint-runner | head -1)
+          docker run --rm "$img" --help 2>&1 | head -5 || true
+          docker run --rm --entrypoint sh "$img" -c 'id; ls -l /usr/local/bin/echopoint-runner'
+
+  probe-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/go-cache-restore
+        with:
+          name: release
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --clean --snapshot
+      - run: ls -l dist; file dist/*/echopoint-runner*
+      - uses: ./.github/actions/go-cache-save
+
   # Auto-deploy on main: dev first, then infra's router promotes to prod when
   # the dev deploy succeeds (same contract echopoint and anchor use).
   dispatch-deploy-dev:
