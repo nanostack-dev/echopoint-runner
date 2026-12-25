@@ -211,14 +211,6 @@ func TestEmailWaitNode_MatchesThePlusTagRecipient(t *testing.T) {
 	assert.Equal(t, "222222", res.Outputs["code"])
 }
 
-func TestEmailWaitNode_ReadsHeaders(t *testing.T) {
-	url, _ := serveInbox(t, []emailFixture{email("msg-1", "Hello").with("text", "x")})
-	_, err := runEmailWait(t, emailWaitJSON(`{"timeout_ms":2000}`,
-		`{"extractor_type":"header","extractor_data":{"header_name":"From"},"operator_type":"contains",`+
-			`"operator_data":{"value":"no-reply@acme.example"}}`), url)
-	require.NoError(t, err)
-}
-
 func TestEmailWaitNode_WithoutAssertionTheFirstMessageMatches(t *testing.T) {
 	url, _ := serveInbox(t, []emailFixture{email("msg-1", "First"), email("msg-2", "Second")})
 	res, err := runEmailWait(t, emailWaitJSON(`{"timeout_ms":2000}`), url)

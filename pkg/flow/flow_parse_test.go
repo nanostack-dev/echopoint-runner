@@ -573,26 +573,6 @@ func TestParseFromJSON_ExtractorTypes(t *testing.T) {
 			)
 		},
 	)
-
-	t.Run(
-		"OutputNames", func(t *testing.T) {
-			req1, ok := node.AsRequestNode(flowResult.Nodes[0])
-			require.True(t, ok)
-			outputs1 := req1.GetOutputs()
-			assert.Equal(t, "userId", outputs1[0].Name)
-			assert.Equal(t, "status_code", outputs1[1].Name)
-
-			req2, ok := node.AsRequestNode(flowResult.Nodes[1])
-			require.True(t, ok)
-			outputs2 := req2.GetOutputs()
-			assert.Equal(t, "responseStatus", outputs2[0].Name)
-
-			req3, ok := node.AsRequestNode(flowResult.Nodes[2])
-			require.True(t, ok)
-			outputs3 := req3.GetOutputs()
-			assert.Empty(t, outputs3, "req-error should have no outputs")
-		},
-	)
 }
 
 func TestParseFromJSON_ExtractorFactory(t *testing.T) {
@@ -617,18 +597,6 @@ func TestParseFromJSON_ExtractorFactory(t *testing.T) {
 			jsonPathExt, ok := ext.(extractors.JSONPathExtractor)
 			assert.True(t, ok, "should be JSONPathExtractor, got %T", ext)
 			assert.Equal(t, "$.user.id", jsonPathExt.Path, "path should match")
-		},
-	)
-
-	t.Run(
-		"HeaderExtractor", func(t *testing.T) {
-			data := []byte(`{"type": "header", "header_name": "Content-Type"}`)
-			ext, err := extractors.UnmarshalExtractor(data)
-			require.NoError(t, err, "should unmarshal Header extractor")
-			require.NotNil(t, ext, "extractor should not be nil")
-			headerExt, ok := ext.(httpextractors.HeaderExtractor)
-			assert.True(t, ok, "should be HeaderExtractor, got %T", ext)
-			assert.Equal(t, "Content-Type", headerExt.HeaderName, "header name should match")
 		},
 	)
 

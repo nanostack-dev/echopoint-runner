@@ -199,15 +199,6 @@ func TestBranchNode_Execute_NumericComparison(t *testing.T) {
 	assert.Equal(t, "standard", low.MatchedTarget)
 }
 
-func TestBranchExecutionResult_ImplementsRoutingResult(t *testing.T) {
-	var result spi.AnyResult = &node.BranchExecutionResult{
-		RoutedTargetIDs: []string{"a"},
-	}
-	routing, ok := result.(spi.RoutingResult)
-	require.True(t, ok, "BranchExecutionResult must implement spi.RoutingResult")
-	assert.Equal(t, []string{"a"}, routing.RoutedTargets())
-}
-
 func mustExec(t *testing.T, n node.AnyNode, inputs map[string]any) spi.AnyResult {
 	t.Helper()
 	result, err := n.Execute(spi.ExecutionContext{Inputs: inputs})

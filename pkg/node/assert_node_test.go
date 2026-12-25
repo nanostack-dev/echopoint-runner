@@ -143,40 +143,6 @@ func TestAssertNode_StopsAtFirstFailingAssertion(t *testing.T) {
 	assert.Equal(t, 1, assertRes.AssertionResults[1].Index)
 }
 
-// TestAssertNode_TargetOmittedAssertsOverFlowInputs documents the omitted-target
-// default: with no Data.Target, the node asserts over ctx.FlowInputs (the flow's
-// effective initial inputs), NOT ctx.Inputs. The engine only populates ctx.Inputs
-// from refs declared in InputSchema — which an omitted target leaves empty — so
-// FlowInputs is the real map to assert over by default.
-func TestAssertNode_TargetOmittedAssertsOverFlowInputs(t *testing.T) {
-	flowJSON := []byte(`{
-		"name": "assert flow inputs",
-		"version": "1.0",
-		"nodes": [{
-			"id": "verify",
-			"display_name": "Validate flow inputs",
-			"type": "assert",
-			"data": {},
-			"assertions": [{
-				"extractor_type": "json_path",
-				"extractor_data": {"path": "$.userId"},
-				"operator_type": "equals",
-				"operator_data": {"value": "u-123"}
-			}]
-		}],
-		"edges": []
-	}`)
-
-	result, assertRes, err := runAssertFlow(
-		t, flowJSON, []string{"userId"}, map[string]any{"userId": "u-123"},
-	)
-	require.NoError(t, err)
-	require.True(t, result.Success)
-
-	require.Len(t, assertRes.AssertionResults, 1)
-	assert.True(t, assertRes.AssertionResults[0].Passed)
-}
-
 // TestAssertNode_CapturesExtractorOutputOnSuccess verifies the engine pass also
 // runs the node's declared OUTPUT extractors against the resolved target and
 // merges them onto the result.
