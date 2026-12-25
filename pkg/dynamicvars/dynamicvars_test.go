@@ -34,8 +34,9 @@ func TestDeterministicPerExecutionID(t *testing.T) {
 			t.Fatalf("same execution id should give the same stream; got %q vs %q", av, bv)
 		}
 	}
-	if c, _ := dynamicvars.New("other-id").Resolve("uuid", nil); c == "" {
-		t.Error("expected a value for a different id")
+	first, _ := dynamicvars.New("same-id").Resolve("uuid", nil)
+	if other, _ := dynamicvars.New("other-id").Resolve("uuid", nil); other == "" || other == first {
+		t.Errorf("a different execution id should give a different value; got %q and %q", other, first)
 	}
 }
 

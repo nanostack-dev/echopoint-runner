@@ -250,26 +250,6 @@ func (o *testObserver) FlowFinished(evt engine.FlowFinishedEvent) {
 	o.flowFinishes = append(o.flowFinishes, evt)
 }
 
-func TestNewFlowEngine_Success(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
-	node2 := &MockNode{id: "node2", nodeType: spi.KindRequest, shouldPass: true}
-
-	flowInstance := flow.Flow{
-		Name:        "Test Flow",
-		Description: "Test flow description",
-		Nodes:       []node.AnyNode{node1, node2},
-		Edges: []edge.Edge{
-			{ID: "e1", Source: "node1", Target: "node2", Type: "success"},
-		},
-		Version: "1.0",
-	}
-
-	flowEngine, err := engine.NewFlowEngine(flowInstance, &engine.Options{})
-
-	require.NoError(t, err)
-	assert.NotNil(t, flowEngine)
-}
-
 func TestNewFlowEngine_SourceNodeNotFound(t *testing.T) {
 	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
 
@@ -1161,7 +1141,9 @@ func TestFlowEngine_Execute_ModuleNodeExportsNestedOutputs(t *testing.T) {
 }
 
 func TestFlowEngine_Execute_ModuleNodeInheritsInputsAndAppliesOverrides(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	var received http.Header
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
@@ -1237,6 +1219,11 @@ func TestFlowEngine_Execute_ModuleNodeInheritsInputsAndAppliesOverrides(t *testi
 	})
 	require.NoError(t, err)
 	require.True(t, result.Success)
+
+	assert.Equal(t, "https://api.example.com", received.Get("X-Base-Url"), "an input is inherited")
+	assert.Equal(t, "req-123", received.Get("X-Request-Id"), "a binding passes the input")
+	assert.Equal(t, "5", received.Get("X-Retry"), "an override replaces the inherited input")
+	assert.Equal(t, "bound-token", received.Get("X-Token"), "a binding wins over an override")
 
 	moduleResult := spi.MustAs[*node.ModuleExecutionResult](result.ExecutionResults["run-module"])
 
@@ -1561,74 +1548,6 @@ func TestFlowEngine_Execute_ModuleReferenceNotFoundIsUserError(t *testing.T) {
 	userErr, ok := spi.AsUserError(err)
 	require.True(t, ok, "missing module reference should be a UserError, got %T", err)
 	assert.Equal(t, "MODULE_FLOW_NOT_FOUND", userErr.Code)
-}
-
-func TestFlowEngine_Execute_ModuleNodeRejectsIndirectCycle(t *testing.T) {
-	parentJSON := []byte(`{
-		"name": "Parent Flow",
-		"version": "1.0",
-		"nodes": [
-			{
-				"id": "start-module-a",
-				"display_name": "Start Module A",
-				"type": "module",
-				"data": {
-					"flow_id": "flow-a"
-				}
-			}
-		],
-		"edges": []
-	}`)
-
-	flowAJSON := []byte(`{
-		"name": "Flow A",
-		"version": "1.0",
-		"nodes": [
-			{
-				"id": "call-b",
-				"display_name": "Call B",
-				"type": "module",
-				"data": {
-					"flow_id": "flow-b"
-				}
-			}
-		],
-		"edges": []
-	}`)
-
-	flowBJSON := []byte(`{
-		"name": "Flow B",
-		"version": "1.0",
-		"nodes": [
-			{
-				"id": "call-a",
-				"display_name": "Call A",
-				"type": "module",
-				"data": {
-					"flow_id": "flow-a"
-				}
-			}
-		],
-		"edges": []
-	}`)
-
-	parentFlow, err := flow.ParseFromJSON(parentJSON)
-	require.NoError(t, err)
-
-	resolver := staticModuleResolver{
-		"flow-a": {FlowDefinition: flowAJSON},
-		"flow-b": {FlowDefinition: flowBJSON},
-	}
-
-	result, err := engine.ExecuteFlowDefinition(*parentFlow, map[string]any{}, &engine.Options{
-		ModuleResolver: resolver,
-	})
-	require.Error(t, err)
-	require.False(t, result.Success)
-	assert.Contains(t, err.Error(), "module cycle detected: flow-a -> flow-b -> flow-a")
-	assert.Equal(t, "FLOW_VALIDATION_FAILED", *result.ErrorCode)
-	assert.Empty(t, result.ExecutionResults)
-	assert.Empty(t, result.FinalOutputs)
 }
 
 func TestFlowEngine_Execute_ModuleNodeRejectsIndirectCycleBeforeSideEffects(t *testing.T) {

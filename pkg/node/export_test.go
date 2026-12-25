@@ -24,23 +24,6 @@ func RunAssertionsForTest(
 	return n.runAssertions(ctx)
 }
 
-// ProcessResponseForTest exposes the unexported processResponse so tests can
-// exercise the assert -> extract -> validate -> build path without HTTP.
-func ProcessResponseForTest(
-	n *RequestNode,
-	inputs map[string]any,
-	url string,
-	headers map[string]string,
-	body any,
-	resp *http.Response,
-	respBody []byte,
-	startTime time.Time,
-) (spi.AnyResult, error) {
-	return n.processResponse(inputs, requestExchange{
-		URL: url, Headers: headers, Body: body, Response: resp, ResponseBody: respBody,
-	}, startTime)
-}
-
 func PrepareRequestForTest(
 	n *RequestNode,
 	inputs map[string]any,

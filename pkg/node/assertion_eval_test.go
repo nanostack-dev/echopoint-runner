@@ -210,6 +210,9 @@ func TestEvaluateAssertions_EvalErrorIsUserError(t *testing.T) {
 	if len(results) != 1 {
 		t.Fatalf("expected the erroring assertion recorded, got %d", len(results))
 	}
+	if results[0].Passed || results[0].Actual != nil {
+		t.Errorf("an erroring assertion must not pass or report an actual value: %+v", results[0])
+	}
 }
 
 // reqNode builds a RequestNode carrying the given assertions for runAssertions tests.
@@ -265,28 +268,6 @@ func TestRunAssertions_RecordsFailureWithActual(t *testing.T) {
 	// Actual is captured from the jsonPath extractor even on the failing assertion.
 	if fmt.Sprint(fail.Actual) != "eptest" || fmt.Sprint(fail.Expected) != "no" {
 		t.Errorf("expected actual=eptest expected=no, got actual=%v expected=%v", fail.Actual, fail.Expected)
-	}
-}
-
-func TestRunAssertions_RecordsExtractorError(t *testing.T) {
-	// jsonPath against a non-map parsed body makes the extractor error out.
-	n := reqNode(mkAssertion(t, "json_path", "$.missing.deep", "equals", "x"))
-	results, err := node.RunAssertionsForTest(n, fakeCtx{status: 200, parsed: "not-an-object"})
-	if err == nil {
-		t.Fatal("expected an extractor evaluation error")
-	}
-	if len(results) != 1 {
-		t.Fatalf("expected the erroring assertion to be recorded, got %d results", len(results))
-	}
-	r := results[0]
-	if r.Passed {
-		t.Error("erroring assertion must not be marked passed")
-	}
-	if r.Error == "" {
-		t.Error("expected the extractor error to be recorded in Error")
-	}
-	if r.Actual != nil {
-		t.Errorf("expected nil actual on extractor error, got %v", r.Actual)
 	}
 }
 

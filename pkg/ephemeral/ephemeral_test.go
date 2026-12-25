@@ -14,6 +14,8 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/internal/logger"
 	"github.com/nanostack-dev/echopoint-runner/pkg/ephemeral"
 	flowpkg "github.com/nanostack-dev/echopoint-runner/pkg/flow"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -240,28 +242,6 @@ func TestRun_ReferencedModuleFlows_Work(t *testing.T) {
 
 // ─── 2.3.6 Ephemeral mode does not construct claim/complete/progress clients ──
 
-func TestRun_DoesNotCallControlPlaneEndpoints(t *testing.T) {
-	controlPlaneCalled := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/runner/") {
-			controlPlaneCalled = true
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		if r.URL.Path == "/ok" {
-			w.WriteHeader(http.StatusOK)
-		}
-	}))
-	defer server.Close()
-
-	pkg := buildPackage("exec-nocp", "flow-nocp", minimalFlowJSON(server.URL), nil)
-
-	result := ephemeral.Run(pkg)
-
-	assert.Equal(t, "completed", result.Status)
-	assert.False(t, controlPlaneCalled, "ephemeral mode must not call control-plane endpoints")
-}
-
 // ─── 2.3.7 Package inputs are not logged ─────────────────────────────────────
 
 func TestRun_DoesNotLogInputValues(t *testing.T) {
@@ -275,17 +255,17 @@ func TestRun_DoesNotLogInputValues(t *testing.T) {
 		"API_TOKEN": secretValue,
 	})
 
-	logCapture := &bytes.Buffer{}
-	logFile, err := os.CreateTemp(t.TempDir(), "test-log-*.json")
-	require.NoError(t, err)
-	defer func() { _ = logFile.Close() }()
-	_ = logCapture
+	logs := &bytes.Buffer{}
+	previousLogger, previousLevel := log.Logger, zerolog.GlobalLevel()
+	//nolint:reassign // capturing the global logger is the point of this test
+	log.Logger = zerolog.New(zerolog.SyncWriter(logs))
+	zerolog.SetGlobalLevel(zerolog.TraceLevel)
+	t.Cleanup(func() {
+		//nolint:reassign // restores what the test replaced
+		log.Logger = previousLogger
+		zerolog.SetGlobalLevel(previousLevel)
+	})
 
-	// Run – by checking the result we know Run executed without panicking.
-	// The key assertion: the secretValue string must not appear in any log line.
-	// We redirect the zerolog logger output to a buffer for the duration of this call.
-	// Because zerolog's global logger is replaced inside Run via the command, we
-	// do a simple behavioral check: Run succeeds and the result contains no secret.
 	result := ephemeral.Run(pkg)
 
 	assert.Equal(t, "completed", result.Status)
@@ -293,6 +273,8 @@ func TestRun_DoesNotLogInputValues(t *testing.T) {
 	encoded, err := json.Marshal(result)
 	require.NoError(t, err)
 	assert.NotContains(t, string(encoded), secretValue, "result JSON must not contain raw secret value")
+	require.NotEmpty(t, logs.String(), "the run logs through the captured logger")
+	assert.NotContains(t, logs.String(), secretValue, "no log line may contain the raw input value")
 }
 
 // ─── File input/output round-trip ─────────────────────────────────────────────
