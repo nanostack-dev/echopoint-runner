@@ -37,6 +37,7 @@ const (
 	PostgresFlowNodeTypePostgres   PostgresFlowNodeType  = "postgres"
 	RedisFlowNodeTypeRedis         RedisFlowNodeType     = "redis"
 	BashFlowNodeTypeBash           BashFlowNodeType      = "bash"
+	BrowserFlowNodeTypeBrowser     BrowserFlowNodeType   = "browser"
 	EmailWaitFlowNodeTypeEmailWait EmailWaitFlowNodeType = "email_wait"
 	InputFlowNodeTypeInput         InputFlowNodeType     = "input"
 	OutputFlowNodeTypeOutput       OutputFlowNodeType    = "output"
@@ -1177,6 +1178,82 @@ type BashNodeData struct {
 	// TimeoutMs Budget for the command, in milliseconds.
 	TimeoutMs *int `json:"timeout_ms,omitempty"`
 }
+
+func (t *FlowNode) FromBrowserFlowNode(v BrowserFlowNode) error {
+	return t.from(v, "browser")
+}
+
+func (t FlowNode) AsBrowserFlowNode() (BrowserFlowNode, error) {
+	return as[BrowserFlowNode](t)
+}
+
+// BrowserFlowNode defines model for BrowserFlowNode.
+type BrowserFlowNode struct {
+	// Assertions Validation assertions, evaluated against the node's result body.
+	Assertions *[]CompositeAssertion `json:"assertions,omitempty"`
+
+	// Data Steps in a browser on a self-hosted runner whose operator enabled it.
+	Data BrowserNodeData `json:"data"`
+
+	// DisplayName Human-readable name for the node
+	DisplayName string `json:"display_name"`
+
+	// Id Unique identifier for the node
+	Id string `json:"id"`
+
+	// Outputs Named outputs extracted from the result body
+	Outputs *[]Output `json:"outputs,omitempty"`
+
+	// RunWhen Controls whether a node runs only in the normal success path or also after the main flow has already failed.
+	RunWhen *FlowNodeRunWhen    `json:"run_when,omitempty"`
+	Type    BrowserFlowNodeType `json:"type"`
+}
+
+// BrowserFlowNodeType defines model for BrowserFlowNode.Type.
+type BrowserFlowNodeType string
+
+// BrowserNodeData Steps in one browser page, in the format of saltimbanque. The result body is
+// values, final_url, title and duration_ms. Default timeout is 120 seconds, at most 600.
+type BrowserNodeData struct {
+	// BaseUrl Address that relative addresses start from. Supports template variables.
+	BaseUrl *string `json:"base_url,omitempty"`
+
+	// Files Files that upload steps send, by the name the steps use, at most 10.
+	Files *map[string]BrowserFile `json:"files,omitempty"`
+
+	// Locale Language of the browser, such as fr-CA.
+	Locale *string `json:"locale,omitempty"`
+
+	// Steps The steps, in order, at most 200. Each has one verb, such as goto, click, fill or expect.
+	Steps []map[string]interface{} `json:"steps"`
+
+	// TimeoutMs Budget for all steps, in milliseconds.
+	TimeoutMs *int `json:"timeout_ms,omitempty"`
+
+	// Timezone Time zone of the browser, such as Europe/Paris.
+	Timezone *string `json:"timezone,omitempty"`
+
+	// Viewport Page size, such as 1280x720.
+	Viewport *string `json:"viewport,omitempty"`
+}
+
+// BrowserFile A file that an upload step sends.
+type BrowserFile struct {
+	// Content The content. Text supports template variables.
+	Content string `json:"content"`
+
+	// ContentType Media type, such as text/csv.
+	ContentType *string `json:"content_type,omitempty"`
+
+	// Encoding How content is written, text by default.
+	Encoding *BrowserFileEncoding `json:"encoding,omitempty"`
+
+	// Filename Name that the page sees, without a path.
+	Filename string `json:"filename"`
+}
+
+// BrowserFileEncoding defines model for BrowserFile.Encoding.
+type BrowserFileEncoding string
 
 // PostgresFlowNode defines model for PostgresFlowNode.
 type PostgresFlowNode struct {

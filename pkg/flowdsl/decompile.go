@@ -199,6 +199,8 @@ func addKind(body *mapBuilder, shell nodeShell, node wire.FlowNode) error {
 		return addRedis(body, node)
 	case kindBash:
 		return addBash(body, node)
+	case kindBrowser:
+		return addBrowser(body, node)
 	case kindInput:
 		return addInput(body, node)
 	case kindOutput:

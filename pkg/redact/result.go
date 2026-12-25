@@ -107,6 +107,7 @@ func (set *secretSet) encodeMasked(result spi.AnyResult, base spi.BaseExecutionR
 func (set *secretSet) maskResultTree(tree any) any {
 	identity := identityFields(tree)
 	calls := detachHTTPCalls(tree)
+	reattachPictures := detachPictures(tree)
 	masked := set.mask(tree)
 	fields, ok := masked.(map[string]any)
 	if !ok {
@@ -120,6 +121,7 @@ func (set *secretSet) maskResultTree(tree any) any {
 	if calls != nil {
 		fields["http_calls"] = set.stringsOnly().mask(calls)
 	}
+	reattachPictures(fields)
 	return fields
 }
 
@@ -177,6 +179,36 @@ func detachHTTPCalls(tree any) any {
 	calls := fields["http_calls"]
 	delete(fields, "http_calls")
 	return calls
+}
+
+// detachPictures removes the bytes of a browser node's screenshots, which the
+// runner encodes itself, and returns a function that puts them back. A short
+// secret can occur by chance in the base64 text of a picture, and masking it
+// there would only break the picture. A sealed result has no screenshots left.
+func detachPictures(tree any) func(masked map[string]any) {
+	pictures := func(fields map[string]any) []any {
+		if fields["node_type"] != string(spi.KindBrowser) {
+			return nil
+		}
+		shots, _ := fields["screenshots"].([]any)
+		return shots
+	}
+	fields, _ := tree.(map[string]any)
+	shots := pictures(fields)
+	data := make([]any, len(shots))
+	for i, shot := range shots {
+		if picture, ok := shot.(map[string]any); ok {
+			data[i] = picture["data"]
+			delete(picture, "data")
+		}
+	}
+	return func(masked map[string]any) {
+		for i, shot := range pictures(masked) {
+			if picture, ok := shot.(map[string]any); ok && data[i] != nil {
+				picture["data"] = data[i]
+			}
+		}
+	}
 }
 
 // stringsOnly is set masking string leaves only, never a number.

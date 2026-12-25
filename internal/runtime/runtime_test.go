@@ -257,7 +257,7 @@ func TestRejectedLeaseStopsTheRunBeforeItsNextRequest(t *testing.T) {
 	}
 
 	started := time.Now()
-	outcome, err := RunOne(context.Background(), config, "job-token", uuid.New(), job)
+	outcome, err := RunOne(context.Background(), config, "job-token", uuid.New(), job, nil)
 
 	require.Error(t, err)
 	assert.Equal(t, jobStatusFailed, outcome.Status)
@@ -495,7 +495,7 @@ func TestCompletionOutlastsAControlPlaneBlipAndKeepsHeartbeating(t *testing.T) {
 		Inputs: map[string]any{},
 	}
 
-	outcome, err := RunOne(context.Background(), config, "job-token", uuid.New(), job)
+	outcome, err := RunOne(context.Background(), config, "job-token", uuid.New(), job, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, jobStatusCompleted, outcome.Status)

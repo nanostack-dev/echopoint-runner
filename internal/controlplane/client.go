@@ -33,6 +33,8 @@ type Client struct {
 	backoff    Backoff
 	// bashEnabled adds CapabilityBashNode to every claim.
 	bashEnabled bool
+	// browserEnabled adds CapabilityBrowserNode to every claim.
+	browserEnabled bool
 }
 
 type Config struct {
@@ -43,6 +45,9 @@ type Config struct {
 	// BashEnabled declares CapabilityBashNode on every claim: the runner's
 	// operator enabled the bash node (ECHOPOINT_BASH_ENABLED).
 	BashEnabled bool
+	// BrowserEnabled declares CapabilityBrowserNode on every claim: the runner's
+	// operator enabled the browser node (ECHOPOINT_BROWSER_ENABLED).
+	BrowserEnabled bool
 }
 
 type ClaimNextRequest struct {
@@ -88,6 +93,12 @@ const CapabilityPostgresRollback = "postgres_rollback"
 // is not a property of the build: a claim declares it only when the runner
 // was started with ECHOPOINT_BASH_ENABLED, and Capabilities never lists it.
 const CapabilityBashNode = "bash_node"
+
+// CapabilityBrowserNode declares that this runner's operator enabled the
+// `browser` node, which drives Chromium on the runner's host. Like
+// CapabilityBashNode it is an opt-in (ECHOPOINT_BROWSER_ENABLED), and
+// Capabilities never lists it.
+const CapabilityBrowserNode = "browser_node"
 
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
@@ -197,6 +208,7 @@ func NewRunnerClient(config Config) *Client {
 	headers.Set("X-Organization-Id", config.OrganizationID)
 	client := newClient(config.BaseURL, config.RequestTimeout, headers)
 	client.bashEnabled = config.BashEnabled
+	client.browserEnabled = config.BrowserEnabled
 	return client
 }
 
@@ -268,12 +280,14 @@ func newTransport(liveness Liveness) *http.Transport {
 	return transport
 }
 
-// claimCapabilities is Capabilities plus CapabilityBashNode when the operator
-// enabled the bash node.
+// claimCapabilities is Capabilities plus the nodes that the operator enabled.
 func (c *Client) claimCapabilities() []string {
 	capabilities := Capabilities()
 	if c.bashEnabled {
 		capabilities = append(capabilities, CapabilityBashNode)
+	}
+	if c.browserEnabled {
+		capabilities = append(capabilities, CapabilityBrowserNode)
 	}
 	return capabilities
 }

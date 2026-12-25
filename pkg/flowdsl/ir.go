@@ -128,6 +128,10 @@ const (
 	// enabled it.
 	kindBash = "bash"
 
+	// kindBrowser runs steps in Chromium on a self-hosted runner whose operator
+	// enabled it.
+	kindBrowser = "browser"
+
 	// kindIntegration is a request or webhook_wait node that an integration fills at launch.
 	kindIntegration = "integration"
 )
@@ -136,7 +140,7 @@ const (
 // set_variable node.
 var kindKeys = []string{
 	"request", kindModule, "delay", "set", "assert", "branch", "poll", "loop", "webhook_wait", kindEmail,
-	"sse", kindIntegration, kindPostgres, kindRedis, kindBash, kindInput, kindOutput,
+	"sse", kindIntegration, kindPostgres, kindRedis, kindBash, kindBrowser, kindInput, kindOutput,
 }
 
 func canonicalKind(key string) string {
@@ -148,6 +152,7 @@ func canonicalKind(key string) string {
 
 type graph struct {
 	path        string
+	source      []byte // the whole file, for the reader of browser steps
 	inline      bool
 	line        int
 	name        string
@@ -235,6 +240,7 @@ type dslNode struct {
 	integ   *integSpec
 	db      *dbSpec
 	bash    *bashSpec
+	browser *browserSpec
 	input   *inputSpec
 	output  *outputSpec
 }

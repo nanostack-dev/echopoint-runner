@@ -29,7 +29,9 @@ type Runtime struct {
 	sem chan struct{}
 	// responseBudget is shared by every Job this runtime runs.
 	responseBudget *node.ResponseBudget
-	requestPacer   *httpcall.Pacer
+	// browsers runs browser nodes; nil when the operator did not enable them.
+	browsers     *node.BrowserHost
+	requestPacer *httpcall.Pacer
 
 	activeMu   sync.RWMutex
 	active     map[uuid.UUID]*activeJob
@@ -48,14 +50,19 @@ type activeJob struct {
 
 var errLeaseRejected = errors.New("runner Job lease was rejected")
 
-func New(config configpkg.Config) *Runtime {
-	return newRuntime(config, controlplane.NewRunnerClient(controlplane.Config{
+// New builds the long-lived runtime. browsers is nil on a runner whose operator
+// did not enable browser nodes; otherwise every claim declares the capability.
+func New(config configpkg.Config, browsers *node.BrowserHost) *Runtime {
+	r := newRuntime(config, controlplane.NewRunnerClient(controlplane.Config{
 		BaseURL:        config.BaseURL,
 		OrganizationID: config.OrganizationID,
 		RunnerAPIKey:   config.RunnerAPIKey,
 		RequestTimeout: config.RequestTimeout,
 		BashEnabled:    config.BashEnabled,
+		BrowserEnabled: browsers != nil,
 	}))
+	r.browsers = browsers
+	return r
 }
 
 func newRuntime(config configpkg.Config, client *controlplane.Client) *Runtime {
@@ -84,6 +91,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		Int("ms_between_requests", r.config.MsBetweenRequests).
 		Int64("max_buffered_response_bytes", r.config.MaxBufferedResponseBytes).
 		Bool("bash_enabled", r.config.BashEnabled).
+		Bool("browser_enabled", r.browsers != nil).
 		Msg("starting runner runtime")
 
 	heartbeatDone := make(chan error, 1)
@@ -222,8 +230,10 @@ func RunOne(
 	jobToken string,
 	bootID uuid.UUID,
 	job *controlplane.ClaimedJob,
+	browsers *node.BrowserHost,
 ) (Outcome, error) {
 	r := newRuntime(config, controlplane.NewJobClient(config.BaseURL, jobToken, config.RequestTimeout))
+	r.browsers = browsers
 	r.bootID = bootID
 	if job.JobToken == "" {
 		job.JobToken = jobToken
@@ -270,6 +280,7 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 		runner.WithMaxResponseBytes(r.config.MaxResponseBytes),
 		runner.WithResponseBudget(r.responseBudget),
 		runner.WithBashEnabled(r.config.BashEnabled),
+		runner.WithBrowsers(r.browsers),
 		runner.WithHTTPCallObserver(callLogger(r.config.OrganizationID, active.job)),
 	)
 	if execErr != nil {

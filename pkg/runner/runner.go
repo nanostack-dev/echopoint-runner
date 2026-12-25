@@ -36,6 +36,9 @@ type Options struct {
 	// BashEnabled lets the run's bash nodes run. Off, they fail with
 	// node.BashNotEnabledCode.
 	BashEnabled bool
+	// Browsers runs the run's browser nodes. Nil, they fail with
+	// node.BrowserNotEnabledCode.
+	Browsers *node.BrowserHost
 	// HTTPCallObserver receives every outbound HTTP call of the run.
 	HTTPCallObserver httpcall.Observer
 }
@@ -106,6 +109,14 @@ func WithBashEnabled(enabled bool) Option {
 	return func(o *Options) { o.BashEnabled = enabled }
 }
 
+// WithBrowsers lets the run's `browser` nodes start Chromium on this host.
+// Without it, or with nil, a browser node fails with node.BrowserNotEnabledCode.
+// Only a runner whose operator opted in sets it: the self-hosted runtime passes
+// the host it built from ECHOPOINT_BROWSER_ENABLED.
+func WithBrowsers(host *node.BrowserHost) Option {
+	return func(o *Options) { o.Browsers = host }
+}
+
 // WithHTTPCallObserver reports every outbound HTTP call the run's nodes send
 // (redirects, retries and nested flows included) to observer when the call
 // finishes. A Cloud worker logs them so the targets of a run can be audited.
@@ -142,6 +153,7 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 	ctx = node.WithMaxResponseBytes(ctx, options.MaxResponseBytes)
 	ctx = node.WithResponseBudget(ctx, options.ResponseBudget)
 	ctx = node.WithBashEnabled(ctx, options.BashEnabled)
+	ctx = node.WithBrowsers(ctx, options.Browsers)
 	if observer := options.HTTPCallObserver; observer != nil {
 		ctx = httpcall.WithObserver(ctx, func(call httpcall.Event) {
 			// A host or path template can hold a secret value, as in a result.

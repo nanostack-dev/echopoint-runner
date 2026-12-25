@@ -265,6 +265,29 @@ func TestRun_MasksASecretOutputTooShortToMaskByValueByName(t *testing.T) {
 	}
 }
 
+// The message of a failed assertion quotes what it compared. A short secret output cannot
+// be masked there by value.
+func TestRun_LeavesAShortSecretOutputOutOfTheMessageOfAnAssertion(t *testing.T) {
+	server := pinServer(t)
+	flowDef := parseFlow(t, `{"name":"pin","nodes":[
+		{"id":"mint","type":"request","data":{"method":"POST","url":"{{baseURL}}/token"},
+		 "assertions":[{"extractor_type":"json_path","extractor_data":{"path":"$.pin"},
+			"operator_type":"equals","operator_data":{"value":"other"}}],
+		 "outputs":[{"name":"pin","secret":true,"extractor":{"type":"json_path","path":"$.pin"}}]}
+	],"edges":[]}`, "baseURL")
+	logs := captureLogs(t)
+
+	result, err := runner.Run(flowDef, map[string]any{"baseURL": server.URL})
+	if spi.ErrorCode(err) != "ASSERTION_FAILED" || !strings.Contains(err.Error(), "assertion 1 failed: ") {
+		t.Fatalf("the assertion should fail with its position, got %v", err)
+	}
+	for _, reported := range []string{err.Error(), encodeJSON(t, result), logs.String()} {
+		if strings.Contains(reported, shortPin) {
+			t.Errorf("the pin leaked: %s", reported)
+		}
+	}
+}
+
 // A body flagged secret has leaves like "ok" that other nodes report too. Only
 // its long leaves are masked by value, so those reports stay readable.
 func TestRun_KeepsShortLeavesOfASecretBodyReadableInOtherNodes(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	runnerruntime "github.com/nanostack-dev/echopoint-runner/internal/runtime"
 	"github.com/nanostack-dev/echopoint-runner/pkg/ephemeral"
 	"github.com/nanostack-dev/echopoint-runner/pkg/netdial"
+	"github.com/nanostack-dev/echopoint-runner/pkg/node"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
@@ -102,7 +103,13 @@ func runLongLivedRunner() error {
 		}()
 	}
 
-	runtime := runnerruntime.New(configValue)
+	browsers, err := startBrowsers(ctx, configValue)
+	if err != nil {
+		log.Error().Err(err).Msg("browser nodes are enabled, but the browser does not work")
+		return errServeFailed
+	}
+
+	runtime := runnerruntime.New(configValue, browsers)
 	log.Info().
 		Str("runner_id", configValue.RunnerID).
 		Str("boot_id", runtime.BootID().String()).
@@ -119,6 +126,26 @@ func runLongLivedRunner() error {
 
 	log.Info().Msg("runner stopped")
 	return nil
+}
+
+// startBrowsers checks that Chromium starts, before the runner declares that it
+// runs browser nodes. It returns nil when the operator did not enable them.
+func startBrowsers(ctx context.Context, configValue config.Config) (*node.BrowserHost, error) {
+	if !configValue.BrowserEnabled {
+		return nil, nil //nolint:nilnil // no browsers is the default, not an error
+	}
+	host, err := node.NewBrowserHost(ctx, node.BrowserOptions{
+		Executable:    configValue.BrowserPath,
+		MaxConcurrent: configValue.BrowserMaxConcurrent,
+		Network:       configValue.BrowserNetwork,
+		Sandbox:       configValue.BrowserSandbox,
+	})
+	if err != nil {
+		return nil, err
+	}
+	log.Info().Str("browser", host.Version()).Str("network", configValue.BrowserNetwork).
+		Int("max_concurrent", configValue.BrowserMaxConcurrent).Msg("browser nodes enabled")
+	return host, nil
 }
 
 // joinTailnet joins the Tailscale tailnet the ECHOPOINT_TAILSCALE_* variables

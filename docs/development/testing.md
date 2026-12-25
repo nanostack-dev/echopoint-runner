@@ -44,6 +44,17 @@ and deployment remain restricted by their existing workflow conditions.
 go test ./pkg/node ./pkg/runner -run Bash -count=1
 ```
 
+## Browser node
+
+The browser tests start a real Chromium. Without one they skip, except in CI (`CI` set), where they fail. Install the build that saltimbanque pins with:
+
+```sh
+go run github.com/nanostack-dev/saltimbanque/cmd/saltimbanque install
+go test ./pkg/node ./pkg/runner -run Browser -count=1
+```
+
+The contract test validates a claim with `browser_node` declared too, so it fails until the prod API serves that `RunnerCapability` value.
+
 ## Database nodes
 
 Unit tests in `pkg/node` (`database_nodes_test.go`) and `pkg/runner` (`database_redaction_test.go`) need no Docker. The integration tests ([`it/postgres_node_test.go`](../../it/postgres_node_test.go), [`it/redis_node_test.go`](../../it/redis_node_test.go)) run flows through `runner.Run` against containers started by [`it/shared/database_containers.go`](../../it/shared/database_containers.go). To run the core write, read and read-only scenarios against a server of your own too, set `ECHOPOINT_TEST_POSTGRES_URL` or `ECHOPOINT_TEST_REDIS_URL` (a connection URL with write access); the tests create a table or keys named `echopoint_runner_it_<random>` and remove them. Both tests skip when the variable is unset.

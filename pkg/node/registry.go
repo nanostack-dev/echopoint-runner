@@ -74,6 +74,7 @@ func init() {
 	registerContractNodeKinds()
 	registerDatabaseNodeKinds()
 	registerBashNodeKind()
+	registerBrowserNodeKind()
 }
 
 // registerCoreNodeKinds registers the original primitive node kinds.
@@ -194,6 +195,17 @@ func registerBashNodeKind() {
 		func(data []byte) (AnyNode, error) { return decodeNode(data, &BashNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &BashExecutionResult{BaseExecutionResult: base}
+		},
+	)
+}
+
+// registerBrowserNodeKind registers the node that drives Chromium on a
+// self-hosted runner whose operator enabled it.
+func registerBrowserNodeKind() {
+	RegisterNodeKind(spi.KindBrowser,
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &BrowserNode{}) },
+		func(base spi.BaseExecutionResult) spi.AnyResult {
+			return &BrowserExecutionResult{BaseExecutionResult: base}
 		},
 	)
 }
