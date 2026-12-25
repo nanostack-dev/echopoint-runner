@@ -394,3 +394,35 @@ func wireErrorCode(t *testing.T, res spi.AnyResult) string {
 	require.NoError(t, json.Unmarshal(encoded, &wire))
 	return wire.ErrorCode
 }
+
+func TestContractNodes_ReportAnInvalidValueOnce(t *testing.T) {
+	const want = `property "email" must be a valid email address`
+	input := &node.InputNode{Data: node.InputData{Properties: map[string]node.InputProperty{
+		"email": {Type: "string", Format: "email"},
+	}}}
+	output := &node.OutputNode{Data: node.OutputData{Properties: map[string]node.OutputProperty{
+		"email": {Type: "string", Format: "email", Value: "nope"},
+	}}}
+
+	_, inputErr := input.Execute(spi.ExecutionContext{FlowInputs: map[string]any{"email": "nope"}})
+	_, outputErr := output.Execute(spi.ExecutionContext{})
+
+	require.EqualError(t, inputErr, want)
+	require.EqualError(t, outputErr, want)
+}
+
+func TestContractNodes_ReadAPropertyWhoseNameHasSurroundingSpaces(t *testing.T) {
+	output := &node.OutputNode{Data: node.OutputData{Properties: map[string]node.OutputProperty{
+		" total ": {Value: "x"},
+	}}}
+	result, err := output.Execute(spi.ExecutionContext{})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"total": "x"}, result.GetOutputs())
+
+	input := &node.InputNode{Data: node.InputData{Properties: map[string]node.InputProperty{
+		" plan ": {Type: "string", Default: "pro"},
+	}}}
+	result, err = input.Execute(spi.ExecutionContext{})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"plan": "pro"}, result.GetOutputs())
+}

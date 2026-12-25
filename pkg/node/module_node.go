@@ -84,7 +84,7 @@ func (n *ModuleNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		return n.createErrorResult(ctx.Inputs, flowID, resolveErr, startTime, nil), resolveErr
 	}
 
-	moduleInputs, err := n.resolveModuleInputs(ctx.Inputs)
+	moduleInputs, err := n.resolveModuleInputs(ctx)
 	if err != nil {
 		return n.createErrorResult(ctx.Inputs, flowID, err, startTime, nil), err
 	}
@@ -129,8 +129,8 @@ func (n *ModuleNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	}, nil
 }
 
-func (n *ModuleNode) resolveModuleInputs(parentInputs map[string]any) (map[string]any, error) {
-	resolver := NewTemplateResolver(parentInputs)
+func (n *ModuleNode) resolveModuleInputs(ctx spi.ExecutionContext) (map[string]any, error) {
+	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)
 	resolved := make(map[string]any, len(n.Data.InputBindings))
 	for key, value := range n.Data.InputBindings {
 		trimmedKey := strings.TrimSpace(key)

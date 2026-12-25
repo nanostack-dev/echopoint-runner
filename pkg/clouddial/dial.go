@@ -211,11 +211,36 @@ func dialChecked(ctx context.Context, dialer *net.Dialer, network, addr string) 
 	if err != nil {
 		return nil, err
 	}
-	ip, err := pick(network, ips)
-	if err != nil {
-		return nil, err
+	return dialFirst(ctx, dialer, network, port, ips)
+}
+
+// dialFirst connects to the first of the checked addresses that answers. Like
+// net.Dialer, it gives each address an equal share of the time left and
+// returns the first error when none answers.
+func dialFirst(
+	ctx context.Context, dialer *net.Dialer, network, port string, ips []netip.Addr,
+) (net.Conn, error) {
+	ips = ofFamily(network, ips)
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("cloud dial found no %s address", network)
 	}
-	return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+	deadline := time.Now().Add(dialer.Timeout)
+	attempt := *dialer
+	var firstErr error
+	for i, ip := range ips {
+		attempt.Timeout = time.Until(deadline) / time.Duration(len(ips)-i)
+		conn, err := attempt.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, firstErr
 }
 
 func hostIPs(ctx context.Context, host string) ([]netip.Addr, error) {
@@ -235,18 +260,17 @@ func hostIPs(ctx context.Context, host string) ([]netip.Addr, error) {
 	return ips, nil
 }
 
-func pick(network string, ips []netip.Addr) (netip.Addr, error) {
+// ofFamily returns the addresses network can dial: tcp4 and tcp6 take one family.
+func ofFamily(network string, ips []netip.Addr) []netip.Addr {
+	var kept []netip.Addr
 	for _, ip := range ips {
 		ip = ip.Unmap()
-		if network == "tcp4" && !ip.Is4() {
+		if (network == "tcp4" && !ip.Is4()) || (network == "tcp6" && !ip.Is6()) {
 			continue
 		}
-		if network == "tcp6" && !ip.Is6() {
-			continue
-		}
-		return ip, nil
+		kept = append(kept, ip)
 	}
-	return netip.Addr{}, fmt.Errorf("cloud dial found no %s address", network)
+	return kept
 }
 
 func cloneDefaultTransport() *http.Transport {

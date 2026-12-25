@@ -96,3 +96,32 @@ func TestANegativeCountDoesNotPanic(t *testing.T) {
 		}
 	}
 }
+
+func TestACountAboveTheMaximumIsLimited(t *testing.T) {
+	const maxCount = 100_000
+	c := dynamicvars.New("exec-large-count")
+	for _, name := range []string{"digits", "letters", "string"} {
+		for arg, want := range map[string]int{"99999": 99_999, "100001": maxCount, "9000000000000000000": maxCount} {
+			value, err := c.Resolve(name, []string{arg})
+			if err != nil {
+				t.Fatalf("%s:%s: %v", name, arg, err)
+			}
+			if got := len(value); got != want {
+				t.Errorf("%s:%s gave %d, want %d", name, arg, got, want)
+			}
+		}
+	}
+	// A generated word can hold a space, so the number of words is a lower bound.
+	for name, separator := range map[string]string{"words": " ", "slug": "-"} {
+		value, err := c.Resolve(name, []string{"9000000000000000000"})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.Count(value, separator) + 1; got < maxCount || got > 2*maxCount {
+			t.Errorf("%s gave %d words, want about %d", name, got, maxCount)
+		}
+	}
+	if _, err := c.Resolve("sentence", []string{"9000000000000000000"}); err != nil {
+		t.Errorf("sentence: %v", err)
+	}
+}

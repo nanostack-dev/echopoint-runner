@@ -7,6 +7,7 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/nanostack-dev/echopoint-runner/pkg/dynamicvars"
 	"github.com/nanostack-dev/echopoint-runner/pkg/extractors"
 	node "github.com/nanostack-dev/echopoint-runner/pkg/node"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
@@ -490,4 +491,21 @@ func TestLoopNode_DecodeViaUnmarshalNode(t *testing.T) {
 
 	assert.Equal(t, []string{"prev.ids"}, loopNode.InputSchema())
 	assert.Equal(t, []string{"results", "count"}, loopNode.OutputSchema())
+}
+
+func TestLoopNode_ResolvesDynamicVariablesInItems(t *testing.T) {
+	exec := &fakeModuleExecutor{result: cannedResult(nil)}
+	dynamics := dynamicvars.New("exec-loop")
+	runID, err := dynamics.Resolve("runId", nil)
+	require.NoError(t, err)
+
+	for _, items := range []any{[]any{"user-{{$runId}}"}, "user-{{$runId}}"} {
+		exec.calls = nil
+		n := newLoopNode(t, node.LoopData{Items: items, Body: json.RawMessage(iterBody)})
+		_, err = n.Execute(spi.ExecutionContext{ModuleExecutor: exec, DynamicVars: dynamics})
+
+		require.NoError(t, err)
+		require.Len(t, exec.calls, 1)
+		assert.Equal(t, "user-"+runID, exec.calls[0].inputs["item"])
+	}
 }

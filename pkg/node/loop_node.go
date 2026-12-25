@@ -134,7 +134,7 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		return n.createErrorResult(ctx.Inputs, err, startTime, 0), err
 	}
 
-	items, err := n.resolveItems(ctx.Inputs)
+	items, err := n.resolveItems(ctx)
 	if err != nil {
 		return n.createErrorResult(ctx.Inputs, err, startTime, 0), err
 	}
@@ -223,14 +223,14 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 // referenced array keeps its type instead of being interpolated into a string.
 // Any other non-null value is one item: a json_path wildcard that matches a
 // single element yields that element rather than a one-element array.
-func (n *LoopNode) resolveItems(inputs map[string]any) ([]any, error) {
+func (n *LoopNode) resolveItems(ctx spi.ExecutionContext) ([]any, error) {
 	items := n.Data.Items
 	if template, ok := items.(string); ok {
 		if match := singleVariablePattern.FindStringSubmatch(strings.TrimSpace(template)); match != nil {
 			items = "{{{" + match[1] + "}}}"
 		}
 	}
-	resolver := NewTemplateResolver(inputs)
+	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)
 	resolved, err := resolver.Resolve(items)
 	if err != nil {
 		return nil, fmt.Errorf("resolve loop items: %w", err)

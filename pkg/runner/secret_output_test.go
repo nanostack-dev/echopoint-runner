@@ -375,3 +375,34 @@ func TestRun_MasksANumericSecretOutputInEveryReport(t *testing.T) {
 		t.Errorf("the consumer should send the real number, server received %q", got)
 	}
 }
+
+// The code of an email is too short to mask by value, so every output that
+// carries the message is masked in final_outputs too.
+func TestRun_MasksTheMessageOfAnEmailWaitWithAShortSecretInFinalOutputs(t *testing.T) {
+	inbox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[{"id":"msg-1","subject":"PIN 4829","text":"Your PIN is 4829",` +
+			`"html":"<p>Your PIN is 4829</p>","received_at":"2026-11-08T12:00:00Z"}],"count":1,"total":1}`))
+	}))
+	t.Cleanup(inbox.Close)
+	flowDef := parseFlow(t, `{"name":"pin mail","nodes":[
+		{"id":"verify","type":"email_wait","data":{"timeout_ms":2000,"code_pattern":"\\b\\d{4}\\b"},
+		 "outputs":[{"name":"code","secret":true,"extractor":{"type":"json_path","path":"$.code"}}]}
+	],"edges":[]}`)
+
+	result, err := runner.Run(flowDef, map[string]any{"inbox.messages_url": inbox.URL},
+		runner.WithContext(spi.WithJobToken(t.Context(), "tok")))
+	if err != nil || !result.Success {
+		t.Fatalf("flow should succeed, err=%v", err)
+	}
+
+	if encoded := encodeJSON(t, result); strings.Contains(encoded, "4829") {
+		t.Errorf("the report leaked the code: %s", encoded)
+	}
+	if got := result.FinalOutputs["verify.text"]; got != redact.Mask {
+		t.Errorf("final_outputs should mask the message text, got %v", got)
+	}
+	if got := result.FinalOutputs["verify.id"]; got != "msg-1" {
+		t.Errorf("final_outputs should keep the message id, got %v", got)
+	}
+}

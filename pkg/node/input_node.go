@@ -82,6 +82,21 @@ func (n *InputNode) OutputSchema() []string {
 	return keys
 }
 
+// declaredProperty returns the property OutputSchema lists as name, whose key
+// can have spaces around it.
+func declaredProperty[P any](properties map[string]P, name string) P {
+	if prop, ok := properties[name]; ok {
+		return prop
+	}
+	for key, prop := range properties {
+		if strings.TrimSpace(key) == name {
+			return prop
+		}
+	}
+	var none P
+	return none
+}
+
 func (n *InputNode) isRequired(name string, prop InputProperty) bool {
 	return prop.Required || slices.Contains(n.Data.Required, name)
 }
@@ -92,7 +107,7 @@ func (n *InputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	outputs := make(map[string]any, len(keys))
 
 	for _, name := range keys {
-		prop := n.Data.Properties[name]
+		prop := declaredProperty(n.Data.Properties, name)
 		val, present := ctx.FlowInputs[name]
 		if !present || val == nil {
 			if prop.Default != nil {
@@ -111,7 +126,7 @@ func (n *InputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		if present && val != nil {
 			constraint := schemaConstraint{Type: prop.Type, Format: prop.Format, Enum: prop.Enum}
 			if err := validateSchemaProperty(name, val, constraint); err != nil {
-				userErr := spi.NewUserError("INPUT_INVALID", err.Error(), err)
+				userErr := spi.NewUserError("INPUT_INVALID", err.Error(), nil)
 				return n.createErrorResult(ctx.Inputs, userErr, startTime), userErr
 			}
 			if prop.Secret {
