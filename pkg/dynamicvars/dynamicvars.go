@@ -39,6 +39,9 @@ const (
 const (
 	seedHashByteCount = 8
 	runIDByteLen      = 6
+
+	// maxCount is the most digits, letters, characters or words one variable generates.
+	maxCount = 100_000
 )
 
 // Context holds the per-execution generator state.
@@ -122,10 +125,9 @@ func argInt(args []string, idx, def int) int {
 	return def
 }
 
-// argCount reads the count, the first argument. A negative count is treated as zero, so it
-// cannot reach make or strings.Repeat and panic.
+// argCount reads the count, the first argument, limited to 0..maxCount.
 func argCount(args []string, def int) int {
-	return max(argInt(args, 0, def), 0)
+	return min(max(argInt(args, 0, def), 0), maxCount)
 }
 
 func argFloat(args []string, idx int, def float64) float64 {
@@ -334,7 +336,7 @@ var registry = map[string]Entry{
 	// ---- text / primitives ----
 	"word": {Category: catText, Desc: "A single word.", Example: "{{$word}}",
 		gen: func(c *Context, _ []string) (string, error) { return c.faker.Word(), nil }},
-	"words": {Category: catText, Desc: "N words (default 3).", Example: "{{$words:5}}",
+	"words": {Category: catText, Desc: "N words (default 3, at most 100000).", Example: "{{$words:5}}",
 		gen: func(c *Context, args []string) (string, error) {
 			n := argCount(args, 3)
 			parts := make([]string, n)
@@ -351,7 +353,7 @@ var registry = map[string]Entry{
 	},
 	"slug": {
 		Category: catText,
-		Desc:     "A kebab-case slug of N words (default 3).",
+		Desc:     "A kebab-case slug of N words (default 3, at most 100000).",
 		Example:  "{{$slug:2}}",
 		gen: func(c *Context, args []string) (string, error) {
 			n := argCount(args, 3)
@@ -389,17 +391,17 @@ var registry = map[string]Entry{
 	},
 	"bool": {Category: catPrimitive, Desc: "true or false.", Example: "{{$bool}}",
 		gen: func(c *Context, _ []string) (string, error) { return strconv.FormatBool(c.faker.Bool()), nil }},
-	"digits": {Category: catPrimitive, Desc: "N digits (default 6).", Example: "{{$digits:4}}",
+	"digits": {Category: catPrimitive, Desc: "N digits (default 6, at most 100000).", Example: "{{$digits:4}}",
 		gen: func(c *Context, args []string) (string, error) {
 			return c.faker.DigitN(uint(argCount(args, 6))), nil
 		}},
-	"letters": {Category: catPrimitive, Desc: "N letters (default 8).", Example: "{{$letters:10}}",
+	"letters": {Category: catPrimitive, Desc: "N letters (default 8, at most 100000).", Example: "{{$letters:10}}",
 		gen: func(c *Context, args []string) (string, error) {
 			return c.faker.LetterN(uint(argCount(args, 8))), nil
 		}},
 	"string": {
 		Category: catPrimitive,
-		Desc:     "N-char alphanumeric (default 16).",
+		Desc:     "N-char alphanumeric (default 16, at most 100000).",
 		Example:  "{{$string:12}}",
 		gen: func(c *Context, args []string) (string, error) {
 			return c.faker.Lexify(strings.Repeat("?", argCount(args, 16))), nil

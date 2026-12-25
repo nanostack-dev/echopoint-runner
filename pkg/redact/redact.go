@@ -489,21 +489,13 @@ func keptWhenSealed(field string) bool {
 	return false
 }
 
-// sealedEmailOutput reports the outputs of an email wait that carry the message
-// body or values read from it. A withheld value of that node came from the
-// message, so each of them can hold it.
-func sealedEmailOutput(name string) bool {
-	switch name {
-	case "subject", "text", "html", "links", "first_link", "code":
-		return true
+// sealedOutputs names the outputs of a node that carry what it read: the
+// message of an email wait, or what a statement, command or shell returned. A
+// withheld value of that node came from it, so each of them can hold it.
+func sealedOutputs(kind spi.Kind) []string {
+	if kind == spi.KindEmailWait {
+		return []string{"subject", "text", "html", "links", "first_link", "code"}
 	}
-	return false
-}
-
-// sealedDatabaseOutputs names the outputs of a database or bash node that carry
-// what the statement, command or shell printed: a withheld value of that node
-// came from it.
-func sealedDatabaseOutputs(kind spi.Kind) []string {
 	if kind == spi.KindPostgres {
 		return []string{"rows"}
 	}
@@ -516,24 +508,15 @@ func sealedDatabaseOutputs(kind spi.Kind) []string {
 	return nil
 }
 
-// maskEmailOutputs masks the body-carrying outputs of a sealed email wait and
-// the returned data of a sealed database node.
-func maskEmailOutputs(fields map[string]any) {
+// maskSealedOutputs masks the outputs of a sealed node that carry what it read.
+func maskSealedOutputs(fields map[string]any) {
 	kind := spi.Kind(fmt.Sprint(fields["node_type"]))
 	outputs, ok := fields["outputs"].(map[string]any)
 	if !ok {
 		return
 	}
-	for _, name := range sealedDatabaseOutputs(kind) {
+	for _, name := range sealedOutputs(kind) {
 		if _, present := outputs[name]; present {
-			outputs[name] = Mask
-		}
-	}
-	if kind != spi.KindEmailWait {
-		return
-	}
-	for name := range outputs {
-		if sealedEmailOutput(name) {
 			outputs[name] = Mask
 		}
 	}
@@ -558,7 +541,7 @@ func (set *secretSet) seal(fields map[string]any) {
 		}
 	}
 	set.maskOutputsByName(nodeID, fields["outputs"])
-	maskEmailOutputs(fields)
+	maskSealedOutputs(fields)
 	maskComparedValues(fields["assertion_results"])
 }
 

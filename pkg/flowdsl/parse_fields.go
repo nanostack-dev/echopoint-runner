@@ -175,11 +175,12 @@ func (g *graph) takePositive(node *dslNode, m ymap, key string) *int {
 }
 
 func (g *graph) takeMethod(node *dslNode, m ymap) string {
-	if _, ok := m.val["method"]; !ok {
-		g.add(Error, m.line, "node %q needs a method", node.id)
-		return ""
+	line := m.keyLine("method")
+	method := strings.TrimSpace(g.takeString(m, "method"))
+	if method == "" {
+		g.add(Error, line, "node %q needs a method", node.id)
 	}
-	return strings.TrimSpace(g.takeString(m, "method"))
+	return method
 }
 
 func requireString(g *graph, node *dslNode, m ymap, key string) string {

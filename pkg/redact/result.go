@@ -136,7 +136,7 @@ func (r *Redactor) FlowResult(result *spi.FlowExecutionResult) *spi.FlowExecutio
 		masked.ExecutionResults[nodeID] = r.maskResult(set, nodeResult)
 	}
 	masked.FinalOutputs = set.mapValues(result.FinalOutputs)
-	set.maskSealedDatabaseFinalOutputs(result, masked.FinalOutputs)
+	set.maskSealedFinalOutputs(result, masked.FinalOutputs)
 	masked.Error = set.maskError(result.Error)
 	if result.ErrorMsg != nil {
 		maskedMsg := set.text(*result.ErrorMsg)
@@ -186,15 +186,15 @@ func (set *secretSet) stringsOnly() *secretSet {
 	return &copied
 }
 
-// maskSealedDatabaseFinalOutputs masks, in the flow's final outputs, the data a
-// sealed database node returned: the same outputs its own result masks.
-func (set *secretSet) maskSealedDatabaseFinalOutputs(result *spi.FlowExecutionResult, finalOutputs map[string]any) {
+// maskSealedFinalOutputs masks, in the flow's final outputs, what a
+// sealed node read: the same outputs its own result masks.
+func (set *secretSet) maskSealedFinalOutputs(result *spi.FlowExecutionResult, finalOutputs map[string]any) {
 	for nodeID := range set.sealed {
 		nodeResult, found := result.ExecutionResults[nodeID]
 		if !found {
 			continue
 		}
-		for _, name := range sealedDatabaseOutputs(nodeResult.GetNodeType()) {
+		for _, name := range sealedOutputs(nodeResult.GetNodeType()) {
 			if _, present := finalOutputs[nodeID+"."+name]; present {
 				finalOutputs[nodeID+"."+name] = Mask
 			}

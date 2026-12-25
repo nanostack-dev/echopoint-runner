@@ -785,3 +785,64 @@ nodes:
 		t.Fatalf("errors: %v", out.Errors())
 	}
 }
+
+func TestDecompileKeepsTheNewlineAtTheEndOfACheckValue(t *testing.T) {
+	assertRoundTrip(t, []byte(`{
+  "name": "newline",
+  "role": "test",
+  "version": "1.0",
+  "flow_definition": {
+    "name": "newline",
+    "version": "1.0",
+    "edges": [],
+    "nodes": [
+      {
+        "id": "one", "type": "request", "display_name": "one", "run_when": "on_success",
+        "data": {"method": "GET", "url": "{{base}}/csv"},
+        "assertions": [{
+          "extractor_type": "body", "extractor_data": {},
+          "operator_type": "equals", "operator_data": {"value": "a,b\n"}
+        }]
+      },
+      {
+        "id": "many", "type": "request", "display_name": "many", "run_when": "on_success",
+        "data": {"method": "GET", "url": "{{base}}/csv"},
+        "assertions": [
+          {
+            "extractor_type": "body", "extractor_data": {},
+            "operator_type": "ends_with", "operator_data": {"value": "b\r\n"}
+          },
+          {
+            "extractor_type": "body", "extractor_data": {},
+            "operator_type": "contains", "operator_data": {"value": "a"}
+          }
+        ]
+      }
+    ]
+  }
+}`))
+}
+
+// A block scalar always ends with a newline the author did not mean.
+func TestABlockScalarCheckDropsItsLastNewline(t *testing.T) {
+	root := t.TempDir()
+	writeFlow(t, root, "block.flow.yaml", `
+name: block
+nodes:
+  call:
+    request:
+      method: GET
+      url: "{{base}}/x"
+    expect:
+      - |
+        $.name contains bob
+`)
+	out, err := flowdsl.CompileDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Errors()) > 0 {
+		t.Fatalf("errors: %v", out.Errors())
+	}
+	assertCheck(t, nodeByID(t, out.Flows[0].Request, "call"), "$.name", "contains", "bob")
+}

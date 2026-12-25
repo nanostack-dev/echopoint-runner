@@ -29,7 +29,7 @@ func parseExpectNode(n *yaml.Node) ([]wire.CompositeAssertion, error) {
 	}
 	switch n.Kind {
 	case yaml.ScalarNode:
-		one, err := parseExpectLine(n.Value)
+		one, err := parseExpectLine(checkText(n))
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %w", n.Line, err)
 		}
@@ -56,8 +56,8 @@ func parseExpectNode(n *yaml.Node) ([]wire.CompositeAssertion, error) {
 }
 
 func parseExpectItem(n *yaml.Node) (wire.CompositeAssertion, error) {
-	if text, ok := scalar(n); ok {
-		one, err := parseExpectLine(text)
+	if n.Kind == yaml.ScalarNode {
+		one, err := parseExpectLine(checkText(n))
 		if err != nil {
 			return wire.CompositeAssertion{}, fmt.Errorf("line %d: %w", n.Line, err)
 		}
@@ -91,11 +91,19 @@ func parseStatusMapping(n *yaml.Node) (wire.CompositeAssertion, error) {
 	return statusEquals(text), nil
 }
 
+// checkText is the text of a check. A block scalar ends with a newline that is
+// not part of the check. In a quoted scalar the newline is part of the value.
+func checkText(n *yaml.Node) string {
+	if n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+		return strings.TrimRight(n.Value, "\r\n")
+	}
+	return n.Value
+}
+
 func parseExpectLine(line string) (wire.CompositeAssertion, error) {
-	// Trim the left side and a trailing newline only. A value may end with a
-	// space, and TrimSpace would delete it.
+	// Trim the left side only. A value may end with a space or a newline, and
+	// TrimSpace would delete it.
 	text := strings.TrimLeft(line, " \t")
-	text = strings.TrimRight(text, "\r\n")
 	if strings.TrimSpace(text) == "" {
 		return wire.CompositeAssertion{}, fmt.Errorf("empty check")
 	}
