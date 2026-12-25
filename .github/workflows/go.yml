@@ -329,7 +329,7 @@ jobs:
           distribution: goreleaser
           version: '~> v2'
           args: release --clean --snapshot
-      - run: ls -l dist; file dist/*/echopoint-runner*
+      - run: cd cmd/runner && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags='-s -w' -o /tmp/probe . && echo "PROBE $(sha256sum /tmp/probe)"
       - uses: ./.github/actions/go-cache-save
 
   # Auto-deploy on main: dev first, then infra's router promotes to prod when
