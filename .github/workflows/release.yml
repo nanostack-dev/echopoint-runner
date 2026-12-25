@@ -69,7 +69,7 @@ jobs:
 
   goreleaser:
     name: Release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     needs: create-tag
     steps:
       - uses: actions/checkout@v6
