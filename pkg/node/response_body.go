@@ -29,13 +29,18 @@ type responseBody struct {
 // keep bytes in memory, reserved from the context's response budget, and only
 // counts the rest. On error the reservation is already released.
 func readResponseBody(ctx context.Context, resp *http.Response, url string, limit, keep int64) (responseBody, error) {
-	if resp.ContentLength > limit {
+	contentLength := resp.ContentLength
+	if resp.Request != nil && resp.Request.Method == http.MethodHead {
+		// A HEAD answer declares the length a GET would send and has no body.
+		contentLength = 0
+	}
+	if contentLength > limit {
 		return responseBody{}, responseTooLargeError(url, limit)
 	}
 	keep = min(keep, limit)
 	firstRead := unknownLengthFirstRead
-	if resp.ContentLength >= 0 {
-		firstRead = resp.ContentLength
+	if contentLength >= 0 {
+		firstRead = contentLength
 	}
 	reserve := min(keep, firstRead)
 	hold, err := reserveResponseBytes(ctx, reserve)
