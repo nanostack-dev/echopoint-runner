@@ -325,8 +325,13 @@ func (engine *FlowEngine) emptyInputRefs(flowInputs map[string]any) map[string]b
 		if !ok {
 			continue
 		}
+		// A step before the input step can fail or route around it. The flow input
+		// is then read without it, so its null stays an ordinary one.
+		alwaysRuns := engine.nodeEdgeInput[candidate] == 0
 		for _, name := range inputNode.EmptyInputs(flowInputs) {
-			addFlowInput(name)
+			if alwaysRuns {
+				addFlowInput(name)
+			}
 			refs[inputNode.GetID()+"."+name] = true
 		}
 	}

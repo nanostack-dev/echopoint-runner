@@ -454,3 +454,64 @@ func TestRun_OnlyTheEmptyInputOfTheInputStepIsNoText(t *testing.T) {
 		})
 	}
 }
+
+// {{nickname}} reads the flow input, so a step can use it although the input
+// step refused the inputs or did not run. Such a run did not fail on the empty
+// input before it could be left empty, so its null keeps its text.
+func TestRun_ANullFlowInputKeepsItsTextWhenTheInputStepGivesNoValue(t *testing.T) {
+	const send = `{"id":"send","type":"request","run_when":"%s","data":{"method":"DELETE","timeout":5000,
+		"url":"SERVER/orders/{{nickname}}"}}`
+	const input = `{"id":"input","type":"input","data":{"properties":{
+		"nickname":{"type":"string"},"seats":{"type":"integer","required":true}}}}`
+	for name, c := range map[string]struct {
+		definition string
+		inputs     map[string]any
+		errorCode  string
+		want       string
+	}{
+		"another input is missing": {
+			definition: `{"name":"cleanup","nodes":[` + input + `,` + fmt.Sprintf(send, "always") + `],
+				"edges":[{"id":"e1","source":"input","target":"send","type":"success"}]}`,
+			errorCode: "INPUT_REQUIRED", want: "/orders/<nil>",
+		},
+		"another input is not valid": {
+			definition: `{"name":"cleanup","nodes":[` + input + `,` + fmt.Sprintf(send, "always") + `],
+				"edges":[{"id":"e1","source":"input","target":"send","type":"success"}]}`,
+			inputs: map[string]any{"seats": "two"}, errorCode: "INPUT_INVALID", want: "/orders/<nil>",
+		},
+		"a branch goes around the input step": {
+			definition: `{"name":"around","nodes":[{"id":"pick","type":"branch","data":{"target":"x","default":"send","cases":[
+				{"when":{"extractor_type":"body","operator_type":"empty"},"target":"input"}]}},` +
+				input + `,` + fmt.Sprintf(send, "on_success") + `],
+				"edges":[{"id":"e1","source":"pick","target":"input","type":"success"},
+					{"id":"e2","source":"pick","target":"send","type":"success"}]}`,
+			inputs: map[string]any{"seats": 2}, want: "/orders/<nil>",
+		},
+		"the input step gives its values": {
+			definition: `{"name":"cleanup","nodes":[` + input + `,` + fmt.Sprintf(send, "always") + `],
+				"edges":[{"id":"e1","source":"input","target":"send","type":"success"}]}`,
+			inputs: map[string]any{"seats": 2}, want: "/orders/",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var paths []string
+			server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.Path)
+			}))
+			defer server.Close()
+			parsed, err := flow.ParseFromJSONWithOptions([]byte(strings.ReplaceAll(c.definition, "SERVER", server.URL)),
+				flow.ParseOptions{AllowInputNodes: true, AllowUnknownInitialInputs: true})
+			require.NoError(t, err)
+			inputs := map[string]any{"nickname": nil}
+			maps.Copy(inputs, c.inputs)
+
+			_, err = runner.Run(*parsed, inputs)
+			if c.errorCode == "" {
+				require.NoError(t, err)
+			} else {
+				assert.Equal(t, c.errorCode, spi.ErrorCode(err))
+			}
+			assert.Equal(t, []string{c.want}, paths)
+		})
+	}
+}

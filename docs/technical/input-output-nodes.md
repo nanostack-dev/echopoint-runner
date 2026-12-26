@@ -42,7 +42,7 @@ Additional parse-time invariants:
   | Use | Value of the empty input |
   | --- | --- |
   | `{{input.nickname}}` in text, a URL, a header or a query parameter | No text. Every other `null` in text is `<nil>` ([template references](template-references.md#forms)). |
-  | `{{nickname}}`, the flow input itself, also in a loop or poll body | No text when the caller gave `null`. An input that the caller left out is not a flow input, so the step fails, even when the `input` node has a `default` for it. A body cannot read `{{input.nickname}}`: give it the value through the loop's `items`. |
+  | `{{nickname}}`, the flow input itself, also in a loop or poll body | No text when the caller gave `null`, if the `input` node accepts all the inputs and no step comes before it; otherwise `<nil>`. An input that the caller left out is not a flow input, so the step fails, even when the `input` node has a `default` for it. A body cannot read `{{input.nickname}}`: give it the value through the loop's `items`. |
   | `{{{input.nickname}}}` in a body, a database parameter or `set_variable` | `null`. A copy that `set_variable` or an `output` property makes this way is an ordinary `null`, so it is `<nil>` in text; a copy made with `{{input.nickname}}` is empty text. |
   | A condition or an assertion on it | `empty` holds, `not_empty` does not, and `equals ""` holds. |
   | A `module` binding, `{{input.nickname}}` or `{{{input.nickname}}}` alone | `null`: the called function treats the input as left empty, so it applies its own `default` or fails with `INPUT_REQUIRED`. Any other `null` bound with `{{ref}}` is the text `<nil>`. |

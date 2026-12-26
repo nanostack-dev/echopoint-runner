@@ -101,21 +101,42 @@ func (n *InputNode) isRequired(name string, prop InputProperty) bool {
 	return prop.Required || slices.Contains(n.Data.Required, name)
 }
 
-// inputValue returns the given value of an input, else its default, else nil.
-func inputValue(name string, prop InputProperty, flowInputs map[string]any) any {
-	if val := flowInputs[name]; val != nil {
-		return val
+// values returns the outputs the step publishes for flowInputs: each value, its
+// default, or null for an optional input left empty. With an error it returns
+// the values before the one refused.
+func (n *InputNode) values(flowInputs map[string]any) (map[string]any, error) {
+	keys := n.OutputSchema()
+	values := make(map[string]any, len(keys))
+	for _, name := range keys {
+		prop := declaredProperty(n.Data.Properties, name)
+		val := flowInputs[name]
+		if val == nil {
+			val = prop.Default
+		}
+		if val == nil && n.isRequired(name, prop) {
+			return values, spi.NewUserError("INPUT_REQUIRED", fmt.Sprintf("input %q is required", name), nil)
+		}
+		if val != nil {
+			constraint := schemaConstraint{Type: prop.Type, Format: prop.Format, Enum: prop.Enum}
+			if err := validateSchemaProperty(name, val, constraint); err != nil {
+				return values, spi.NewUserError("INPUT_INVALID", err.Error(), nil)
+			}
+		}
+		values[name] = val
 	}
-	return prop.Default
+	return values, nil
 }
 
-// EmptyInputs names the optional inputs that flowInputs leaves empty and that
-// have no default: the ones Execute publishes as null.
+// EmptyInputs names the optional inputs that Execute publishes as null for
+// flowInputs. There are none when it refuses flowInputs, as it publishes nothing.
 func (n *InputNode) EmptyInputs(flowInputs map[string]any) []string {
+	values, err := n.values(flowInputs)
+	if err != nil {
+		return nil
+	}
 	var empty []string
-	for _, name := range n.OutputSchema() {
-		prop := declaredProperty(n.Data.Properties, name)
-		if inputValue(name, prop, flowInputs) == nil && !n.isRequired(name, prop) {
+	for name, val := range values {
+		if val == nil {
 			empty = append(empty, name)
 		}
 	}
@@ -124,33 +145,14 @@ func (n *InputNode) EmptyInputs(flowInputs map[string]any) []string {
 
 func (n *InputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
-	keys := n.OutputSchema()
-	outputs := make(map[string]any, len(keys))
-
-	for _, name := range keys {
-		prop := declaredProperty(n.Data.Properties, name)
-		val := inputValue(name, prop, ctx.FlowInputs)
-		if val == nil && n.isRequired(name, prop) {
-			userErr := spi.NewUserError(
-				"INPUT_REQUIRED",
-				fmt.Sprintf("input %q is required", name),
-				nil,
-			)
-			return n.createErrorResult(ctx.Inputs, userErr, startTime), userErr
+	outputs, err := n.values(ctx.FlowInputs)
+	for name, val := range outputs {
+		if val != nil && declaredProperty(n.Data.Properties, name).Secret {
+			redact.LearnOutput(ctx.Context(), n.GetID(), name, val)
 		}
-		// An optional input left empty is null, so a later step can refer to it.
-		outputs[name] = nil
-		if val != nil {
-			constraint := schemaConstraint{Type: prop.Type, Format: prop.Format, Enum: prop.Enum}
-			if err := validateSchemaProperty(name, val, constraint); err != nil {
-				userErr := spi.NewUserError("INPUT_INVALID", err.Error(), nil)
-				return n.createErrorResult(ctx.Inputs, userErr, startTime), userErr
-			}
-			if prop.Secret {
-				redact.LearnOutput(ctx.Context(), n.GetID(), name, val)
-			}
-			outputs[name] = val
-		}
+	}
+	if err != nil {
+		return n.createErrorResult(ctx.Inputs, err, startTime), err
 	}
 
 	return &InputExecutionResult{
