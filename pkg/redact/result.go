@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
@@ -107,6 +108,7 @@ func (set *secretSet) encodeMasked(result spi.AnyResult, base spi.BaseExecutionR
 func (set *secretSet) maskResultTree(tree any) any {
 	identity := identityFields(tree)
 	calls := detachHTTPCalls(tree)
+	reattachBrowserFields := detachBrowserFields(tree)
 	masked := set.mask(tree)
 	fields, ok := masked.(map[string]any)
 	if !ok {
@@ -120,6 +122,7 @@ func (set *secretSet) maskResultTree(tree any) any {
 	if calls != nil {
 		fields["http_calls"] = set.stringsOnly().mask(calls)
 	}
+	reattachBrowserFields(fields)
 	return fields
 }
 
@@ -136,7 +139,7 @@ func (r *Redactor) FlowResult(result *spi.FlowExecutionResult) *spi.FlowExecutio
 		masked.ExecutionResults[nodeID] = r.maskResult(set, nodeResult)
 	}
 	masked.FinalOutputs = set.mapValues(result.FinalOutputs)
-	set.maskSealedDatabaseFinalOutputs(result, masked.FinalOutputs)
+	set.maskSealedFinalOutputs(result, masked.FinalOutputs)
 	masked.Error = set.maskError(result.Error)
 	if result.ErrorMsg != nil {
 		maskedMsg := set.text(*result.ErrorMsg)
@@ -156,7 +159,7 @@ func identityFields(tree any) map[string]any {
 	}
 	names := []string{
 		"node_id", "node_type", "run_when", "error_code", "executed_at",
-		"duration_ms", "response_status_code", "attempts", "iterations", "event_count", "delay_ms",
+		durationField, "response_status_code", "attempts", "iterations", "event_count", "delay_ms",
 	}
 	identity := make(map[string]any, len(names))
 	for _, name := range names {
@@ -179,6 +182,67 @@ func detachHTTPCalls(tree any) any {
 	return calls
 }
 
+const (
+	durationField = "duration_ms"
+	stepField     = "step"
+)
+
+// browserLists are the lists in a browser node's result, and the fields of their entries
+// that the runner writes itself: positions, sizes, words of a fixed set and the bytes of
+// its pictures. What a page or a flow wrote is not among them.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var browserLists = map[string][]string{
+	"steps":       {"index", "verb", "status", durationField},
+	"screenshots": {stepField, "content_type", "width", "height", "data", "omitted"},
+	"pages":       {stepField},
+	"dialogs":     {stepField, "type", "answer"},
+	"downloads":   {stepField, "bytes"},
+}
+
+// detachBrowserFields removes the fields of browserLists from a browser node's result, and
+// returns a function that puts them back. A short secret can occur in them by chance:
+// "pass" in the status of a step, "1280" as a width, "AQI" in the base64 text of a picture.
+// Masking it there would only break the report. A sealed result has none of the lists left.
+func detachBrowserFields(tree any) func(masked map[string]any) {
+	fields, _ := tree.(map[string]any)
+	if fields["node_type"] != string(spi.KindBrowser) {
+		return func(map[string]any) {}
+	}
+	detached := map[string][]map[string]any{}
+	for list, names := range browserLists {
+		for _, entry := range objects(fields[list]) {
+			own := map[string]any{}
+			for _, name := range names {
+				if value, present := entry[name]; present {
+					own[name] = value
+					delete(entry, name)
+				}
+			}
+			detached[list] = append(detached[list], own)
+		}
+	}
+	return func(masked map[string]any) {
+		for list, own := range detached {
+			for i, entry := range objects(masked[list]) {
+				maps.Copy(entry, own[i])
+			}
+		}
+	}
+}
+
+// objects returns the objects of a list in a JSON tree.
+func objects(list any) []map[string]any {
+	entries, _ := list.([]any)
+	out := make([]map[string]any, 0, len(entries))
+	for _, entry := range entries {
+		if fields, ok := entry.(map[string]any); ok {
+			out = append(out, fields)
+		}
+	}
+	return out
+}
+
 // stringsOnly is set masking string leaves only, never a number.
 func (set *secretSet) stringsOnly() *secretSet {
 	copied := *set
@@ -186,15 +250,15 @@ func (set *secretSet) stringsOnly() *secretSet {
 	return &copied
 }
 
-// maskSealedDatabaseFinalOutputs masks, in the flow's final outputs, the data a
-// sealed database node returned: the same outputs its own result masks.
-func (set *secretSet) maskSealedDatabaseFinalOutputs(result *spi.FlowExecutionResult, finalOutputs map[string]any) {
+// maskSealedFinalOutputs masks, in the flow's final outputs, what a
+// sealed node read: the same outputs its own result masks.
+func (set *secretSet) maskSealedFinalOutputs(result *spi.FlowExecutionResult, finalOutputs map[string]any) {
 	for nodeID := range set.sealed {
 		nodeResult, found := result.ExecutionResults[nodeID]
 		if !found {
 			continue
 		}
-		for _, name := range sealedDatabaseOutputs(nodeResult.GetNodeType()) {
+		for _, name := range sealedOutputs(nodeResult.GetNodeType()) {
 			if _, present := finalOutputs[nodeID+"."+name]; present {
 				finalOutputs[nodeID+"."+name] = Mask
 			}

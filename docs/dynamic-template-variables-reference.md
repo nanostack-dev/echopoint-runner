@@ -1,6 +1,6 @@
 # Dynamic template variables — reference
 
-Auto-generated from the generator registry (`pkg/dynamicvars`). Use any of these as `{{$name}}` (or `{{$name:arg}}`) anywhere a flow node template is resolved (URL, headers, body). Values are generated per execution, seeded from the execution id.
+Lists every generator of the registry in [`pkg/dynamicvars`](../pkg/dynamicvars/dynamicvars.go); add a new one here too. Use any of these as `{{$name}}` (or `{{$name:arg}}`) anywhere a flow node template is resolved (URL, headers, body). Values are generated per execution, seeded from the execution id.
 
 
 ## address
@@ -77,11 +77,11 @@ Auto-generated from the generator registry (`pkg/dynamicvars`). Use any of these
 | Variable | Description | Example |
 |---|---|---|
 | `{{$bool}}` | true or false. | `{{$bool}}` |
-| `{{$digits}}` | N digits (default 6). | `{{$digits:4}}` |
+| `{{$digits}}` | N digits (default 6, at most 100000). | `{{$digits:4}}` |
 | `{{$float}}` | A float. Args: min max (defaults 0 1000). | `{{$float:0:1}}` |
 | `{{$int}}` | An integer. Args: min max (defaults 0 1000). | `{{$int:1:100}}` |
-| `{{$letters}}` | N letters (default 8). | `{{$letters:10}}` |
-| `{{$string}}` | N-char alphanumeric (default 16). | `{{$string:12}}` |
+| `{{$letters}}` | N letters (default 8, at most 100000). | `{{$letters:10}}` |
+| `{{$string}}` | N-char alphanumeric (default 16, at most 100000). | `{{$string:12}}` |
 | `{{$uuid}}` | A UUIDv4. | `{{$uuid}}` |
 
 ## text
@@ -91,20 +91,22 @@ Auto-generated from the generator registry (`pkg/dynamicvars`). Use any of these
 | `{{$color}}` | A colour name. | `{{$color}}` |
 | `{{$hexColor}}` | A hex colour. | `{{$hexColor}}` |
 | `{{$sentence}}` | A sentence of N words (default 8). | `{{$sentence:10}}` |
-| `{{$slug}}` | A kebab-case slug of N words (default 3). | `{{$slug:2}}` |
+| `{{$slug}}` | A kebab-case slug of N words (default 3, at most 100000). | `{{$slug:2}}` |
 | `{{$word}}` | A single word. | `{{$word}}` |
-| `{{$words}}` | N words (default 3). | `{{$words:5}}` |
+| `{{$words}}` | N words (default 3, at most 100000). | `{{$words:5}}` |
 
 ## time
 
 | Variable | Description | Example |
 |---|---|---|
 | `{{$futureDate}}` | A random RFC3339 date in the future. | `{{$futureDate}}` |
-| `{{$isoTimestamp}}` | RFC3339 timestamp at execution start (stable). | `{{$isoTimestamp}}` |
+| `{{$isoTimestamp}}` | RFC3339 timestamp at execution start (stable). Arg: an offset such as +15s or -1h. | `{{$isoTimestamp:+15s}}` |
 | `{{$pastDate}}` | A random RFC3339 date in the past. | `{{$pastDate}}` |
 | `{{$runId}}` | Stable short id for this execution (same everywhere in one run). | `{{$runId}}` |
-| `{{$timestamp}}` | Unix seconds at execution start (stable). | `{{$timestamp}}` |
+| `{{$timestamp}}` | Unix seconds at execution start (stable). Arg: an offset such as +15s or -1h. | `{{$timestamp:+15s}}` |
 | `{{$today}}` | Execution date as YYYY-MM-DD (stable). | `{{$today}}` |
 | `{{$weekday}}` | A weekday name. | `{{$weekday}}` |
 
 > Determinism: values are unique per run and seeded from the execution id. Stable-per-execution vars (`runId`, `timestamp`, `isoTimestamp`, `today`) return the same value everywhere in one run; all others are fresh per occurrence.
+
+> Counts: a count below 0 is read as 0, and one above 100000 as 100000.
