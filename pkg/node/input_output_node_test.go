@@ -585,7 +585,7 @@ func TestInputNode_AFieldOfAnObjectLeftEmptyIsNotFound(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = runner.Run(*parsed, map[string]any{})
-	require.ErrorContains(t, err, "output 'address.city' not found")
+	require.ErrorContains(t, err, `step "input" gave no output "address.city"`)
 
 	res, err := runner.Run(*parsed, map[string]any{"address": map[string]any{"city": "Lyon"}})
 	require.NoError(t, err)

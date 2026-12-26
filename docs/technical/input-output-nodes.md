@@ -46,7 +46,7 @@ Additional parse-time invariants:
   | `{{{input.nickname}}}` in a body, a database parameter or `set_variable` | `null`. A copy that `set_variable` or an `output` property makes this way is an ordinary `null`, so it is `<nil>` in text; a copy made with `{{input.nickname}}` is empty text. |
   | A condition or an assertion on it | `empty` holds, `not_empty` does not, and `equals ""` holds. |
   | A `module` binding, `{{input.nickname}}` or `{{{input.nickname}}}` alone | `null`: the called function treats the input as left empty, so it applies its own `default` or fails with `INPUT_REQUIRED`. Any other `null` bound with `{{ref}}` is the text `<nil>`. |
-  | A field of it, as `{{input.address.city}}` | The step fails with `output 'address.city' not found`, because `null` has no fields. Give the input a default object. |
+  | A field of it, as `{{input.address.city}}` | The step fails with `step "input" gave no output "address.city"`, because `null` has no fields. Give the input a default object. |
   | A loop's `items` | The loop fails with `loop items resolved to null`. Give the input the default `[]` to skip the loop. |
   | An `output` property with a `type`, as `{{{input.seats}}}` | Fails with `OUTPUT_INVALID`, because `null` is not of that type. |
 - A property with `"secret": true` registers its value with `redact.LearnOutput`, masking it as `***` across results, progress events, and errors.
