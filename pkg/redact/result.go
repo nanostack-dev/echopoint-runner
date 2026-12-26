@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
@@ -107,7 +108,7 @@ func (set *secretSet) encodeMasked(result spi.AnyResult, base spi.BaseExecutionR
 func (set *secretSet) maskResultTree(tree any) any {
 	identity := identityFields(tree)
 	calls := detachHTTPCalls(tree)
-	reattachPictures := detachPictures(tree)
+	reattachBrowserFields := detachBrowserFields(tree)
 	masked := set.mask(tree)
 	fields, ok := masked.(map[string]any)
 	if !ok {
@@ -121,7 +122,7 @@ func (set *secretSet) maskResultTree(tree any) any {
 	if calls != nil {
 		fields["http_calls"] = set.stringsOnly().mask(calls)
 	}
-	reattachPictures(fields)
+	reattachBrowserFields(fields)
 	return fields
 }
 
@@ -158,7 +159,7 @@ func identityFields(tree any) map[string]any {
 	}
 	names := []string{
 		"node_id", "node_type", "run_when", "error_code", "executed_at",
-		"duration_ms", "response_status_code", "attempts", "iterations", "event_count", "delay_ms",
+		durationField, "response_status_code", "attempts", "iterations", "event_count", "delay_ms",
 	}
 	identity := make(map[string]any, len(names))
 	for _, name := range names {
@@ -181,34 +182,65 @@ func detachHTTPCalls(tree any) any {
 	return calls
 }
 
-// detachPictures removes the bytes of a browser node's screenshots, which the
-// runner encodes itself, and returns a function that puts them back. A short
-// secret can occur by chance in the base64 text of a picture, and masking it
-// there would only break the picture. A sealed result has no screenshots left.
-func detachPictures(tree any) func(masked map[string]any) {
-	pictures := func(fields map[string]any) []any {
-		if fields["node_type"] != string(spi.KindBrowser) {
-			return nil
-		}
-		shots, _ := fields["screenshots"].([]any)
-		return shots
-	}
+const (
+	durationField = "duration_ms"
+	stepField     = "step"
+)
+
+// browserLists are the lists in a browser node's result, and the fields of their entries
+// that the runner writes itself: positions, sizes, words of a fixed set and the bytes of
+// its pictures. What a page or a flow wrote is not among them.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var browserLists = map[string][]string{
+	"steps":       {"index", "verb", "status", durationField},
+	"screenshots": {stepField, "content_type", "width", "height", "data", "omitted"},
+	"pages":       {stepField},
+	"dialogs":     {stepField, "type", "answer"},
+	"downloads":   {stepField, "bytes"},
+}
+
+// detachBrowserFields removes the fields of browserLists from a browser node's result, and
+// returns a function that puts them back. A short secret can occur in them by chance:
+// "pass" in the status of a step, "1280" as a width, "AQI" in the base64 text of a picture.
+// Masking it there would only break the report. A sealed result has none of the lists left.
+func detachBrowserFields(tree any) func(masked map[string]any) {
 	fields, _ := tree.(map[string]any)
-	shots := pictures(fields)
-	data := make([]any, len(shots))
-	for i, shot := range shots {
-		if picture, ok := shot.(map[string]any); ok {
-			data[i] = picture["data"]
-			delete(picture, "data")
+	if fields["node_type"] != string(spi.KindBrowser) {
+		return func(map[string]any) {}
+	}
+	detached := map[string][]map[string]any{}
+	for list, names := range browserLists {
+		for _, entry := range objects(fields[list]) {
+			own := map[string]any{}
+			for _, name := range names {
+				if value, present := entry[name]; present {
+					own[name] = value
+					delete(entry, name)
+				}
+			}
+			detached[list] = append(detached[list], own)
 		}
 	}
 	return func(masked map[string]any) {
-		for i, shot := range pictures(masked) {
-			if picture, ok := shot.(map[string]any); ok && data[i] != nil {
-				picture["data"] = data[i]
+		for list, own := range detached {
+			for i, entry := range objects(masked[list]) {
+				maps.Copy(entry, own[i])
 			}
 		}
 	}
+}
+
+// objects returns the objects of a list in a JSON tree.
+func objects(list any) []map[string]any {
+	entries, _ := list.([]any)
+	out := make([]map[string]any, 0, len(entries))
+	for _, entry := range entries {
+		if fields, ok := entry.(map[string]any); ok {
+			out = append(out, fields)
+		}
+	}
+	return out
 }
 
 // stringsOnly is set masking string leaves only, never a number.

@@ -1,6 +1,7 @@
 package flowdsl
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -23,9 +24,20 @@ const (
 	maxBrowserFileBytes    = 1 << 20
 	maxBrowserTimeoutMs    = 600000
 	maxBrowserViewport     = 4096
-	encodingText           = "text"
-	encodingBase64         = "base64"
+	// With the mocks of the steps.
+	maxBrowserMocks = 50
+	encodingText    = "text"
+	encodingBase64  = "base64"
 )
+
+// browserPermissions are those that the runner grants. The others give a page something of
+// the runner's machine, such as its camera.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var browserPermissions = []string{
+	"background-sync", "clipboard-read", "clipboard-write", "geolocation", "notifications", "payment-handler",
+	"screen-wake-lock", "storage-access",
+}
 
 // browserSpec is a browser node: steps in the format of saltimbanque, and the files
 // that its upload steps send.
@@ -122,6 +134,7 @@ func (g *graph) checkBrowser(node *dslNode, m ymap) {
 		g.add(Error, m.keyLine("viewport"), "browser node %q viewport must not exceed %d pixels on a side",
 			node.id, maxBrowserViewport)
 	}
+	g.checkBrowserSettings(node, m)
 	used := map[string]bool{}
 	for i, step := range script.Steps {
 		for _, name := range step.Files {
@@ -136,6 +149,30 @@ func (g *graph) checkBrowser(node *dslNode, m ymap) {
 		if !used[file.name] {
 			g.add(Warning, m.keyLine("files"), "browser node %q never uploads the file %q", node.id, file.name)
 		}
+	}
+}
+
+func (g *graph) checkBrowserSettings(node *dslNode, m ymap) {
+	script := node.browser.script
+	mocks := len(script.Mocks)
+	for i := range script.Steps {
+		if script.Steps[i].Mock != nil {
+			mocks++
+		}
+	}
+	if mocks > maxBrowserMocks {
+		g.add(Error, m.keyLine("mocks"), "browser node %q has %d mocks, at most %d with those of the steps",
+			node.id, mocks, maxBrowserMocks)
+	}
+	for _, name := range script.Permissions {
+		if !slices.Contains(browserPermissions, name) {
+			g.add(Error, m.keyLine("permissions"), "browser node %q: permission %q is not one of %s",
+				node.id, name, strings.Join(browserPermissions, ", "))
+		}
+	}
+	if slices.Contains(script.Permissions, "geolocation") && script.Geolocation == nil {
+		g.add(Error, m.keyLine("permissions"), "browser node %q: the permission geolocation needs the position: "+
+			"write geolocation with latitude and longitude, which also grants it", node.id)
 	}
 }
 
@@ -232,21 +269,17 @@ func (g *graph) checkBrowserExpects(node *dslNode, line int) {
 
 func lowerBrowser(n *dslNode) (wire.FlowNode, error) {
 	var node wire.FlowNode
-	script := n.browser.script
-	data := wire.BrowserNodeData{
-		BaseUrl:   nonEmpty(script.BaseURL),
-		Locale:    nonEmpty(script.Locale),
-		Timezone:  nonEmpty(script.Timezone),
-		TimeoutMs: nonZero(script.TimeoutMS),
-	}
-	if script.Viewport != nil {
-		data.Viewport = nonEmpty(script.Viewport.String())
-	}
-	encoded, err := json.Marshal(script.Steps)
+	// The keys of a script have the names and shapes of the stored fields. One that the
+	// contract does not have is an error, not a loss.
+	encoded, err := json.Marshal(n.browser.script)
 	if err != nil {
 		return node, err
 	}
-	if err = json.Unmarshal(encoded, &data.Steps); err != nil {
+	var data wire.BrowserNodeData
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber() // the answer of a mock keeps its digits
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&data); err != nil {
 		return node, err
 	}
 	if len(n.browser.files) > 0 {
@@ -266,20 +299,6 @@ func lowerBrowser(n *dslNode) (wire.FlowNode, error) {
 		Data:        data,
 	})
 	return node, err
-}
-
-func nonEmpty(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-func nonZero(n int) *int {
-	if n == 0 {
-		return nil
-	}
-	return &n
 }
 
 // addBrowser writes the steps with saltimbanque, in its canonical short forms.

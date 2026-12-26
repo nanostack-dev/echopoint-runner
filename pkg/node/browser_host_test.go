@@ -119,7 +119,8 @@ func picture(t *testing.T, width, height int, noise bool) []byte {
 
 func TestBrowserScreenshots(t *testing.T) {
 	t.Run("a page becomes a JPEG with its size", func(t *testing.T) {
-		shots := browserScreenshots([]steps.Picture{{Step: 2, Name: "paid", Bytes: picture(t, 640, 480, false)}}, 0)
+		paid := []steps.Picture{{Step: 2, Name: "paid", Bytes: picture(t, 640, 480, false)}}
+		shots := browserScreenshots(paid, 0, false)
 		require.Len(t, shots, 1)
 		assert.Equal(t, 2, shots[0].Step)
 		assert.Equal(t, "paid", shots[0].Name)
@@ -131,17 +132,30 @@ func TestBrowserScreenshots(t *testing.T) {
 		assert.Equal(t, "jpeg", format)
 	})
 	t.Run("a picture over the limit is dropped, never cut", func(t *testing.T) {
-		shots := browserScreenshots([]steps.Picture{{Bytes: picture(t, 1600, 1200, true)}}, 0)
+		shots := browserScreenshots([]steps.Picture{{Bytes: picture(t, 1600, 1200, true)}}, 0, false)
 		assert.Empty(t, shots[0].Data)
 		assert.Equal(t, "too_large", shots[0].Omitted)
 		assert.Equal(t, 1600, shots[0].Width)
+	})
+	t.Run("a picture of a phone gets half its size before it is dropped", func(t *testing.T) {
+		phone := []steps.Picture{{Bytes: picture(t, 1000, 1000, true)}}
+		assert.Equal(t, "too_large", browserScreenshots(phone, 0, false)[0].Omitted)
+		shot := browserScreenshots(phone, 0, true)[0]
+		assert.Empty(t, shot.Omitted)
+		assert.NotEmpty(t, shot.Data)
+		assert.LessOrEqual(t, len(shot.Data), maxBrowserScreenshotBytes)
+		assert.Equal(t, 500, shot.Width)
+
+		shots := browserScreenshots([]steps.Picture{{Bytes: picture(t, 3000, 3000, true)}}, 0, true)
+		assert.Equal(t, "too_large", shots[0].Omitted)
+		assert.Empty(t, shots[0].Data)
 	})
 	t.Run("the last picture has the first claim on the space", func(t *testing.T) {
 		var pictures []steps.Picture
 		for range maxBrowserScreenshots {
 			pictures = append(pictures, steps.Picture{Bytes: picture(t, 620, 620, true)})
 		}
-		shots := browserScreenshots(pictures, 0)
+		shots := browserScreenshots(pictures, 0, false)
 		total := 0
 		for _, shot := range shots {
 			total += len(shot.Data)
@@ -154,7 +168,7 @@ func TestBrowserScreenshots(t *testing.T) {
 		pictures := []steps.Picture{
 			{Name: "paid", Bytes: picture(t, 620, 620, true)}, {Name: "failure", Bytes: picture(t, 2400, 2400, true)},
 		}
-		shot := browserScreenshots(pictures, 0)[1]
+		shot := browserScreenshots(pictures, 0, false)[1]
 		assert.Empty(t, shot.Omitted)
 		assert.NotEmpty(t, shot.Data)
 		assert.LessOrEqual(t, len(shot.Data), maxBrowserPicturesBytes)
@@ -165,13 +179,13 @@ func TestBrowserScreenshots(t *testing.T) {
 	})
 	t.Run("a picture that may show a secret has no data", func(t *testing.T) {
 		page := picture(t, 640, 480, false)
-		shots := browserScreenshots([]steps.Picture{{Step: 1, Bytes: page}, {Step: 3, Bytes: page}}, 2)
+		shots := browserScreenshots([]steps.Picture{{Step: 1, Bytes: page}, {Step: 3, Bytes: page}}, 2, false)
 		assert.Empty(t, shots[0].Data)
 		assert.Equal(t, "may_show_secret", shots[0].Omitted)
 		assert.NotEmpty(t, shots[1].Data)
 	})
 	t.Run("bytes that are no picture", func(t *testing.T) {
-		shots := browserScreenshots([]steps.Picture{{Bytes: []byte("no")}}, 0)
+		shots := browserScreenshots([]steps.Picture{{Bytes: []byte("no")}}, 0, false)
 		assert.Equal(t, "unreadable", shots[0].Omitted)
 	})
 }
