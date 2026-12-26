@@ -368,7 +368,9 @@ func (n *EmailWaitNode) executeExpectations(
 		return events, err
 	}
 	settle := time.Duration(n.Data.SettleMs) * time.Millisecond
-	outcomes, fetchErr := listenForExpectations(waitCtx, fetchEvents, groups, everyEvent, settle, startTime)
+	outcomes, fetchErr := waitForExpectations(
+		ctx.Context(), waitCtx, fetchEvents, groups, everyEvent, settle, startTime,
+	)
 	truncateOutcomeActuals(outcomes)
 	if fetchErr == nil {
 		fetchErr = expectationsFailure(emailWaitExpectationsFailedErr, outcomes)
