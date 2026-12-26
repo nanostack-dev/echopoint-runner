@@ -171,7 +171,8 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			EmptyInputs:    bodyEmptyInputs(ctx, n.itemVar(), n.indexVar()),
 		})
 		if iterErr != nil {
-			if n.Data.ContinueOnError {
+			// continue_on_error is about the items: the run ending stops the loop.
+			if n.Data.ContinueOnError && ctx.Context().Err() == nil {
 				log.Warn().
 					Str("nodeID", n.GetID()).
 					Int("index", i).
