@@ -87,6 +87,25 @@ func (b *BaseExecutionResult) GetExecutedAt() time.Time { return b.ExecutedAt }
 
 func (b *BaseExecutionResult) isExecutionResult() {}
 
+// WithoutValues returns what the result says about the step itself (its
+// identity, error and skip reason) and none of the values it handled.
+func (b *BaseExecutionResult) WithoutValues() *BaseExecutionResult {
+	return &BaseExecutionResult{
+		NodeID:        b.NodeID,
+		DisplayName:   b.DisplayName,
+		NodeType:      b.NodeType,
+		RunWhen:       b.RunWhen,
+		Inputs:        map[string]any{},
+		Outputs:       map[string]any{},
+		Error:         b.Error,
+		ErrorCode:     b.ErrorCode,
+		ErrorMsg:      b.ErrorMsg,
+		SkipReason:    b.SkipReason,
+		MissingInputs: b.MissingInputs,
+		ExecutedAt:    b.ExecutedAt,
+	}
+}
+
 // SetAssertionResults records the evaluated assertions on the result. Used by the
 // engine-level assertion pass so every node kind reports them uniformly.
 func (b *BaseExecutionResult) SetAssertionResults(results []AssertionResult) {
