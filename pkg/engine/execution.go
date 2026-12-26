@@ -42,6 +42,9 @@ type executionState struct {
 	// routedAway holds the skipped nodes a branch routed every path away from,
 	// so an always node below them is skipped too instead of running as cleanup.
 	routedAway map[string]bool
+	// emptyInputs is spi.ExecutionContext.EmptyInputs of every node; it does not
+	// change while the flow runs.
+	emptyInputs map[string]bool
 }
 
 type nodeRunResult struct {
@@ -77,6 +80,7 @@ func (engine *FlowEngine) executeNodes(
 		failureCause:    make(map[string]failedSteps),
 		deadEdges:       make(map[string]map[string]bool),
 		routedAway:      make(map[string]bool),
+		emptyInputs:     engine.emptyInputRefs(initialInputs),
 	}
 
 	state.allOutputs[""] = initialInputs
@@ -544,7 +548,7 @@ func (engine *FlowEngine) runNode(
 
 	nodeCtx, calls := engine.nodeCallContext()
 	executor := chainMiddleware(evalExecutor(n), engine.middleware)
-	result, err := executor(engine.buildExecutionContext(nodeCtx, inputs, outputView))
+	result, err := executor(engine.buildExecutionContext(nodeCtx, inputs, outputView, state.emptyInputs))
 	if setter, ok := result.(httpCallSetter); ok && calls != nil {
 		setter.SetHTTPCalls(calls.Groups())
 	}
@@ -836,11 +840,13 @@ func (engine *FlowEngine) buildExecutionContext(
 	ctx context.Context,
 	inputs map[string]any,
 	outputView spi.OutputView,
+	emptyInputs map[string]bool,
 ) spi.ExecutionContext {
 	return spi.ExecutionContext{
 		Ctx:            ctx,
 		Inputs:         inputs,
 		FlowInputs:     outputView.Node(""),
+		EmptyInputs:    emptyInputs,
 		AllOutputs:     outputView,
 		ModuleResolver: engine.moduleResolver,
 		ModuleExecutor: moduleExecutor{

@@ -7,6 +7,7 @@ import (
 	neturl "net/url"
 	"strings"
 
+	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 	"github.com/rs/zerolog/log"
 )
 
@@ -25,13 +26,14 @@ func (n *RequestNode) validateInputsPresent(inputs map[string]any) error {
 	return nil
 }
 
-func (n *RequestNode) prepareRequest(inputs map[string]any) (requestExchange, error) {
+func (n *RequestNode) prepareRequest(ctx spi.ExecutionContext) (requestExchange, error) {
 	log.Debug().
 		Str("nodeID", n.GetID()).
 		Str("rawURL", n.Data.URL).
 		Msg("Resolving URL templates")
 
-	url, err := n.resolveTemplatesWithError(n.Data.URL, inputs)
+	resolver := newStepResolver(ctx)
+	url, err := n.resolveURL(resolver)
 	if err != nil {
 		err = fmt.Errorf("failed to resolve URL templates: %w", err)
 		log.Error().
@@ -44,15 +46,13 @@ func (n *RequestNode) prepareRequest(inputs map[string]any) (requestExchange, er
 	// Resolve headers
 	headers := make(map[string]string)
 	for k, v := range n.Data.Headers {
-		resolved := n.resolveTemplates(v, inputs)
-		if s, ok := resolved.(string); ok {
-			headers[k] = s
-		} else {
-			headers[k] = FormatTemplateValue(resolved)
-		}
+		headers[k] = resolver.resolveText(v)
 	}
 
-	body := n.resolveTemplates(n.Data.Body, inputs)
+	body, err := resolver.Resolve(n.Data.Body)
+	if err != nil {
+		body = n.Data.Body
+	}
 
 	// Resolve query parameters and append them to the URL. Names and values are
 	// percent-encoded so that a resolved "+", "&", "#", "=" or space reaches the
@@ -60,9 +60,7 @@ func (n *RequestNode) prepareRequest(inputs map[string]any) (requestExchange, er
 	if len(n.Data.QueryParams) > 0 {
 		query := neturl.Values{}
 		for k, v := range n.Data.QueryParams {
-			resolvedK := n.resolveTemplates(k, inputs)
-			resolvedV := n.resolveTemplates(v, inputs)
-			query.Add(FormatTemplateValue(resolvedK), FormatTemplateValue(resolvedV))
+			query.Add(resolver.resolveText(k), resolver.resolveText(v))
 		}
 		if strings.Contains(url, "?") {
 			url += "&" + query.Encode()

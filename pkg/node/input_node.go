@@ -101,6 +101,27 @@ func (n *InputNode) isRequired(name string, prop InputProperty) bool {
 	return prop.Required || slices.Contains(n.Data.Required, name)
 }
 
+// inputValue returns the given value of an input, else its default, else nil.
+func inputValue(name string, prop InputProperty, flowInputs map[string]any) any {
+	if val := flowInputs[name]; val != nil {
+		return val
+	}
+	return prop.Default
+}
+
+// EmptyInputs names the optional inputs that flowInputs leaves empty and that
+// have no default: the ones Execute publishes as null.
+func (n *InputNode) EmptyInputs(flowInputs map[string]any) []string {
+	var empty []string
+	for _, name := range n.OutputSchema() {
+		prop := declaredProperty(n.Data.Properties, name)
+		if inputValue(name, prop, flowInputs) == nil && !n.isRequired(name, prop) {
+			empty = append(empty, name)
+		}
+	}
+	return empty
+}
+
 func (n *InputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
 	keys := n.OutputSchema()
@@ -108,14 +129,8 @@ func (n *InputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 
 	for _, name := range keys {
 		prop := declaredProperty(n.Data.Properties, name)
-		val, present := ctx.FlowInputs[name]
-		if !present || val == nil {
-			if prop.Default != nil {
-				val = prop.Default
-				present = true
-			}
-		}
-		if (!present || val == nil) && n.isRequired(name, prop) {
+		val := inputValue(name, prop, ctx.FlowInputs)
+		if val == nil && n.isRequired(name, prop) {
 			userErr := spi.NewUserError(
 				"INPUT_REQUIRED",
 				fmt.Sprintf("input %q is required", name),
@@ -125,7 +140,7 @@ func (n *InputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		}
 		// An optional input left empty is null, so a later step can refer to it.
 		outputs[name] = nil
-		if present && val != nil {
+		if val != nil {
 			constraint := schemaConstraint{Type: prop.Type, Format: prop.Format, Enum: prop.Enum}
 			if err := validateSchemaProperty(name, val, constraint); err != nil {
 				userErr := spi.NewUserError("INPUT_INVALID", err.Error(), nil)

@@ -198,6 +198,10 @@ func (n *RedisNode) resolve(ctx spi.ExecutionContext) (string, []string, error) 
 				databaseInputInvalidCode, fmt.Sprintf("could not resolve args[%d]", index), nil,
 			)
 		}
+		if resolved == nil {
+			args = append(args, "")
+			continue
+		}
 		args = append(args, FormatTemplateValue(resolved))
 	}
 	return text, args, nil

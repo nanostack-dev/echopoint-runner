@@ -327,7 +327,7 @@ func (n *BrowserNode) run(ctx spi.ExecutionContext, host *BrowserHost) (*Browser
 	// learns during a step.
 	defer redact.Watch(ctx.Context(), page.Context().AddSecrets)()
 
-	values := &browserValues{ctx: ctx, resolver: NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)}
+	values := &browserValues{ctx: ctx, resolver: newStepResolver(ctx)}
 	report, runErr := steps.Run(ctx.Context(), page, script, steps.Options{
 		Resolve:             values.resolve,
 		OpenFile:            func(name string) (saltimbanque.File, error) { return values.file(n.Data.Files[name]) },
@@ -539,11 +539,7 @@ type browserValues struct {
 // redaction masks it, by value or by name, so that the driver keeps it out of its
 // report and covers it in screenshots.
 func (v *browserValues) resolve(name string) (string, bool, error) {
-	resolved, err := v.resolver.Resolve("{{{" + name + "}}}")
-	if err != nil {
-		return "", false, err
-	}
-	text := FormatTemplateValue(resolved)
+	text := v.resolver.resolveText("{{{" + name + "}}}")
 	if text == "{{{"+name+"}}}" {
 		return "", false, fmt.Errorf("{{%s}} has no value", name)
 	}
@@ -559,11 +555,7 @@ func (v *browserValues) file(file BrowserFile) (saltimbanque.File, error) {
 		}
 		content = string(decoded)
 	} else {
-		resolved, err := v.resolver.Resolve(content)
-		if err != nil {
-			return saltimbanque.File{}, err
-		}
-		content = FormatTemplateValue(resolved)
+		content = v.resolver.resolveText(content)
 	}
 	return saltimbanque.File{Name: file.Filename, MIMEType: file.ContentType, Body: strings.NewReader(content)}, nil
 }

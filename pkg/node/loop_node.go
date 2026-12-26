@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -167,6 +168,7 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			FlowID:         n.GetID() + "#iter",
 			FlowDefinition: n.Data.Body,
 			Inputs:         childInputs,
+			EmptyInputs:    bodyEmptyInputs(ctx, n.itemVar(), n.indexVar()),
 		})
 		if iterErr != nil {
 			if n.Data.ContinueOnError {
@@ -218,6 +220,18 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	}, nil
 }
 
+// bodyEmptyInputs names the flow inputs a loop or poll body inherits that are
+// optional inputs left empty. replaced are the inputs the node sets itself.
+func bodyEmptyInputs(ctx spi.ExecutionContext, replaced ...string) map[string]bool {
+	empty := make(map[string]bool)
+	for name := range ctx.EmptyInputs {
+		if _, inherited := ctx.FlowInputs[name]; inherited && !slices.Contains(replaced, name) {
+			empty[name] = true
+		}
+	}
+	return empty
+}
+
 // resolveItems resolves the items template against the node inputs and coerces
 // the result into a []any. A lone {{ref}} resolves like {{{ref}}} so the
 // referenced array keeps its type instead of being interpolated into a string.
@@ -230,7 +244,7 @@ func (n *LoopNode) resolveItems(ctx spi.ExecutionContext) ([]any, error) {
 			items = "{{{" + match[1] + "}}}"
 		}
 	}
-	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)
+	resolver := newStepResolver(ctx)
 	resolved, err := resolver.Resolve(items)
 	if err != nil {
 		return nil, fmt.Errorf("resolve loop items: %w", err)

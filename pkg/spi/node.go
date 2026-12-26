@@ -38,6 +38,10 @@ type ModuleExecutionRequest struct {
 	// Set by ModuleNode for referenced function/module flows; loop and poll
 	// bodies leave it false so they cannot bypass the flow-level gate.
 	AllowContractNodes bool
+	// EmptyInputs names the Inputs that are empty optional inputs of the calling
+	// flow (ExecutionContext.EmptyInputs). A loop or poll body sets it, because
+	// it is a part of that flow; a called flow has inputs of its own.
+	EmptyInputs map[string]bool
 	// Ctx bounds the nested flow, such as a poll's timeout_ms. When nil, the
 	// calling node's context is used.
 	Ctx context.Context
@@ -60,6 +64,11 @@ type ExecutionContext struct {
 	// FlowInputs contains the full effective inputs for the current flow execution,
 	// including inherited inputs, static overrides, and any initial input values.
 	FlowInputs map[string]any
+	// EmptyInputs holds every reference to an optional input of this flow that was
+	// left empty or given as null: "nodeId.name" for the output of its input node
+	// and "name" for the flow input. Text drops such a reference; any other null
+	// is written as "<nil>".
+	EmptyInputs map[string]bool
 	// AllOutputs exposes a read-only snapshot of outputs from nodes that completed
 	// before this node started.
 	AllOutputs OutputView

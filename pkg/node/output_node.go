@@ -92,7 +92,7 @@ func (n *OutputNode) OutputSchema() []string {
 
 func (n *OutputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
-	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)
+	resolver := newStepResolver(ctx)
 	keys := n.OutputSchema()
 	outputs := make(map[string]any, len(keys))
 	si := &SchemaInference{}
