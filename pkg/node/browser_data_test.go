@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nanostack-dev/saltimbanque/steps"
 	"github.com/stretchr/testify/assert"
@@ -171,6 +172,27 @@ func TestBrowserNode_RunsAWebAppWithMocksOnAPhone(t *testing.T) {
 	assert.NotEmpty(t, result.Screenshots[0].Data)
 }
 
+// The same page has nine times the pixels on a phone. Its picture is halved, not left out.
+func TestBrowserNode_HalvesALargePictureOfADevice(t *testing.T) {
+	host := browserHost(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`<!doctype html><title>noise</title><meta name="viewport" content="width=device-width">
+			<canvas id="noise" width="1000" height="1000" style="width:333px;height:333px"></canvas><script>
+				const context = noise.getContext("2d"), image = context.createImageData(1000, 1000);
+				for (let i = 0; i < image.data.length; i++) image.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+				context.putImageData(image, 0, 0);
+			</script>`))
+	}))
+	defer server.Close()
+	result, err := runBrowserNode(t.Context(), t, host, `{"base_url":"`+server.URL+`","device":"iPhone 15",
+		"steps":[{"goto":"/"},{"screenshot":"noise"}]}`, nil)
+	require.NoError(t, err)
+	require.Len(t, result.Screenshots, 1)
+	assert.Empty(t, result.Screenshots[0].Omitted)
+	assert.NotEmpty(t, result.Screenshots[0].Data)
+	assert.Equal(t, 393*3/2, result.Screenshots[0].Width)
+}
+
 // farConn is a connection that reached another address than it says.
 type farConn struct {
 	net.Conn
@@ -279,7 +301,8 @@ func TestBrowserNode_GivesTheLoginToItsSiteAlone(t *testing.T) {
 // times. The node fails before it waits for a browser.
 func TestBrowserNode_LimitsItsTextsOnceTheirNamesHaveValues(t *testing.T) {
 	repeat := func(text string, n int) string { return strings.TrimSuffix(strings.Repeat(text+",", n), ",") }
-	inputs := map[string]any{"big": strings.Repeat("x", 100<<10), "huge": strings.Repeat("x", 900<<10)}
+	inputs := map[string]any{"big": strings.Repeat("x", 100<<10), "huge": strings.Repeat("x", 900<<10),
+		"quotes": strings.Repeat(`"`, 200<<10), "html": strings.Repeat("<b>", 50<<10)}
 	for name, tt := range map[string]struct{ data, message string }{
 		"one mock": {`{"mocks":[{"url":"**/api","json":[` + repeat(`"{{big}}"`, 3) + `]}],` + goToExample + `}`,
 			"the mock **/api is larger than 256 KiB"},
@@ -287,15 +310,33 @@ func TestBrowserNode_LimitsItsTextsOnceTheirNamesHaveValues(t *testing.T) {
 			"larger than 256 KiB"},
 		"a mock of a step": {`{"steps":[{"mock":{"url":"**/api","body":"{{big}}{{big}}{{big}}"}}]}`,
 			"larger than 256 KiB"},
+		"a value that grows in JSON": {`{"mocks":[{"url":"**/api","json":["{{quotes}}"]}],` + goToExample + `}`,
+			"larger than 256 KiB"},
 		"all mocks": {`{"mocks":[` + repeat(`{"url":"**/api","body":"{{big}} {{big}}"}`, 21) + `],` + goToExample + `}`,
 			"larger than 4 MiB together"},
 		"overlays": {`{"overlays":[` + repeat(`{"when":{"text":"{{huge}}"},"click":{"text":"x"}}`, 5) + `],` +
 			goToExample + `}`, "larger than 4 MiB together"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := runBrowserNode(t.Context(), t, &node.BrowserHost{}, tt.data, inputs)
+			// This host has no place for a browser, so a node that waits for one ends here.
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			_, err := runBrowserNode(ctx, t, &node.BrowserHost{}, tt.data, inputs)
 			assert.Equal(t, "BROWSER_INPUT_INVALID", spi.ErrorCode(err))
 			require.ErrorContains(t, err, tt.message)
+		})
+	}
+
+	// Only what the page gets counts, not how the flow writes it.
+	host := browserHost(t)
+	for name, mock := range map[string]string{
+		"quotes in a text": `"body":"{{quotes}}"`,
+		"html in JSON":     `"json":{"page":"{{html}}","more":"` + strings.Repeat("<", 60<<10) + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := runBrowserNode(t.Context(), t, host, `{"mocks":[{"url":"**/api",`+mock+`}],
+				"steps":[{"goto":"about:blank"}]}`, inputs)
+			require.NoError(t, err)
 		})
 	}
 }

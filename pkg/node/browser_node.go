@@ -257,6 +257,8 @@ func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 
 // ready checks everything that can fail before a browser starts.
 func (n *BrowserNode) ready(ctx spi.ExecutionContext, values *browserValues) (*BrowserHost, error) {
+	// First, because the report of a node that fails here has its inputs too.
+	values.learnLogin(n.Data.HTTPCredentials)
 	if clouddial.Job() {
 		return nil, spi.NewUserError(browserNeedsSelfHostedCode,
 			"a browser step runs only on a self-hosted runner", nil)
@@ -281,9 +283,6 @@ func (n *BrowserNode) ready(ctx spi.ExecutionContext, values *browserValues) (*B
 		}
 	}
 	if err := values.checkFilledText(n.Data); err != nil {
-		return nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
-	}
-	if err := values.learnLogin(n.Data.HTTPCredentials); err != nil {
 		return nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
 	}
 	return host, nil

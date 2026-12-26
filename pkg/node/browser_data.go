@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -140,16 +141,22 @@ func (v *browserValues) fill(text string) (string, error) {
 // the mocks together, too large. Values that a step saves are not known yet, and count for
 // nothing.
 func (v *browserValues) checkFilledText(data BrowserData) error {
-	total, err := v.filledSize([]any{data.BaseURL, data.HTTPCredentials, data.Overlays})
+	total, err := v.filledSize([]any{data.BaseURL, data.HTTPCredentials, data.Overlays}, false)
 	if err != nil {
 		return err
 	}
 	for _, mock := range data.mocks() {
-		size, sizeErr := v.filledSize(mock)
+		content := mock.JSON
+		mock.JSON = nil
+		size, sizeErr := v.filledSize(mock, false)
 		if sizeErr != nil {
 			return sizeErr
 		}
-		if size > maxBrowserMockText {
+		contentSize, sizeErr := v.filledSize(content, true)
+		if sizeErr != nil {
+			return sizeErr
+		}
+		if size += contentSize; size > maxBrowserMockText {
 			return fmt.Errorf("the mock %s is larger than 256 KiB once the names in it have values", mock.String())
 		}
 		total += size
@@ -161,10 +168,11 @@ func (v *browserValues) checkFilledText(data BrowserData) error {
 	return nil
 }
 
-// filledSize is the size of a value as JSON, with the values of the names in its texts. It
-// stops counting above the largest limit.
-func (v *browserValues) filledSize(value any) (int, error) {
-	encoded, err := json.Marshal(value)
+// filledSize is the size of a value as JSON, with the values of the names in its texts. In
+// the JSON of a mock a value is written as JSON too, where a quote takes two bytes and a
+// control character six. It stops counting above the largest limit.
+func (v *browserValues) filledSize(value any, asJSON bool) (int, error) {
+	encoded, err := plainJSON(value)
 	if err != nil {
 		return 0, err
 	}
@@ -173,21 +181,42 @@ func (v *browserValues) filledSize(value any) (int, error) {
 		return 0, err
 	}
 	size := len(encoded)
+	sizes := map[string]int{}
 	for _, text := range leafStrings(tree, nil) {
 		for _, reference := range browserReference.FindAllStringSubmatch(text, -1) {
-			if strings.HasPrefix(reference[1], "steps.") {
+			name := reference[1]
+			if strings.HasPrefix(name, "steps.") {
 				continue
 			}
-			filled, _, resolveErr := v.resolve(reference[1])
-			if resolveErr != nil {
-				return 0, resolveErr
+			if _, known := sizes[name]; !known {
+				if sizes[name], err = v.valueSize(name, asJSON); err != nil {
+					return 0, err
+				}
 			}
-			if size += len(filled); size > maxBrowserFilledText {
+			if size += sizes[name]; size > maxBrowserFilledText {
 				return size, nil
 			}
 		}
 	}
 	return size, nil
+}
+
+func (v *browserValues) valueSize(name string, asJSON bool) (int, error) {
+	text, _, err := v.resolve(name)
+	if err != nil || !asJSON {
+		return len(text), err
+	}
+	encoded, err := plainJSON(text)
+	return len(encoded) - len(`""`), err
+}
+
+// plainJSON writes HTML as it is. json.Marshal takes six bytes for each <, > and &.
+func plainJSON(value any) ([]byte, error) {
+	var encoded bytes.Buffer
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(value)
+	return bytes.TrimSuffix(encoded.Bytes(), []byte("\n")), err
 }
 
 func leafStrings(value any, into []string) []string {
@@ -208,20 +237,17 @@ func leafStrings(value any, into []string) []string {
 
 // learnLogin makes the password of http_credentials a secret of the run, also when the
 // flow does not say that it is one, and so is the header that holds it, which a page can
-// show back.
-func (v *browserValues) learnLogin(login *steps.HTTPCredentials) error {
+// show back. A name without a value fails the node later, and leaves nothing to hide.
+func (v *browserValues) learnLogin(login *steps.HTTPCredentials) {
 	if login == nil {
-		return nil
-	}
-	username, err := v.fill(login.Username)
-	if err != nil {
-		return err
+		return
 	}
 	password, err := v.fill(login.Password)
 	if err != nil || password == "" {
-		return err
+		return
 	}
-	redact.LearnSecret(v.ctx.Context(), password,
-		base64.StdEncoding.EncodeToString([]byte(username+":"+password)))
-	return nil
+	redact.LearnSecret(v.ctx.Context(), password)
+	if username, usernameErr := v.fill(login.Username); usernameErr == nil {
+		redact.LearnSecret(v.ctx.Context(), base64.StdEncoding.EncodeToString([]byte(username+":"+password)))
+	}
 }

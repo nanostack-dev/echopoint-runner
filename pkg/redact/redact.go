@@ -586,7 +586,7 @@ func keptWhenSealed(field string) bool {
 	switch field {
 	case "node_id", "display_name", "node_type", "run_when", "inputs", "outputs",
 		"error_code", "error_message", "skip_reason", "missing_inputs", "executed_at",
-		"duration_ms", "response_status_code", "http_calls", "assertion_results":
+		durationField, "response_status_code", "http_calls", "assertion_results":
 		return true
 	}
 	return false

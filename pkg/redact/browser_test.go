@@ -48,6 +48,37 @@ func TestResultKeepsTheBytesOfAScreenshot(t *testing.T) {
 	assert.Equal(t, "text "+redact.Mask, fields["steps"].([]any)[0].(map[string]any)["target"])
 }
 
+// A short password that nobody declared, such as "pass" or "1280", must not turn a number or
+// a status that the runner writes into something that a reader of the report refuses. What
+// the page or the flow wrote is masked beside it.
+func TestResultKeepsWhatTheRunnerWritesOfABrowserNode(t *testing.T) {
+	result := browserResult([]byte{1})
+	result.Steps = []steps.StepResult{
+		{Index: 2, Verb: steps.Goto, Status: steps.Passed, DurationMS: 1280, Error: "pass 1280"},
+	}
+	result.Screenshots = []node.BrowserScreenshot{
+		{Step: 2, Name: "pass", ContentType: "image/jpeg", Width: 1280, Height: 2},
+	}
+	result.Pages = []steps.OpenedPage{{Step: 2, URL: "/pass"}}
+	result.Dialogs = []steps.Dialog{{Step: 2, Type: "alert", Message: "alert", Answer: "accepted"}}
+	result.Downloads = []steps.Download{{Step: 2, File: "pass", Bytes: 1280}}
+	redactor := &redact.Redactor{}
+	redactor.LearnSecret("pass", "1280", "2", "goto", "jpeg", "alert", "accepted")
+
+	fields := fieldsOf(t, redactor.Result(result))
+
+	entry := func(list string) map[string]any { return fields[list].([]any)[0].(map[string]any) }
+	assert.Equal(t, map[string]any{"index": 2.0, "verb": "goto", "status": "passed", "duration_ms": 1280.0,
+		"error": "*** ***"}, entry("steps"))
+	assert.Equal(t, map[string]any{"step": 2.0, "name": redact.Mask, "content_type": "image/jpeg", "width": 1280.0,
+		"height": 2.0}, entry("screenshots"))
+	assert.Equal(t, map[string]any{"step": 2.0, "url": "/***"}, entry("pages"))
+	assert.Equal(t, map[string]any{"step": 2.0, "type": "alert", "message": redact.Mask, "answer": "accepted"},
+		entry("dialogs"))
+	assert.InDelta(t, 1280, entry("downloads")["bytes"], 0)
+	assert.Equal(t, redact.Mask, entry("downloads")["file"])
+}
+
 // A secret too short to mask by value withholds everything the page could carry
 // it in, the pictures included.
 func TestResultOfABrowserNodeWithAWithheldValueIsSealed(t *testing.T) {
