@@ -119,12 +119,12 @@ func (tr *TemplateResolver) resolveRawVariable(value string) (any, bool) {
 // {{{ref}}} is formatted like {{ref}}. A value that does not resolve is sent as
 // it is written.
 func (tr *TemplateResolver) resolveText(value any) string {
-	if tr.isEmptyInput(value) {
-		return ""
-	}
 	resolved, err := tr.Resolve(value)
 	if err != nil {
 		resolved = value
+	}
+	if resolved == nil && tr.isEmptyInput(value) {
+		return ""
 	}
 	return FormatTemplateValue(resolved)
 }

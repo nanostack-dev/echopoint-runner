@@ -112,14 +112,14 @@ func textCases() map[string]textCase {
 		"request": {
 			step: `"type":"request","data":{"method":"POST","url":"SERVER/orders/{{REF}}","timeout":5000,
 				"headers":{"X-Text":"a{{REF}}b","X-Lone":"{{REF}}","X-Raw":"{{{REF}}}"},
-				"query_params":{"text":"a{{REF}}b","raw":"{{{REF}}}","n{{REF}}":"v"},
+				"query_params":{"text":"a{{REF}}b","spaced":" {{REF}} ","raw":"{{{REF}}}","n{{REF}}":"v"},
 				"body":{"text":"a{{REF}}b","lone":"{{REF}}","raw":"{{{REF}}}"}}`,
 			read: field("response_body_parsed"),
 			want: `{"path":"/orders/<nil>","text":"a<nil>b","lone":"<nil>","raw":"<nil>",
-				"query":{"text":["a<nil>b"],"raw":["<nil>"],"n<nil>":["v"]},
+				"query":{"text":["a<nil>b"],"spaced":[" <nil> "],"raw":["<nil>"],"n<nil>":["v"]},
 				"body":"{\"lone\":\"\\u003cnil\\u003e\",\"raw\":null,\"text\":\"a\\u003cnil\\u003eb\"}"}`,
 			wantEmpty: `{"path":"/orders/","text":"ab","lone":"","raw":"",
-				"query":{"text":["ab"],"raw":[""],"n":["v"]},
+				"query":{"text":["ab"],"spaced":["  "],"raw":[""],"n":["v"]},
 				"body":"{\"lone\":\"\",\"raw\":null,\"text\":\"ab\"}"}`,
 		},
 		"sse": {
