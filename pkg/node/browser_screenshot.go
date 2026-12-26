@@ -18,9 +18,11 @@ const (
 	maxBrowserPictureSteps    = maxBrowserScreenshots - 1
 	maxBrowserScreenshotBytes = 256 << 10
 	maxBrowserPicturesBytes   = 1 << 20
-	// The size that 8 pictures of the largest viewport can have before they become
-	// JPEG. A lower limit would drop the last one, which shows the failure.
-	maxBrowserScreenshotsPNG  = maxBrowserScreenshots * maxBrowserViewport * maxBrowserViewport * bytesPerPixel
+	// The size that 8 pictures of the largest screen can have before they become JPEG. A
+	// lower limit would drop the last one, which shows the failure. saltimbanque refuses a
+	// larger screen, also that of a device with several pixels for each one of its viewport.
+	maxBrowserScreenPixels    = 25_000_000
+	maxBrowserScreenshotsPNG  = maxBrowserScreenshots * maxBrowserScreenPixels * bytesPerPixel
 	bytesPerPixel             = 4
 	browserScreenshotTooLarge = "too_large"
 	browserScreenshotSecret   = "may_show_secret"
@@ -57,8 +59,9 @@ func browserPictureSteps(list []steps.Step) int {
 // never cut: one that stays too large is reported without its data, and so is one of
 // a step before firstSafe, which may show a secret. The picture of a failure comes
 // last and is the one that people need. It has the whole space, and becomes smaller
-// until it fits.
-func browserScreenshots(pictures []steps.Picture, firstSafe int) []BrowserScreenshot {
+// until it fits. A picture of a device gets half its size when it is too large, because the
+// screen of a phone has up to nine pixels where a viewport without a device has one.
+func browserScreenshots(pictures []steps.Picture, firstSafe int, device bool) []BrowserScreenshot {
 	out := make([]BrowserScreenshot, len(pictures))
 	left := maxBrowserPicturesBytes
 	for i := len(pictures) - 1; i >= 0; i-- {
@@ -76,7 +79,8 @@ func browserScreenshots(pictures []steps.Picture, firstSafe int) []BrowserScreen
 			for !out[i].encode(decoded, left) {
 				decoded = halfSize(decoded)
 			}
-		} else if !out[i].encode(decoded, min(left, maxBrowserScreenshotBytes)) {
+		} else if limit := min(left, maxBrowserScreenshotBytes); !out[i].encode(decoded, limit) &&
+			(!device || !out[i].encode(halfSize(decoded), limit)) {
 			out[i].Omitted = browserScreenshotTooLarge
 		}
 		left -= len(out[i].Data)

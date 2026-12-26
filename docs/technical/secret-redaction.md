@@ -8,6 +8,7 @@ The runner masks secret values in everything it reports: node results, the flow 
 | --- | --- | --- |
 | Secret input | `secret_input_keys` on the job, ephemeral package or referenced flow (`runner.WithSecretInputKeys`) | the start of the run |
 | Secret output | `"secret": true` on a node output | the moment the node extracts it |
+| Password of a browser node's `http_credentials` | nobody: it is always one ([browser node](browser-node.md#secrecy)) | the start of that node |
 
 ```json
 {"name": "jwt", "secret": true, "extractor": {"type": "json_path", "path": "$.jwt"}}
@@ -42,7 +43,7 @@ Log lines are written outside the reporting boundary, so no producer logs a reso
 
 ## Limitations
 
-- Masking matches text. A short secret input such as `1` masks every occurrence of that text in the run's reports. A withheld secret output is masked only by name, so a consumer that embeds it in its request URL, headers or body, or a response that echoes it, still reports it. Only flag outputs that hold credentials or tokens. The fields the runner writes itself (`node_id`, `node_type`, `run_when`, `error_code`, `executed_at`, and the numbers `duration_ms`, `response_status_code`, `attempts`, `iterations`, `event_count`, `delay_ms` and those of `http_calls`) are never masked, so the report still decodes. A secret found only in the base64 text of a `response_body`, not in its bytes, replaces the whole body.
+- Masking matches text. A short secret input such as `1` masks every occurrence of that text in the run's reports. A withheld secret output is masked only by name, so a consumer that embeds it in its request URL, headers or body, or a response that echoes it, still reports it. Only flag outputs that hold credentials or tokens. The fields the runner writes itself (`node_id`, `node_type`, `run_when`, `error_code`, `executed_at`, and the numbers `duration_ms`, `response_status_code`, `attempts`, `iterations`, `event_count`, `delay_ms` and those of `http_calls`, and in a [browser node](browser-node.md) the positions, sizes, `verb`, `status` and bytes of its lists) are never masked, so the report still decodes. A secret found only in the base64 text of a `response_body`, not in its bytes, replaces the whole body.
 - Inside JSON structures a number is masked only when it equals a secret output value masked by value. A numeric secret input is masked in text such as a body or an error, but not as a JSON number.
 - Only the value's exact text and its HTML, JSON and URL-escaped forms are matched, with Go's uppercase hex digits. A server that echoes it with lowercase percent-escapes, base64-encoded or split, such as a JWT's segments, is not caught. The escaped forms of a short secret input over-mask like its text does: `a b` also masks `a+b` and `a%20b`.
 - A value is masked from the moment it becomes secret. A secret output value that already appeared in an earlier report, for example one a server returned before the flow extracted it, is not masked retroactively.
