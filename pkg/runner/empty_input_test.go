@@ -410,3 +410,47 @@ func TestRun_ANullThatAFunctionReturnsIsAnOrdinaryNull(t *testing.T) {
 		})
 	}
 }
+
+// namesFlow has an input step with another id, a step named input that is no
+// input step, and a request that fails once and is retried.
+const namesFlow = `{"name":"names","nodes":[
+	{"id":"args","type":"input","data":{"properties":{"nickname":{"type":"string"},"address":{"type":"object"}}}},
+	{"id":"input","type":"set_variable","data":{"variables":{"nickname":null}}},
+	{"id":"send","type":"request","data":{"method":"DELETE","timeout":5000,
+		"url":"SERVER/{{args.nickname}}|{{nickname}}|{{input.nickname}}|{{args.address.city}}"},
+		"assertions":[{"extractor_type":"status_code","operator_type":"equals","operator_data":{"value":200}}]}],
+	"edges":[{"id":"e1","source":"args","target":"input","type":"success"},
+		{"id":"e2","source":"input","target":"send","type":"success"}]}`
+
+func TestRun_OnlyTheEmptyInputOfTheInputStepIsNoText(t *testing.T) {
+	const call = `{"id":"call","type":"module","data":{"flow_id":"names","input_bindings":{}}}`
+	for name, definition := range map[string]string{
+		"flow":             namesFlow,
+		"function":         `{"name":"caller","nodes":[` + call + `],"edges":[]}`,
+		"function in loop": `{"name":"caller","nodes":[{"id":"each","type":"loop","data":{"items":[1],"body":{"nodes":[` + call + `],"edges":[]}}}],"edges":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var paths []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.Path)
+				if len(paths) == 1 {
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			}))
+			defer server.Close()
+			parsed, err := flow.ParseFromJSONWithOptions([]byte(strings.ReplaceAll(definition, "SERVER", server.URL)),
+				flow.ParseOptions{AllowInputNodes: true, AllowUnknownInitialInputs: true})
+			require.NoError(t, err)
+
+			result, err := runner.Run(*parsed,
+				map[string]any{"nickname": nil, "address": map[string]any{"city": nil}},
+				runner.WithMiddleware(runner.Retry(2)),
+				runner.WithReferencedFlows(flow.ReferencedFlowRegistry{
+					"names": {FlowDefinition: []byte(strings.ReplaceAll(namesFlow, "SERVER", server.URL))},
+				}))
+			require.NoError(t, err)
+			assert.True(t, result.Success)
+			assert.Equal(t, []string{"/||<nil>|<nil>", "/||<nil>|<nil>"}, paths)
+		})
+	}
+}
