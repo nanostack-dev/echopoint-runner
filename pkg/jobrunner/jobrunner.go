@@ -13,6 +13,7 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/internal/controlplane"
 	"github.com/nanostack-dev/echopoint-runner/internal/runtime"
 	"github.com/nanostack-dev/echopoint-runner/pkg/flow"
+	"github.com/nanostack-dev/echopoint-runner/pkg/node"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
@@ -42,6 +43,9 @@ type Config struct {
 	// Off by default; a caller that sets it declares CapabilityBashNode on its
 	// claim.
 	BashEnabled bool
+	// Browsers runs the Job's browser nodes in Chromium on this host. Nil by
+	// default; a caller that sets it declares CapabilityBrowserNode on its claim.
+	Browsers *node.BrowserHost
 }
 
 type Client struct {
@@ -99,6 +103,6 @@ func (c *Client) Run(ctx context.Context, job Job) (Result, error) {
 
 		MaxHTTPCallsPerExecution: job.MaxHTTPCallsPerExecution,
 		TraceContext:             job.TraceContext.Sanitized(),
-	})
+	}, cfg.Browsers)
 	return Result{Status: outcome.Status, Execution: outcome.Result, ErrorMessage: outcome.ErrorMessage}, err
 }

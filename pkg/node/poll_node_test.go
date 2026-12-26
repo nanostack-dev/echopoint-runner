@@ -2,7 +2,6 @@ package node_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -249,15 +248,6 @@ func TestPollNode_NoExecutorFails(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected error when spi.ModuleExecutor is nil")
-	}
-}
-
-// Compile-time sanity: ensure the JSON body we build for tests is valid.
-func TestPollNode_BodyIsValidJSON(t *testing.T) {
-	pn := node.MustAsPollNode(decodePollNode(t, mkPollNodeJSON(t, 1, "$.status", "done", true)))
-	var body map[string]any
-	if err := json.Unmarshal(pn.GetData().Body, &body); err != nil {
-		t.Fatalf("poll body should be valid JSON: %v", err)
 	}
 }
 

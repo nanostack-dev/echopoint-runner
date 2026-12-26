@@ -158,7 +158,7 @@ func expectationsFailure(code string, outcomes []ExpectationOutcome) error {
 }
 
 func (n *WebhookWaitNode) validateExpectations() error {
-	if err := n.validateSettle(); err != nil {
+	if err := n.Validate(); err != nil {
 		return err
 	}
 	if problem := expectationProblem(n.Data.Expect); problem != "" {
@@ -185,8 +185,8 @@ func expectationProblem(expect []WebhookExpectation) string {
 	return ""
 }
 
-// validateSettle rejects a settle window the timeout would always cut short.
-func (n *WebhookWaitNode) validateSettle() error {
+// Validate rejects a settle window the timeout would always cut short.
+func (n *WebhookWaitNode) Validate() error {
 	if len(n.Data.Expect) == 0 || n.Data.SettleMs < n.timeoutMs() {
 		return nil
 	}
@@ -592,7 +592,9 @@ func resolveAssertionTemplates(
 			}
 			values[ref] = value
 		}
-		expected, err := NewTemplateResolverWithDynamics(values, ctx.DynamicVars).Resolve(assertion.ExpectedValue)
+		assertionCtx := ctx
+		assertionCtx.Inputs = values
+		expected, err := newStepResolver(assertionCtx).Resolve(assertion.ExpectedValue)
 		if err == nil {
 			resolved[i].ExpectedValue = expected
 		}

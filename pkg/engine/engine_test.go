@@ -32,88 +32,6 @@ func init() {
 	logger.SetDebugLogging()
 }
 
-// ========== LEGACY TESTS - Old Execute() signature ==========
-
-// MockNode is a test node that tracks execution (for legacy tests).
-type MockNode struct {
-	id          string
-	nodeType    spi.Kind
-	runWhen     spi.RunWhen
-	executed    bool
-	shouldPass  bool
-	shouldError bool
-}
-
-func (n *MockNode) GetID() string {
-	return n.id
-}
-
-func (n *MockNode) GetDisplayName() string {
-	return n.id
-}
-
-func (n *MockNode) GetType() spi.Kind {
-	return n.nodeType
-}
-
-func (n *MockNode) GetRunWhen() spi.RunWhen {
-	if n.runWhen == "" {
-		return spi.RunWhenOnSuccess
-	}
-	return n.runWhen
-}
-
-func (n *MockNode) InputSchema() []string {
-	return []string{}
-}
-
-func (n *MockNode) OutputSchema() []string {
-	return []string{}
-}
-
-func (n *MockNode) GetAssertions() []node.CompositeAssertion {
-	return []node.CompositeAssertion{}
-}
-
-func (n *MockNode) GetOutputs() []node.Output {
-	return []node.Output{}
-}
-
-func (n *MockNode) Execute(_ spi.ExecutionContext) (spi.AnyResult, error) {
-	n.executed = true
-
-	outputs := map[string]any{}
-	var err error
-
-	if n.shouldError {
-		err = errors.New("mock error")
-		errMsg := err.Error()
-		errCode := "MOCK_ERROR"
-		return &spi.BaseExecutionResult{
-			NodeID:      n.id,
-			DisplayName: n.id,
-			NodeType:    n.nodeType,
-			RunWhen:     n.GetRunWhen(),
-			Outputs:     nil,
-			Error:       err,
-			ErrorMsg:    &errMsg,
-			ErrorCode:   &errCode,
-			ExecutedAt:  time.Now(),
-		}, err
-	}
-
-	return &spi.BaseExecutionResult{
-		NodeID:      n.id,
-		DisplayName: n.id,
-		NodeType:    n.nodeType,
-		RunWhen:     n.GetRunWhen(),
-		Outputs:     outputs,
-		ExecutedAt:  time.Now(),
-	}, nil
-}
-
-// ========== DATA CONTRACT TESTS - New Execute() signature ==========
-
 // DataContractMockNode implements the full data contract interface for testing.
 type DataContractMockNode struct {
 	id          string
@@ -250,28 +168,8 @@ func (o *testObserver) FlowFinished(evt engine.FlowFinishedEvent) {
 	o.flowFinishes = append(o.flowFinishes, evt)
 }
 
-func TestNewFlowEngine_Success(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
-	node2 := &MockNode{id: "node2", nodeType: spi.KindRequest, shouldPass: true}
-
-	flowInstance := flow.Flow{
-		Name:        "Test Flow",
-		Description: "Test flow description",
-		Nodes:       []node.AnyNode{node1, node2},
-		Edges: []edge.Edge{
-			{ID: "e1", Source: "node1", Target: "node2", Type: "success"},
-		},
-		Version: "1.0",
-	}
-
-	flowEngine, err := engine.NewFlowEngine(flowInstance, &engine.Options{})
-
-	require.NoError(t, err)
-	assert.NotNil(t, flowEngine)
-}
-
 func TestNewFlowEngine_SourceNodeNotFound(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
+	node1 := newDataContractMockNode("node1", nil, nil)
 
 	flowInstance := flow.Flow{
 		Name:  "Test Flow",
@@ -290,7 +188,7 @@ func TestNewFlowEngine_SourceNodeNotFound(t *testing.T) {
 }
 
 func TestNewFlowEngine_TargetNodeNotFound(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
+	node1 := newDataContractMockNode("node1", nil, nil)
 
 	flowInstance := flow.Flow{
 		Name:  "Test Flow",
@@ -309,9 +207,9 @@ func TestNewFlowEngine_TargetNodeNotFound(t *testing.T) {
 }
 
 func TestFlowEngine_Execute_LinearFlow(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
-	node2 := &MockNode{id: "node2", nodeType: spi.KindRequest, shouldPass: true}
-	node3 := &MockNode{id: "node3", nodeType: spi.KindRequest, shouldPass: true}
+	node1 := newDataContractMockNode("node1", nil, nil)
+	node2 := newDataContractMockNode("node2", nil, nil)
+	node3 := newDataContractMockNode("node3", nil, nil)
 
 	flowInstance := flow.Flow{
 		Name:  "Linear Flow",
@@ -330,15 +228,15 @@ func TestFlowEngine_Execute_LinearFlow(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, result.Success)
-	assert.True(t, node1.executed, "node1 should be executed")
-	assert.True(t, node2.executed, "node2 should be executed")
-	assert.True(t, node3.executed, "node3 should be executed")
+	assert.NotNil(t, node1.executedAt, "node1 should be executed")
+	assert.NotNil(t, node2.executedAt, "node2 should be executed")
+	assert.NotNil(t, node3.executedAt, "node3 should be executed")
 }
 
 func TestFlowEngine_Execute_ParallelFlow(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
-	node2 := &MockNode{id: "node2", nodeType: spi.KindRequest, shouldPass: true}
-	node3 := &MockNode{id: "node3", nodeType: spi.KindRequest, shouldPass: true}
+	node1 := newDataContractMockNode("node1", nil, nil)
+	node2 := newDataContractMockNode("node2", nil, nil)
+	node3 := newDataContractMockNode("node3", nil, nil)
 
 	flowInstance := flow.Flow{
 		Name:  "Parallel Flow",
@@ -365,18 +263,18 @@ func TestFlowEngine_Execute_ParallelFlow(t *testing.T) {
 	for _, evt := range observer.nodeStarts {
 		executionOrder = append(executionOrder, evt.NodeID)
 	}
-	assert.True(t, node1.executed, "node1 should be executed")
-	assert.True(t, node2.executed, "node2 should be executed")
-	assert.True(t, node3.executed, "node3 should be executed after both node1 and node2")
+	assert.NotNil(t, node1.executedAt, "node1 should be executed")
+	assert.NotNil(t, node2.executedAt, "node2 should be executed")
+	assert.NotNil(t, node3.executedAt, "node3 should be executed after both node1 and node2")
 	assert.ElementsMatch(
 		t, []string{"node1", "node2"}, executionOrder[:2], "execution order should be node1, node2",
 	)
 }
 
 func TestFlowEngine_Execute_BranchingFlow(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
-	node2 := &MockNode{id: "node2", nodeType: spi.KindRequest, shouldPass: true}
-	node3 := &MockNode{id: "node3", nodeType: spi.KindRequest, shouldPass: true}
+	node1 := newDataContractMockNode("node1", nil, nil)
+	node2 := newDataContractMockNode("node2", nil, nil)
+	node3 := newDataContractMockNode("node3", nil, nil)
 
 	flowInstance := flow.Flow{
 		Name:  "Branching Flow",
@@ -395,15 +293,16 @@ func TestFlowEngine_Execute_BranchingFlow(t *testing.T) {
 
 	require.NoError(t, err)
 	require.True(t, result.Success)
-	assert.True(t, node1.executed, "node1 should be executed")
-	assert.True(t, node2.executed, "node2 should be executed")
-	assert.False(t, node3.executed, "node3 is on node1's failure path and node1 succeeded")
+	assert.NotNil(t, node1.executedAt, "node1 should be executed")
+	assert.NotNil(t, node2.executedAt, "node2 should be executed")
+	assert.Nil(t, node3.executedAt, "node3 is on node1's failure path and node1 succeeded")
 }
 
 func TestFlowEngine_Execute_NodeFailsWithError(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
-	node2 := &MockNode{id: "node2", nodeType: spi.KindRequest, shouldError: true}
-	node3 := &MockNode{id: "node3", nodeType: spi.KindRequest, shouldPass: true}
+	node1 := newDataContractMockNode("node1", nil, nil)
+	node2 := newDataContractMockNode("node2", nil, nil)
+	node2.shouldError = true
+	node3 := newDataContractMockNode("node3", nil, nil)
 
 	flowInstance := flow.Flow{
 		Name:  "Error Flow",
@@ -422,9 +321,9 @@ func TestFlowEngine_Execute_NodeFailsWithError(t *testing.T) {
 
 	require.Error(t, err)
 	require.False(t, result.Success)
-	assert.True(t, node1.executed, "node1 should be executed")
-	assert.True(t, node2.executed, "node2 should be executed")
-	assert.False(t, node3.executed, "node3 should not be executed due to error")
+	assert.NotNil(t, node1.executedAt, "node1 should be executed")
+	assert.NotNil(t, node2.executedAt, "node2 should be executed")
+	assert.Nil(t, node3.executedAt, "node3 should not be executed due to error")
 }
 
 func TestFlowEngine_Execute_AFailureSkipsOnlyItsOwnDownstream(t *testing.T) {
@@ -828,8 +727,8 @@ func TestFlowEngine_Execute_NoNodes(t *testing.T) {
 }
 
 func TestFlowEngine_Execute_CycleDetection(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
-	node2 := &MockNode{id: "node2", nodeType: spi.KindRequest, shouldPass: true}
+	node1 := newDataContractMockNode("node1", nil, nil)
+	node2 := newDataContractMockNode("node2", nil, nil)
 
 	flowInstance := flow.Flow{
 		Name:  "Cyclic Flow",
@@ -852,8 +751,8 @@ func TestFlowEngine_Execute_CycleDetection(t *testing.T) {
 }
 
 func TestFlowEngine_Execute_WithObserver(t *testing.T) {
-	node1 := &MockNode{id: "node1", nodeType: spi.KindRequest, shouldPass: true}
-	node2 := &MockNode{id: "node2", nodeType: spi.KindRequest, shouldPass: true}
+	node1 := newDataContractMockNode("node1", nil, nil)
+	node2 := newDataContractMockNode("node2", nil, nil)
 
 	observer := &testObserver{}
 
@@ -899,9 +798,6 @@ func TestFlowEngine_Execute_WithObserver(t *testing.T) {
 	assert.True(t, observer.flowFinishes[0].Result.Success)
 }
 
-// ========== DATA CONTRACT TESTS ==========
-
-// TestDataContract_SimpleDataPassing tests basic multi-node data passing.
 func TestDataContract_SimpleDataPassing(t *testing.T) {
 	node1 := newDataContractMockNode("create-user", []string{}, []string{"userId", "statusCode"})
 	node1.outputs = map[string]any{
@@ -932,16 +828,13 @@ func TestDataContract_SimpleDataPassing(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.Success)
 
-	// Verify node1 outputs
 	assert.Equal(t, "user-123", result.FinalOutputs["create-user.userId"])
 	assert.Equal(t, 201, result.FinalOutputs["create-user.statusCode"])
 
-	// Verify node2 received data from node1
 	frame2 := result.ExecutionResults["fetch-user"]
 	assert.Equal(t, "user-123", frame2.GetInputs()["create-user.userId"])
 }
 
-// TestDataContract_MissingInput tests error handling for missing inputs.
 func TestDataContract_MissingInput(t *testing.T) {
 	dataContractMockNode := newDataContractMockNode(
 		"dataContractMockNode", []string{"required"}, []string{"output"},
@@ -969,7 +862,6 @@ func TestDataContract_MissingInput(t *testing.T) {
 	)
 }
 
-// TestDataContract_ExecutionResults tests complete execution tracing.
 func TestDataContract_ExecutionResults(t *testing.T) {
 	node1 := newDataContractMockNode("step1", []string{}, []string{"output"})
 	node1.outputs = map[string]any{"output": "value1"}
@@ -993,7 +885,6 @@ func TestDataContract_ExecutionResults(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.Success)
 
-	// Verify frame structure
 	frame1 := result.ExecutionResults["step1"]
 	assert.NotNil(t, frame1.GetExecutedAt())
 	require.NoError(t, frame1.GetError())
@@ -1161,7 +1052,9 @@ func TestFlowEngine_Execute_ModuleNodeExportsNestedOutputs(t *testing.T) {
 }
 
 func TestFlowEngine_Execute_ModuleNodeInheritsInputsAndAppliesOverrides(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	var received http.Header
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
@@ -1238,12 +1131,34 @@ func TestFlowEngine_Execute_ModuleNodeInheritsInputsAndAppliesOverrides(t *testi
 	require.NoError(t, err)
 	require.True(t, result.Success)
 
+	assert.Equal(t, "https://api.example.com", received.Get("X-Base-Url"), "an input is inherited")
+	assert.Equal(t, "req-123", received.Get("X-Request-Id"), "a binding passes the input")
+	assert.Equal(t, "5", received.Get("X-Retry"), "an override replaces the inherited input")
+	assert.Equal(t, "bound-token", received.Get("X-Token"), "a binding wins over an override")
+
 	moduleResult := spi.MustAs[*node.ModuleExecutionResult](result.ExecutionResults["run-module"])
 
 	assert.Equal(t, "req-123", moduleResult.GetInputs()["requestId"])
 	assert.Equal(t, "bound-token", moduleResult.GetInputs()["tokenOverride"])
 	assert.Empty(t, moduleResult.GetOutputs())
 	assert.Empty(t, moduleResult.ChildFinalOutputs)
+}
+
+const delayChildJSON = `{
+	"name": "Child Flow",
+	"version": "1.0",
+	"nodes": [{"id": "child-step", "display_name": "Child Step", "type": "delay", "data": {"duration": 1}}],
+	"edges": []
+}`
+
+// runModuleFlow runs a parent flow whose module steps can call one child flow.
+func runModuleFlow(t *testing.T, parentJSON []byte, childID, childJSON string) (*spi.FlowExecutionResult, error) {
+	t.Helper()
+	parentFlow, err := flow.ParseFromJSON(parentJSON)
+	require.NoError(t, err)
+	return engine.ExecuteFlowDefinition(*parentFlow, map[string]any{}, &engine.Options{
+		ModuleResolver: staticModuleResolver{childID: {FlowDefinition: []byte(childJSON)}},
+	})
 }
 
 func TestFlowEngine_Execute_ModuleNodeFailsWhenChildOutputBindingMissing(t *testing.T) {
@@ -1266,32 +1181,7 @@ func TestFlowEngine_Execute_ModuleNodeFailsWhenChildOutputBindingMissing(t *test
 		"edges": []
 	}`)
 
-	childJSON := []byte(`{
-		"name": "Child Flow",
-		"version": "1.0",
-		"nodes": [
-			{
-				"id": "child-step",
-				"display_name": "Child Step",
-				"type": "delay",
-				"data": {"duration": 1}
-			}
-		],
-		"edges": []
-	}`)
-
-	parentFlow, err := flow.ParseFromJSON(parentJSON)
-	require.NoError(t, err)
-
-	resolver := staticModuleResolver{
-		"flow-child": {
-			FlowDefinition: childJSON,
-		},
-	}
-
-	result, err := engine.ExecuteFlowDefinition(*parentFlow, map[string]any{}, &engine.Options{
-		ModuleResolver: resolver,
-	})
+	result, err := runModuleFlow(t, parentJSON, "flow-child", delayChildJSON)
 	require.Error(t, err)
 	require.False(t, result.Success)
 	assert.Contains(t, err.Error(), "module output \"missing\" references unavailable child output")
@@ -1318,32 +1208,7 @@ func TestFlowEngine_Execute_ModuleNodeTrimsFlowID(t *testing.T) {
 		"edges": []
 	}`)
 
-	childJSON := []byte(`{
-		"name": "Child Flow",
-		"version": "1.0",
-		"nodes": [
-			{
-				"id": "child-step",
-				"display_name": "Child Step",
-				"type": "delay",
-				"data": {"duration": 1}
-			}
-		],
-		"edges": []
-	}`)
-
-	parentFlow, err := flow.ParseFromJSON(parentJSON)
-	require.NoError(t, err)
-
-	resolver := staticModuleResolver{
-		"flow-child": {
-			FlowDefinition: childJSON,
-		},
-	}
-
-	result, err := engine.ExecuteFlowDefinition(*parentFlow, map[string]any{}, &engine.Options{
-		ModuleResolver: resolver,
-	})
+	result, err := runModuleFlow(t, parentJSON, "flow-child", delayChildJSON)
 	require.NoError(t, err)
 	require.True(t, result.Success)
 
@@ -1440,18 +1305,7 @@ func TestFlowEngine_Execute_ModuleFlowParseFailureIsUserError(t *testing.T) {
 		"edges": []
 	}`)
 
-	parentFlow, err := flow.ParseFromJSON(parentJSON)
-	require.NoError(t, err)
-
-	resolver := staticModuleResolver{
-		"flow-child": {
-			FlowDefinition: childJSON,
-		},
-	}
-
-	result, err := engine.ExecuteFlowDefinition(*parentFlow, map[string]any{}, &engine.Options{
-		ModuleResolver: resolver,
-	})
+	result, err := runModuleFlow(t, parentJSON, "flow-child", string(childJSON))
 	require.Error(t, err)
 	require.False(t, result.Success)
 
@@ -1498,18 +1352,7 @@ func TestFlowEngine_Execute_ModuleNodeRejectsDirectCycle(t *testing.T) {
 		"edges": []
 	}`)
 
-	parentFlow, err := flow.ParseFromJSON(parentJSON)
-	require.NoError(t, err)
-
-	resolver := staticModuleResolver{
-		"flow-self": {
-			FlowDefinition: childJSON,
-		},
-	}
-
-	result, err := engine.ExecuteFlowDefinition(*parentFlow, map[string]any{}, &engine.Options{
-		ModuleResolver: resolver,
-	})
+	result, err := runModuleFlow(t, parentJSON, "flow-self", string(childJSON))
 	require.Error(t, err)
 	require.False(t, result.Success)
 	assert.Contains(t, err.Error(), "module cycle detected: flow-self -> flow-self")
@@ -1561,74 +1404,6 @@ func TestFlowEngine_Execute_ModuleReferenceNotFoundIsUserError(t *testing.T) {
 	userErr, ok := spi.AsUserError(err)
 	require.True(t, ok, "missing module reference should be a UserError, got %T", err)
 	assert.Equal(t, "MODULE_FLOW_NOT_FOUND", userErr.Code)
-}
-
-func TestFlowEngine_Execute_ModuleNodeRejectsIndirectCycle(t *testing.T) {
-	parentJSON := []byte(`{
-		"name": "Parent Flow",
-		"version": "1.0",
-		"nodes": [
-			{
-				"id": "start-module-a",
-				"display_name": "Start Module A",
-				"type": "module",
-				"data": {
-					"flow_id": "flow-a"
-				}
-			}
-		],
-		"edges": []
-	}`)
-
-	flowAJSON := []byte(`{
-		"name": "Flow A",
-		"version": "1.0",
-		"nodes": [
-			{
-				"id": "call-b",
-				"display_name": "Call B",
-				"type": "module",
-				"data": {
-					"flow_id": "flow-b"
-				}
-			}
-		],
-		"edges": []
-	}`)
-
-	flowBJSON := []byte(`{
-		"name": "Flow B",
-		"version": "1.0",
-		"nodes": [
-			{
-				"id": "call-a",
-				"display_name": "Call A",
-				"type": "module",
-				"data": {
-					"flow_id": "flow-a"
-				}
-			}
-		],
-		"edges": []
-	}`)
-
-	parentFlow, err := flow.ParseFromJSON(parentJSON)
-	require.NoError(t, err)
-
-	resolver := staticModuleResolver{
-		"flow-a": {FlowDefinition: flowAJSON},
-		"flow-b": {FlowDefinition: flowBJSON},
-	}
-
-	result, err := engine.ExecuteFlowDefinition(*parentFlow, map[string]any{}, &engine.Options{
-		ModuleResolver: resolver,
-	})
-	require.Error(t, err)
-	require.False(t, result.Success)
-	assert.Contains(t, err.Error(), "module cycle detected: flow-a -> flow-b -> flow-a")
-	assert.Equal(t, "FLOW_VALIDATION_FAILED", *result.ErrorCode)
-	assert.Empty(t, result.ExecutionResults)
-	assert.Empty(t, result.FinalOutputs)
 }
 
 func TestFlowEngine_Execute_ModuleNodeRejectsIndirectCycleBeforeSideEffects(t *testing.T) {

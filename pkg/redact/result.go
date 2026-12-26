@@ -107,6 +107,7 @@ func (set *secretSet) encodeMasked(result spi.AnyResult, base spi.BaseExecutionR
 func (set *secretSet) maskResultTree(tree any) any {
 	identity := identityFields(tree)
 	calls := detachHTTPCalls(tree)
+	reattachPictures := detachPictures(tree)
 	masked := set.mask(tree)
 	fields, ok := masked.(map[string]any)
 	if !ok {
@@ -120,6 +121,7 @@ func (set *secretSet) maskResultTree(tree any) any {
 	if calls != nil {
 		fields["http_calls"] = set.stringsOnly().mask(calls)
 	}
+	reattachPictures(fields)
 	return fields
 }
 
@@ -136,7 +138,7 @@ func (r *Redactor) FlowResult(result *spi.FlowExecutionResult) *spi.FlowExecutio
 		masked.ExecutionResults[nodeID] = r.maskResult(set, nodeResult)
 	}
 	masked.FinalOutputs = set.mapValues(result.FinalOutputs)
-	set.maskSealedDatabaseFinalOutputs(result, masked.FinalOutputs)
+	set.maskSealedFinalOutputs(result, masked.FinalOutputs)
 	masked.Error = set.maskError(result.Error)
 	if result.ErrorMsg != nil {
 		maskedMsg := set.text(*result.ErrorMsg)
@@ -179,6 +181,36 @@ func detachHTTPCalls(tree any) any {
 	return calls
 }
 
+// detachPictures removes the bytes of a browser node's screenshots, which the
+// runner encodes itself, and returns a function that puts them back. A short
+// secret can occur by chance in the base64 text of a picture, and masking it
+// there would only break the picture. A sealed result has no screenshots left.
+func detachPictures(tree any) func(masked map[string]any) {
+	pictures := func(fields map[string]any) []any {
+		if fields["node_type"] != string(spi.KindBrowser) {
+			return nil
+		}
+		shots, _ := fields["screenshots"].([]any)
+		return shots
+	}
+	fields, _ := tree.(map[string]any)
+	shots := pictures(fields)
+	data := make([]any, len(shots))
+	for i, shot := range shots {
+		if picture, ok := shot.(map[string]any); ok {
+			data[i] = picture["data"]
+			delete(picture, "data")
+		}
+	}
+	return func(masked map[string]any) {
+		for i, shot := range pictures(masked) {
+			if picture, ok := shot.(map[string]any); ok && data[i] != nil {
+				picture["data"] = data[i]
+			}
+		}
+	}
+}
+
 // stringsOnly is set masking string leaves only, never a number.
 func (set *secretSet) stringsOnly() *secretSet {
 	copied := *set
@@ -186,15 +218,15 @@ func (set *secretSet) stringsOnly() *secretSet {
 	return &copied
 }
 
-// maskSealedDatabaseFinalOutputs masks, in the flow's final outputs, the data a
-// sealed database node returned: the same outputs its own result masks.
-func (set *secretSet) maskSealedDatabaseFinalOutputs(result *spi.FlowExecutionResult, finalOutputs map[string]any) {
+// maskSealedFinalOutputs masks, in the flow's final outputs, what a
+// sealed node read: the same outputs its own result masks.
+func (set *secretSet) maskSealedFinalOutputs(result *spi.FlowExecutionResult, finalOutputs map[string]any) {
 	for nodeID := range set.sealed {
 		nodeResult, found := result.ExecutionResults[nodeID]
 		if !found {
 			continue
 		}
-		for _, name := range sealedDatabaseOutputs(nodeResult.GetNodeType()) {
+		for _, name := range sealedOutputs(nodeResult.GetNodeType()) {
 			if _, present := finalOutputs[nodeID+"."+name]; present {
 				finalOutputs[nodeID+"."+name] = Mask
 			}

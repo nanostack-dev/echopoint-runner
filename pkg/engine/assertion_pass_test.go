@@ -208,7 +208,7 @@ func TestEnginePass_RetryRetriesOnAssertionFailure(t *testing.T) {
 func TestEnginePass_NonProviderResultUnaffected(t *testing.T) {
 	flowInstance := flow.Flow{
 		Name:    "f",
-		Nodes:   []node.AnyNode{&MockNode{id: "m", nodeType: spi.KindDelay}},
+		Nodes:   []node.AnyNode{newDataContractMockNode("m", nil, nil)},
 		Version: "1.0",
 	}
 	flowEngine, err := engine.NewFlowEngine(flowInstance, &engine.Options{})
@@ -219,7 +219,7 @@ func TestEnginePass_NonProviderResultUnaffected(t *testing.T) {
 	require.True(t, result.Success)
 
 	_, ok := result.ExecutionResults["m"].(node.AssertionContextProvider)
-	assert.False(t, ok, "the MockNode result is not a provider, so the pass is a no-op")
+	assert.False(t, ok, "the mock result is not a provider, so the pass is a no-op")
 }
 
 func TestEnginePass_LinearFlowEdgesUnaffected(t *testing.T) {
@@ -229,7 +229,7 @@ func TestEnginePass_LinearFlowEdgesUnaffected(t *testing.T) {
 		ID: "a", DisplayName: "A", NodeType: spi.KindRequest,
 		value: map[string]any{},
 	}
-	b := &MockNode{id: "b", nodeType: spi.KindRequest, shouldPass: true}
+	b := newDataContractMockNode("b", nil, nil)
 	flowInstance := flow.Flow{
 		Name:    "f",
 		Nodes:   []node.AnyNode{a, b},
@@ -241,5 +241,5 @@ func TestEnginePass_LinearFlowEdgesUnaffected(t *testing.T) {
 	result, err := flowEngine.Execute(map[string]any{})
 	require.NoError(t, err)
 	require.True(t, result.Success)
-	assert.True(t, b.executed)
+	assert.NotNil(t, b.executedAt)
 }
