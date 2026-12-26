@@ -111,6 +111,20 @@ func (tr *TemplateResolver) resolveRawVariable(value string) (any, bool) {
 	return resolved, true
 }
 
+// refersToNull reports whether value is one lone {{ref}} whose value is null.
+func (tr *TemplateResolver) refersToNull(value any) bool {
+	text, isText := value.(string)
+	if !isText {
+		return false
+	}
+	match := singleVariablePattern.FindStringSubmatch(strings.TrimSpace(text))
+	if match == nil {
+		return false
+	}
+	resolved, exists := tr.lookup(match[1])
+	return exists && resolved == nil
+}
+
 // lookup returns the value named by varName, walking into it when only a
 // dotted prefix of varName is a variable.
 func (tr *TemplateResolver) lookup(varName string) (any, bool) {
@@ -253,9 +267,12 @@ func (tr *TemplateResolver) resolveSlice(s []any) ([]any, error) {
 // FormatTemplateValue renders a value interpolated into text. JSON numbers
 // arrive as float64, which %v prints in exponent form from 1e6
 // (1234567 → 1.234567e+06), corrupting ids and amounts in URLs and bodies.
-// Objects and arrays render as JSON rather than Go's map[k:v] syntax.
+// Objects and arrays render as JSON rather than Go's map[k:v] syntax. Null, such
+// as an optional input left empty, renders as no text, the way operators compare it.
 func FormatTemplateValue(val any) string {
 	switch v := val.(type) {
+	case nil:
+		return ""
 	case string:
 		return v
 	case float64:

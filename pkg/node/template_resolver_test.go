@@ -135,6 +135,13 @@ func TestTemplateResolver_InterpolatesASmallFractionWithoutExponent(t *testing.T
 	assert.Equal(t, "rate=0.0000001", resolveTemplate(t, variables, "rate={{rate}}"))
 }
 
+func TestTemplateResolver_InterpolatesNullAsNoText(t *testing.T) {
+	variables := map[string]any{"nickname": nil}
+
+	assert.Equal(t, "Hello !", resolveTemplate(t, variables, "Hello {{nickname}}!"))
+	assert.Nil(t, resolveTemplate(t, variables, "{{{nickname}}}"))
+}
+
 func TestTemplateResolver_InterpolatesAnObjectAsJSON(t *testing.T) {
 	variables := map[string]any{"filter": map[string]any{"tags": []any{"a", "b"}}}
 

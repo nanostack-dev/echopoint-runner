@@ -137,6 +137,12 @@ func (n *ModuleNode) resolveModuleInputs(ctx spi.ExecutionContext) (map[string]a
 		if trimmedKey == "" {
 			return nil, errors.New("module input binding key cannot be empty")
 		}
+		// A null passed on as {{ref}} stays null rather than empty text, so the
+		// called function applies its default or says that the input is required.
+		if resolver.refersToNull(value) {
+			resolved[trimmedKey] = nil
+			continue
+		}
 		resolvedValue, err := resolver.Resolve(value)
 		if err != nil {
 			return nil, fmt.Errorf("resolve module input %q: %w", trimmedKey, err)

@@ -37,6 +37,16 @@ Additional parse-time invariants:
 - Supported `format` checks on strings: `email`, `uuid`, `uri` (`url`), `date` (`YYYY-MM-DD`), `date-time` (RFC3339).
 - `enum` checks JSON equality against the allowed list.
 - At run time, `InputNode.Execute` reads each property from `ctx.FlowInputs[name]`, falls back to `default` when absent or nil, validates `required` (`data.required` or `property.required`), validates type/format/enum, and publishes outputs as `{{<nodeId>.<name>}}`.
+- An input that is neither required nor given a value or a `default` is published as `null`, so every declared name is always in the step's outputs. What a later step sees:
+
+  | Use | Value of the empty input |
+  | --- | --- |
+  | `{{input.nickname}}` in text, a URL, a header or a query parameter | No text. |
+  | `{{{input.nickname}}}` in a body, a database parameter or `set_variable` | `null`. |
+  | A condition or an assertion on it | `empty` holds, `not_empty` does not, and `equals ""` holds. |
+  | A `module` binding, `{{input.nickname}}` or `{{{input.nickname}}}` alone | `null`: the called function treats the input as left empty, so it applies its own `default` or fails with `INPUT_REQUIRED`. |
+  | A loop's `items` | The loop fails with `loop items resolved to null`. Give the input the default `[]` to skip the loop. |
+  | An `output` property with a `type`, as `{{{input.seats}}}` | Fails with `OUTPUT_INVALID`, because `null` is not of that type. |
 - A property with `"secret": true` registers its value with `redact.LearnOutput`, masking it as `***` across results, progress events, and errors.
 - Error codes (`spi.UserError`): `INPUT_REQUIRED`, `INPUT_INVALID`.
 

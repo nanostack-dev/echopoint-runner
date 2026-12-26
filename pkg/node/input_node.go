@@ -123,6 +123,8 @@ func (n *InputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			)
 			return n.createErrorResult(ctx.Inputs, userErr, startTime), userErr
 		}
+		// An optional input left empty is null, so a later step can refer to it.
+		outputs[name] = nil
 		if present && val != nil {
 			constraint := schemaConstraint{Type: prop.Type, Format: prop.Format, Enum: prop.Enum}
 			if err := validateSchemaProperty(name, val, constraint); err != nil {
