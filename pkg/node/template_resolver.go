@@ -21,6 +21,8 @@ var singleVariablePattern = regexp.MustCompile(`^\{\{\s*([^{}]+?)\s*\}\}$`)
 type TemplateResolver struct {
 	variables map[string]any
 	dynamic   spi.DynamicResolver
+	// emptyInputs holds the variables that are no text when they are null.
+	emptyInputs map[string]bool
 }
 
 // NewTemplateResolver creates a new template resolver with the given variables.
@@ -30,14 +32,13 @@ func NewTemplateResolver(variables map[string]any) *TemplateResolver {
 	}
 }
 
-// NewTemplateResolverWithDynamics creates a resolver that also resolves
-// {{$name}} dynamic variables via the given resolver (may be nil).
-func NewTemplateResolverWithDynamics(
-	variables map[string]any, dynamic spi.DynamicResolver,
-) *TemplateResolver {
+// newStepResolver resolves the templates of a node from its execution context:
+// its inputs, the {{$name}} dynamic variables, and which inputs were left empty.
+func newStepResolver(ctx spi.ExecutionContext) *TemplateResolver {
 	return &TemplateResolver{
-		variables: variables,
-		dynamic:   dynamic,
+		variables:   ctx.Inputs,
+		dynamic:     ctx.DynamicVars,
+		emptyInputs: ctx.EmptyInputs,
 	}
 }
 
@@ -84,6 +85,9 @@ func (tr *TemplateResolver) resolveString(s string) string {
 				return val
 			}
 			if val, exists := tr.lookup(varName); exists {
+				if val == nil && tr.emptyInputs[varName] {
+					return ""
+				}
 				return FormatTemplateValue(val)
 			}
 			return match
@@ -109,6 +113,39 @@ func (tr *TemplateResolver) resolveRawVariable(value string) (any, bool) {
 	}
 
 	return resolved, true
+}
+
+// resolveText resolves value to the text a node sends for it, where a lone
+// {{{ref}}} is formatted like {{ref}}. A value that does not resolve is sent as
+// it is written.
+func (tr *TemplateResolver) resolveText(value any) string {
+	resolved, err := tr.Resolve(value)
+	if err != nil {
+		resolved = value
+	}
+	if resolved == nil && tr.isEmptyInput(value) {
+		return ""
+	}
+	return FormatTemplateValue(resolved)
+}
+
+// isEmptyInput reports whether value is one lone {{ref}} or {{{ref}}} to an
+// optional input left empty.
+func (tr *TemplateResolver) isEmptyInput(value any) bool {
+	text, isText := value.(string)
+	if !isText {
+		return false
+	}
+	text = strings.TrimSpace(text)
+	match := singleVariablePattern.FindStringSubmatch(text)
+	if match == nil {
+		match = rawVariablePattern.FindStringSubmatch(text)
+	}
+	if match == nil || !tr.emptyInputs[match[1]] {
+		return false
+	}
+	resolved, exists := tr.lookup(match[1])
+	return exists && resolved == nil
 }
 
 // lookup returns the value named by varName, walking into it when only a

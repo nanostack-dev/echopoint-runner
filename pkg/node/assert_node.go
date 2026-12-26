@@ -111,7 +111,7 @@ func (n *AssertNode) resolveTarget(ctx spi.ExecutionContext) any {
 		return mapOf(ctx.FlowInputs)
 	}
 
-	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)
+	resolver := newStepResolver(ctx)
 	resolved, err := resolver.Resolve(n.Data.Target)
 	if err != nil {
 		log.Warn().

@@ -59,7 +59,7 @@ func runDatabaseFlow(t *testing.T, databaseURL string, nodes ...map[string]any) 
 		"initialInputs": map[string]any{databaseURLInput: "set at launch"},
 	})
 	require.NoError(t, err)
-	parsed, err := flow.ParseFromJSON(definition)
+	parsed, err := flow.ParseFromJSONWithOptions(definition, flow.ParseOptions{AllowInputNodes: true})
 	require.NoError(t, err)
 
 	recorder := &reportRecorder{}

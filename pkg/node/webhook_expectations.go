@@ -592,7 +592,9 @@ func resolveAssertionTemplates(
 			}
 			values[ref] = value
 		}
-		expected, err := NewTemplateResolverWithDynamics(values, ctx.DynamicVars).Resolve(assertion.ExpectedValue)
+		assertionCtx := ctx
+		assertionCtx.Inputs = values
+		expected, err := newStepResolver(assertionCtx).Resolve(assertion.ExpectedValue)
 		if err == nil {
 			resolved[i].ExpectedValue = expected
 		}

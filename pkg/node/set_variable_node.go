@@ -65,7 +65,7 @@ func (n *SetVariableNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, erro
 		Int("variableCount", len(n.Data.Variables)).
 		Msg("Starting set-variable node execution")
 
-	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)
+	resolver := newStepResolver(ctx)
 	outputs := make(map[string]any, len(n.Data.Variables))
 	for name, val := range n.Data.Variables {
 		resolved, err := resolver.Resolve(val)

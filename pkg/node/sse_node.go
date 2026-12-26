@@ -71,9 +71,6 @@ type SseNode struct {
 	BaseNode
 
 	Data SseData `json:"data"`
-
-	// dynamic resolves {{$name}} variables; set per execution, not serialized.
-	dynamic spi.DynamicResolver
 }
 
 // sseExchange names the stream state shared by success and failure results.
@@ -149,7 +146,6 @@ func (n *SseNode) stopOnAssertionFailure() bool {
 // so the engine records a failed node.
 func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
-	n.dynamic = ctx.DynamicVars
 
 	log.Debug().
 		Str("nodeID", n.GetID()).
@@ -161,7 +157,7 @@ func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		method = http.MethodGet
 	}
 
-	url, headers, err := n.prepareConnection(ctx.Inputs)
+	url, headers, err := n.prepareConnection(ctx)
 	if err != nil {
 		return n.createErrorResult(ctx.Inputs, sseExchange{Method: method, URL: n.Data.URL}, err, startTime), err
 	}
@@ -195,8 +191,8 @@ func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 }
 
 // prepareConnection resolves the templated URL and headers.
-func (n *SseNode) prepareConnection(inputs map[string]any) (string, map[string]string, error) {
-	resolver := NewTemplateResolverWithDynamics(inputs, n.dynamic)
+func (n *SseNode) prepareConnection(ctx spi.ExecutionContext) (string, map[string]string, error) {
+	resolver := newStepResolver(ctx)
 
 	resolvedURL, err := resolver.Resolve(n.Data.URL)
 	if err != nil {
@@ -209,11 +205,7 @@ func (n *SseNode) prepareConnection(inputs map[string]any) (string, map[string]s
 
 	headers := make(map[string]string, len(n.Data.Headers))
 	for key, value := range n.Data.Headers {
-		resolved, resolveErr := resolver.Resolve(value)
-		if resolveErr != nil {
-			return "", nil, fmt.Errorf("failed to resolve SSE header %q: %w", key, resolveErr)
-		}
-		headers[key] = FormatTemplateValue(resolved)
+		headers[key] = resolver.resolveText(value)
 	}
 
 	return url, headers, nil

@@ -297,7 +297,7 @@ func (o bashOutcome) failure(timeoutMs int) *spi.UserError {
 // set by runBash; this adds the node's env with its templates resolved. A value
 // that resolves to a non-string is passed as its JSON text.
 func (n *BashNode) resolveEnv(ctx spi.ExecutionContext) ([]string, error) {
-	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)
+	resolver := newStepResolver(ctx)
 	env := make([]string, 0, len(n.Data.Env))
 	for _, key := range slices.Sorted(maps.Keys(n.Data.Env)) {
 		resolved, err := resolver.Resolve(n.Data.Env[key])

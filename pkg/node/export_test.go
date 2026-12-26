@@ -19,7 +19,7 @@ func PrepareRequestForTest(
 	n *RequestNode,
 	inputs map[string]any,
 ) (string, map[string]string, any, error) {
-	exchange, err := n.prepareRequest(inputs)
+	exchange, err := n.prepareRequest(spi.ExecutionContext{Inputs: inputs})
 	return exchange.URL, exchange.Headers, exchange.Body, err
 }
 

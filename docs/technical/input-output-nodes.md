@@ -37,6 +37,18 @@ Additional parse-time invariants:
 - Supported `format` checks on strings: `email`, `uuid`, `uri` (`url`), `date` (`YYYY-MM-DD`), `date-time` (RFC3339).
 - `enum` checks JSON equality against the allowed list.
 - At run time, `InputNode.Execute` reads each property from `ctx.FlowInputs[name]`, falls back to `default` when absent or nil, validates `required` (`data.required` or `property.required`), validates type/format/enum, and publishes outputs as `{{<nodeId>.<name>}}`.
+- An input that is neither required nor given a value or a `default` is published as `null`, so every declared name is always in the step's outputs. What a later step sees:
+
+  | Use | Value of the empty input |
+  | --- | --- |
+  | `{{input.nickname}}` in text, a URL, a header or a query parameter | No text. Every other `null` in text is `<nil>` ([template references](template-references.md#forms)). |
+  | `{{nickname}}`, the flow input itself, also in a loop or poll body | No text when the caller gave `null`, if the `input` node accepts all the inputs and no step comes before it; otherwise `<nil>`. An input that the caller left out is not a flow input, so the step fails, even when the `input` node has a `default` for it. A body cannot read `{{input.nickname}}`: give it the value through the loop's `items`. |
+  | `{{{input.nickname}}}` in a body, a database parameter or `set_variable` | `null`. A copy that `set_variable` or an `output` property makes this way is an ordinary `null`, so it is `<nil>` in text; a copy made with `{{input.nickname}}` is empty text. |
+  | A condition or an assertion on it | `empty` holds, `not_empty` does not, and `equals ""` holds. |
+  | A `module` binding, `{{input.nickname}}` or `{{{input.nickname}}}` alone | `null`: the called function treats the input as left empty, so it applies its own `default` or fails with `INPUT_REQUIRED`. Any other `null` bound with `{{ref}}` is the text `<nil>`. |
+  | A field of it, as `{{input.address.city}}` | The step fails with `output 'address.city' not found`, because `null` has no fields. Give the input a default object. |
+  | A loop's `items` | The loop fails with `loop items resolved to null`. Give the input the default `[]` to skip the loop. |
+  | An `output` property with a `type`, as `{{{input.seats}}}` | Fails with `OUTPUT_INVALID`, because `null` is not of that type. |
 - A property with `"secret": true` registers its value with `redact.LearnOutput`, masking it as `***` across results, progress events, and errors.
 - Error codes (`spi.UserError`): `INPUT_REQUIRED`, `INPUT_INVALID`.
 

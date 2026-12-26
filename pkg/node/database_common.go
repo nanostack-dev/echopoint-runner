@@ -171,7 +171,7 @@ func validateDatabaseTimeout(kind string, timeoutMs int) error {
 // resolveDatabaseValue resolves the templates of a url or an argument with the
 // semantics of the request node.
 func resolveDatabaseValue(ctx spi.ExecutionContext, value any) (any, error) {
-	return NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars).Resolve(value)
+	return newStepResolver(ctx).Resolve(value)
 }
 
 // missingDatabaseInputs reports the first template reference with no value,
