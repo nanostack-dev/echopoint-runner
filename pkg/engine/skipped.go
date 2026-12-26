@@ -36,9 +36,15 @@ func (engine *FlowEngine) createSkippedNodeResult(
 		ExecutedAt:    time.Now(),
 	}
 
-	result, ok := node.NewSkippedResult(n.GetType(), base)
+	return newKindResult(base)
+}
+
+// newKindResult wraps base in the result type of its node kind, for a node
+// that ended without running: skipped, or failed on a missing input.
+func newKindResult(base spi.BaseExecutionResult) spi.AnyResult {
+	result, ok := node.NewSkippedResult(base.NodeType, base)
 	if !ok {
-		panic(fmt.Sprintf("unsupported node type: %s", n.GetType()))
+		panic(fmt.Sprintf("unsupported node type: %s", base.NodeType))
 	}
 	return result
 }

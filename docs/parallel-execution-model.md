@@ -85,6 +85,13 @@ including during the always phase; there is no separate non-cascading skip mode.
 Every other branch keeps starting nodes, so one run reports a verdict for each
 independent case. The flow still ends failed.
 
+An on_success node that reads a value that is absent (an input or an output without that field) fails
+before it runs. It is a failed step like any other: `node.started`, `node.failed`, a result with
+`error_code` `NODE_INPUT_VALIDATION_FAILED`, and a message that names the reference and what should
+have given it, such as `Step "Health" needs {{ghpush.ref}}, but the run input "ghpush" has no "ref"`
+([`failMissingInput`](../pkg/engine/execution.go)). Its `on_failure` target and the always nodes run.
+An always node in the same case is skipped instead, as described below.
+
 A node that fails an assertion keeps the outputs its response still yields. An always node that
 cleans up, such as `DELETE /widgets/{{create-widget.widgetId}}`, therefore still has the id.
 
