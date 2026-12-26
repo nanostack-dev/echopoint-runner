@@ -3,6 +3,7 @@
 package wire
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"time"
@@ -1183,8 +1184,14 @@ func (t *FlowNode) FromBrowserFlowNode(v BrowserFlowNode) error {
 	return t.from(v, "browser")
 }
 
+// AsBrowserFlowNode keeps the digits of a number: the answer of a mock can hold an ID that a
+// float64 would round.
 func (t FlowNode) AsBrowserFlowNode() (BrowserFlowNode, error) {
-	return as[BrowserFlowNode](t)
+	var body BrowserFlowNode
+	decoder := json.NewDecoder(bytes.NewReader(t.union))
+	decoder.UseNumber()
+	err := decoder.Decode(&body)
+	return body, err
 }
 
 // BrowserFlowNode defines model for BrowserFlowNode.
@@ -1218,11 +1225,35 @@ type BrowserNodeData struct {
 	// BaseUrl Address that relative addresses start from. Supports template variables.
 	BaseUrl *string `json:"base_url,omitempty"`
 
+	// Clock Time that the pages see at the first step, such as 2026-12-24T09:00:00Z.
+	Clock *string `json:"clock,omitempty"`
+
+	// ColorScheme What prefers-color-scheme says: light, dark or no-preference.
+	ColorScheme *string `json:"color_scheme,omitempty"`
+
+	// Device Phone, tablet or desktop whose size, touch and user agent the browser takes, such as Pixel 7.
+	Device *string `json:"device,omitempty"`
+
 	// Files Files that upload steps send, by the name the steps use, at most 10.
 	Files *map[string]BrowserFile `json:"files,omitempty"`
 
+	// Geolocation Where the device is. Pages may read it without asking.
+	Geolocation *BrowserGeolocation `json:"geolocation,omitempty"`
+
+	// HttpCredentials Login for a site that asks for one before it shows a page.
+	HttpCredentials *BrowserHttpCredentials `json:"http_credentials,omitempty"`
+
 	// Locale Language of the browser, such as fr-CA.
 	Locale *string `json:"locale,omitempty"`
+
+	// Mocks Answers for requests in place of the server, at most 50 with those of the steps.
+	Mocks *[]map[string]interface{} `json:"mocks,omitempty"`
+
+	// Overlays What can come over the page at any time, and what to click then, at most 20.
+	Overlays *[]map[string]interface{} `json:"overlays,omitempty"`
+
+	// Permissions What pages may do without asking, such as clipboard-write.
+	Permissions *[]string `json:"permissions,omitempty"`
 
 	// Steps The steps, in order, at most 200. Each has one verb, such as goto, click, fill or expect.
 	Steps []map[string]interface{} `json:"steps"`
@@ -1235,6 +1266,24 @@ type BrowserNodeData struct {
 
 	// Viewport Page size, such as 1280x720.
 	Viewport *string `json:"viewport,omitempty"`
+}
+
+// BrowserGeolocation A position on earth, in degrees.
+type BrowserGeolocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
+// BrowserHttpCredentials A login that a site asks for before it shows a page.
+type BrowserHttpCredentials struct {
+	// Origin Scheme and host of the site. The default is that of base_url, or of the first goto.
+	Origin *string `json:"origin,omitempty"`
+
+	// Password One template reference, such as {{site_password}}, never the password itself.
+	Password string `json:"password"`
+
+	// Username Name of the user. Supports template variables.
+	Username string `json:"username"`
 }
 
 // BrowserFile A file that an upload step sends.

@@ -104,6 +104,24 @@ func TestWatchGivesTheValuesMaskedByValue(t *testing.T) {
 	assert.NotContains(t, got, "learned-last")
 }
 
+// A password is masked by value however short it is, and no node is sealed for it, not even
+// when an output learns the same value later.
+func TestLearnSecretMasksAShortPassword(t *testing.T) {
+	redact.LearnSecret(context.Background(), "nobody hears it")
+	redactor := &redact.Redactor{}
+	ctx := redact.WithLearner(t.Context(), redactor)
+	var got []string
+	defer redact.Watch(ctx, func(secrets ...string) { got = append(got, secrets...) })()
+	redact.LearnSecret(ctx, "q7", "", "YWRhOnE3")
+	redact.LearnSecret(ctx, "q7")
+	assert.Equal(t, []string{"q7", "YWRhOnE3"}, got)
+	assert.Equal(t, "Basic *** is ada:***", redactor.Text("Basic YWRhOnE3 is ada:q7"))
+
+	redact.LearnOutput(ctx, "ui", "pin", "q7")
+	assert.False(t, redact.Withheld(ctx, "ui.pin"))
+	assert.False(t, redact.Sealed(ctx, "ui"))
+}
+
 func TestHideCutMasksTheStartOfASecretAtACut(t *testing.T) {
 	secret := map[string]any{"KEY": `token-&-value`}
 	ctx := redact.WithLearner(t.Context(), redact.New(secret, []string{"KEY"}))

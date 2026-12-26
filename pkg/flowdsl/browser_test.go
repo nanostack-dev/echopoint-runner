@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/nanostack-dev/echopoint-runner/pkg/flowdsl"
 )
 
 const browserYAML = `
@@ -50,6 +52,109 @@ nodes:
       body:
         title: "{{checkout.title}}"
 `
+
+// Every key that saltimbanque v0.2.0 adds, with texts that YAML could read as something else.
+const browserSettingsYAML = `
+name: web-app
+inputs: [site_password, product]
+nodes:
+  shop:
+    browser:
+      base_url: https://staging.shop.example
+      device: iPhone 15 landscape
+      locale: fr-CA
+      timezone: America/Montreal
+      color_scheme: no-preference
+      geolocation: {latitude: 45.5, longitude: -73.57}
+      permissions: [clipboard-write, notifications]
+      clock: 2026-12-24T09:00:00-05:00
+      http_credentials: {username: "ada: #1", password: "{{site_password}}", origin: https://login.example}
+      mocks:
+        - url: "**/api/stock/{a,b}"
+          json: {id: 12345678901234567890, name: "{{product}}", price: 1.50, left: null, "on": ["007", 007x, true, ""]}
+          headers: {X-Total: 3, X-Note: "a: b # c"}
+        - {url: /api/note, method: POST, status: 201, body: "line one\n  - line two\n", content_type: text/csv, times: 2}
+        - {url: "**/slow", delay: 1.5s}
+        - {url: "**/ads/**", abort: true}
+      overlays:
+        - when: dialog "Cookies"
+          click: button "Reject all"
+        - when: {text: "Offer: 5 # today"}
+          click: {role: button, name: {matches: '^(No|Later)$'}}
+          frame: [{title: Ads}, {css: "iframe[name=inner]"}]
+      steps:
+        - goto: /
+          responds: {url: "**/api/stock/a", status: 200}
+        - clock: {fast_forward: 1h30m}
+        - clock: {pause_at: 2026-12-24T12:00:00Z}
+        - clock: {resume: true}
+        - drag: {text: Card}
+          to: {role: region, name: Archive}
+          within: row "Ada"
+        - drag: slider "Price"
+          by: {x: -120, y: 0.5}
+          dialog: dismiss
+        - mock: {url: "**/api/pay", json: [{ok: false}]}
+        - press: Enter
+          responds: {url: /api/pay, method: POST}
+        - expect: page
+          aria: |
+            - heading "Your cart" [level=1]
+            - list:
+                - /children: equal
+                - listitem: /^{{product}} \d+ g$/
+        - expect: list
+          aria: '- listitem: "a: b"'
+`
+
+func TestBrowserSettingsKeepTheirMeaning(t *testing.T) {
+	out := compileOne(t, browserSettingsYAML)
+	if errs := out.Errors(); len(errs) > 0 {
+		t.Fatalf("compile: %s", joinDiags(errs))
+	}
+	raw, err := json.Marshal(out.Flows[0].Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"device":"iPhone 15 landscape"`, `"color_scheme":"no-preference"`, `"clock":"2026-12-24T09:00:00-05:00"`,
+		`"geolocation":{"latitude":45.5,"longitude":-73.57}`, `"permissions":["clipboard-write","notifications"]`,
+		`"http_credentials":{"origin":"https://login.example","password":"{{site_password}}","username":"ada: #1"}`,
+		`"json":{"id":12345678901234567890,"left":null,"name":"{{product}}","on":["007","007x",true,""],"price":1.50}`,
+		`{"abort":true,"url":"**/ads/**"}`, `"delay":"1.5s"`, `"frame":[{"title":"Ads"},{"css":"iframe[name=inner]"}]`,
+		`{"clock":{"pause_at":"2026-12-24T12:00:00Z"}}`, `"by":{"x":-120,"y":0.5}`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("the stored flow has no %s:\n%s", want, raw)
+		}
+	}
+	// The stored flow, read as Echopoint gives it back, writes a file that compiles to the
+	// same flow, to the last digit.
+	const withID = `{"id":"44444444-4444-4444-8444-444444444444",`
+	flow, err := storedFlow([]byte(strings.Replace(string(raw), "{", withID, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := flowdsl.Decompile(flow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := compileOne(t, string(file))
+	if errs := again.Errors(); len(errs) > 0 {
+		t.Fatalf("compile the written file: %s\n%s", joinDiags(errs), file)
+	}
+	second, err := json.Marshal(again.Flows[0].Request.FlowDefinition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := json.Marshal(out.Flows[0].Request.FlowDefinition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first) != string(second) {
+		t.Errorf("the flow has changed:\n%s\n%s\n%s", first, second, file)
+	}
+}
 
 func TestBrowserNodeCompilesToTheStoredShape(t *testing.T) {
 	nodes := databaseNodes(t, browserYAML)
@@ -117,6 +222,19 @@ func TestBrowserNodeErrors(t *testing.T) {
 		{"unknown field", "browser:\n      selector: x" + goTo, "selector"},
 		{"timeout too long", "browser:\n      timeout_ms: 600001" + goTo, "must not exceed 600000"},
 		{"huge viewport", "browser:\n      viewport: 5000x5000" + goTo, "4096"},
+		{"an unknown device", "browser:\n      device: Pixel 700" + goTo, "Pixel 700"},
+		{"the camera of the host", "browser:\n      permissions: [camera]" + goTo, `permission "camera" is not one of`},
+		{"the position of the host", "browser:\n      permissions: [geolocation]" + goTo, "needs the position"},
+		{"a password in the file",
+			"browser:\n      http_credentials: {username: ada, password: hunter2}" + goTo, "name of an input"},
+		{"a password that nothing gives",
+			"browser:\n      http_credentials: {username: ada, password: \"{{nobody.id}}\"}" + goTo, "nobody"},
+		{"a mock that names nothing",
+			"browser:\n      mocks: [{url: \"**/a\", json: {id: \"{{nobody.id}}\"}}]" + goTo, "nobody"},
+		{"a mock that is a script",
+			"browser:\n      mocks: [{url: \"**/a\", body: x, content_type: text/javascript}]" + goTo, "page or a script"},
+		{"too many mocks", "browser:\n      mocks:" + strings.Repeat("\n        - {url: \"**/a\", abort: true}", 50) + goTo +
+			"\n        - mock: {url: \"**/a\", abort: true}", "51 mocks, at most 50"},
 		{"an unknown upload",
 			"browser:\n      steps:\n        - upload: {label: A}\n          files: [a]", "not in files"},
 		{"a filename with a path",

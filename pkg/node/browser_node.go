@@ -93,29 +93,6 @@ type BrowserFile struct {
 	Encoding string `json:"encoding,omitempty"`
 }
 
-// BrowserData is a list of steps in a browser, in the format of saltimbanque
-// (https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md).
-type BrowserData struct {
-	BaseURL   string                 `json:"base_url,omitempty"`
-	Viewport  *steps.Viewport        `json:"viewport,omitempty"`
-	Locale    string                 `json:"locale,omitempty"`
-	Timezone  string                 `json:"timezone,omitempty"`
-	Steps     []steps.Step           `json:"steps"`
-	Files     map[string]BrowserFile `json:"files,omitempty"`
-	TimeoutMs int                    `json:"timeout_ms,omitempty"`
-}
-
-func (d BrowserData) script() *steps.Script {
-	timeoutMs := d.TimeoutMs
-	if timeoutMs == 0 {
-		timeoutMs = defaultBrowserTimeoutMs
-	}
-	return &steps.Script{
-		BaseURL: d.BaseURL, Viewport: d.Viewport, Locale: d.Locale, Timezone: d.Timezone,
-		TimeoutMS: timeoutMs, Steps: d.Steps,
-	}
-}
-
 // BrowserNode runs steps in Chromium on a self-hosted runner whose operator
 // enabled it. Each run gets its own browser, which ends with the node.
 type BrowserNode struct {
@@ -146,13 +123,14 @@ func (n *BrowserNode) Validate() error {
 		return fmt.Errorf("%s: viewport %dx%d is larger than %d pixels on a side", prefix, v.Width, v.Height,
 			maxBrowserViewport)
 	}
-	script := n.Data.script()
+	script := n.Data.Script()
 	if err := script.Validate(); err != nil {
 		return fmt.Errorf("%s: %w", prefix, err)
 	}
-	// Valid steps that cannot be written to a flow file are too large for it. The
-	// file has the time limit only when the flow sets one.
-	script.TimeoutMS = n.Data.TimeoutMs
+	if err := n.Data.validateSettings(); err != nil {
+		return fmt.Errorf("%s: %w", prefix, err)
+	}
+	// Valid steps that cannot be written to a flow file are too large for it.
 	if _, err := steps.Marshal(script); err != nil {
 		return fmt.Errorf("%s: the steps are larger than 1 MiB", prefix)
 	}
@@ -195,7 +173,7 @@ func (n *BrowserNode) validateFiles() error {
 // InputSchema infers inputs from the template references in the steps and files.
 func (n *BrowserNode) InputSchema() []string {
 	references := map[string]bool{}
-	for _, name := range n.Data.script().References() {
+	for _, name := range n.Data.Script().References() {
 		references[name] = true
 	}
 	inference := &SchemaInference{}
@@ -245,7 +223,8 @@ func (r *BrowserExecutionResult) AssertionContext() extractors.ResponseContext {
 
 func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startedAt := time.Now()
-	host, err := n.ready(ctx)
+	values := &browserValues{ctx: ctx, resolver: newStepResolver(ctx), known: map[string]string{}}
+	host, err := n.ready(ctx, values)
 	if err != nil {
 		return n.errorResult(ctx.Inputs, err, startedAt), err
 	}
@@ -258,7 +237,7 @@ func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	defer release()
 
 	log.Debug().Str("nodeID", n.GetID()).Msg("Starting browser node execution")
-	result, failure := n.run(ctx, host)
+	result, failure := n.run(ctx, host, values)
 	if result == nil {
 		return n.errorResult(ctx.Inputs, failure, startedAt), failure
 	}
@@ -277,7 +256,7 @@ func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 }
 
 // ready checks everything that can fail before a browser starts.
-func (n *BrowserNode) ready(ctx spi.ExecutionContext) (*BrowserHost, error) {
+func (n *BrowserNode) ready(ctx spi.ExecutionContext, values *browserValues) (*BrowserHost, error) {
 	if clouddial.Job() {
 		return nil, spi.NewUserError(browserNeedsSelfHostedCode,
 			"a browser step runs only on a self-hosted runner", nil)
@@ -301,12 +280,20 @@ func (n *BrowserNode) ready(ctx spi.ExecutionContext) (*BrowserHost, error) {
 			return nil, spi.NewUserError(browserInputMissingCode, "missing required input: "+name, nil)
 		}
 	}
+	if err := values.checkFilledText(n.Data); err != nil {
+		return nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
+	}
+	if err := values.learnLogin(n.Data.HTTPCredentials); err != nil {
+		return nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
+	}
 	return host, nil
 }
 
 // run executes the steps in a browser of its own. The result is nil when no
 // step could start.
-func (n *BrowserNode) run(ctx spi.ExecutionContext, host *BrowserHost) (*BrowserExecutionResult, *spi.UserError) {
+func (n *BrowserNode) run(
+	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues,
+) (*BrowserExecutionResult, *spi.UserError) {
 	browser, err := host.launch(ctx.Context())
 	if err != nil {
 		return nil, browserError(ctx.Context(), err, browserStartFailedCode)
@@ -316,7 +303,10 @@ func (n *BrowserNode) run(ctx spi.ExecutionContext, host *BrowserHost) (*Browser
 			log.Warn().Err(closeErr).Str("nodeID", n.GetID()).Msg("browser did not close cleanly")
 		}
 	}()
-	script := n.Data.script()
+	script := n.Data.Script()
+	if script.TimeoutMS == 0 {
+		script.TimeoutMS = defaultBrowserTimeoutMs
+	}
 	options := append(script.ContextOptions(), saltimbanque.MaxDownload(maxBrowserDownloadBytes))
 	page, err := browser.NewPage(ctx.Context(), options...)
 	if err != nil {
@@ -327,7 +317,6 @@ func (n *BrowserNode) run(ctx spi.ExecutionContext, host *BrowserHost) (*Browser
 	// learns during a step.
 	defer redact.Watch(ctx.Context(), page.Context().AddSecrets)()
 
-	values := &browserValues{ctx: ctx, resolver: newStepResolver(ctx)}
 	report, runErr := steps.Run(ctx.Context(), page, script, steps.Options{
 		Resolve:             values.resolve,
 		OpenFile:            func(name string) (saltimbanque.File, error) { return values.file(n.Data.Files[name]) },
@@ -368,6 +357,7 @@ func (n *BrowserNode) result(
 			}
 		}
 	}
+	pictures := browserScreenshots(report.Screenshots, n.firstSafePicture(report.Steps), n.Data.Device != "")
 	return &BrowserExecutionResult{
 		NodeID: n.GetID(), DisplayName: n.GetDisplayName(), NodeType: spi.KindBrowser,
 		Inputs: ctx.Inputs, ExecutedAt: time.Now(),
@@ -375,8 +365,7 @@ func (n *BrowserNode) result(
 			browserOutputValues: saved, browserOutputFinalURL: address, browserOutputTitle: title,
 		},
 		FinalURL: address, Title: title, BrowserVersion: page.Context().Browser().Version(), Steps: report.Steps,
-		Screenshots: browserScreenshots(report.Screenshots, n.firstSafePicture(report.Steps)), Pages: report.Pages,
-		Dialogs: report.Dialogs, Downloads: report.Downloads,
+		Screenshots: pictures, Pages: report.Pages, Dialogs: report.Dialogs, Downloads: report.Downloads,
 	}, failure
 }
 
@@ -533,15 +522,19 @@ func pageAddress(page *saltimbanque.Page) string {
 type browserValues struct {
 	ctx      spi.ExecutionContext
 	resolver *TemplateResolver
+	known    map[string]string // by name: a {{$name}} has another value each time
 }
 
 // resolve returns the value of one {{name}}. It is secret when the run's
 // redaction masks it, by value or by name, so that the driver keeps it out of its
 // report and covers it in screenshots.
 func (v *browserValues) resolve(name string) (string, bool, error) {
-	text := v.resolver.resolveText("{{{" + name + "}}}")
-	if text == "{{{"+name+"}}}" {
-		return "", false, fmt.Errorf("{{%s}} has no value", name)
+	text, known := v.known[name]
+	if !known {
+		if text = v.resolver.resolveText("{{{" + name + "}}}"); text == "{{{"+name+"}}}" {
+			return "", false, fmt.Errorf("{{%s}} has no value", name)
+		}
+		v.known[name] = text
 	}
 	return text, redact.Hides(v.ctx.Context(), text) || redact.Withheld(v.ctx.Context(), name), nil
 }

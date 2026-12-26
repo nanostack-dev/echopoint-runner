@@ -162,9 +162,39 @@ func (r *Redactor) LearnOutput(nodeID, name string, value any) {
 		return
 	}
 	r.learned += len(fresh)
+	r.learn(fresh, withhold, nodeID, name)
+}
+
+// learn adds values that r.known already has. r.mu is held.
+func (r *Redactor) learn(fresh []string, withhold bool, nodeID, name string) {
 	r.current = r.current.with(fresh, withhold, nodeID, name)
 	for _, watcher := range r.watchers {
 		(*watcher)(fresh...)
+	}
+}
+
+// LearnSecret masks texts by value from now on, whatever their length, as the values of
+// secret inputs are. It is for what a node uses as a password although the flow does not
+// say that it is one.
+func (r *Redactor) LearnSecret(texts ...string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.known == nil {
+		r.known = make(map[string]struct{})
+	}
+	var fresh []string
+	for _, text := range texts {
+		if _, seen := r.known[text]; text == "" || seen {
+			continue
+		}
+		r.known[text] = struct{}{}
+		fresh = append(fresh, text)
+	}
+	if len(fresh) > 0 {
+		r.learn(fresh, false, "", "")
 	}
 }
 
