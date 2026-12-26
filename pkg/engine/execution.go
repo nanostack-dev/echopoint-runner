@@ -476,7 +476,7 @@ func (s *phaseScheduler) start(n node.AnyNode) {
 	s.inFlight[n] = true
 	outputView := node.NewOutputView(s.state.allOutputs)
 	go func() {
-		result, err := s.engine.runNode(n, outputView, s.state)
+		result, err := s.engine.runNode(n, outputView)
 		s.done <- nodeRunResult{node: n, result: result, err: err}
 	}()
 }
@@ -495,7 +495,6 @@ func (s *phaseScheduler) next() nodeRunResult {
 func (engine *FlowEngine) runNode(
 	n node.AnyNode,
 	outputView spi.OutputView,
-	state *executionState,
 ) (spi.AnyResult, error) {
 	nodeID := n.GetID()
 	displayName := n.GetDisplayName()
@@ -512,18 +511,7 @@ func (engine *FlowEngine) runNode(
 		if n.GetRunWhen() == spi.RunWhenAlways {
 			return nil, missingInputsError{err: err, startedAt: startedAt}
 		}
-		// Input validation failure is caused by the user's flow definition, not a
-		// runner fault. Classify it as a UserError and log at debug rather than
-		// tripping error alerts.
-		userErr := spi.NewUserError("NODE_INPUT_VALIDATION_FAILED", err.Error(), err)
-		log.Debug().
-			Str("flowName", engine.flow.Name).
-			Str("nodeID", nodeID).
-			Str("nodeType", string(nodeType)).
-			Err(err).
-			Int64("durationMS", time.Since(state.startTime).Milliseconds()).
-			Msg("Node execution failed: input validation error")
-		return nil, userErr
+		return engine.failMissingInput(n, outputView, err, startedAt)
 	}
 
 	inputs := engine.assembleInputs(n, outputView)
@@ -591,6 +579,60 @@ func (engine *FlowEngine) runNode(
 	})
 
 	return result, err
+}
+
+// failMissingInput reports a node that cannot run because a value it reads is
+// absent. It fails like any other step, with its start, its finish and a
+// result, so the step shows why the run failed. The cause is the user's flow
+// or its inputs, not a runner fault, so it is a UserError and logs at debug.
+func (engine *FlowEngine) failMissingInput(
+	n node.AnyNode,
+	outputView spi.OutputView,
+	missing error,
+	startedAt time.Time,
+) (spi.AnyResult, error) {
+	userErr := spi.NewUserError("NODE_INPUT_VALIDATION_FAILED", missing.Error(), nil)
+	log.Debug().
+		Str("flowName", engine.flow.Name).
+		Str("nodeID", n.GetID()).
+		Str("nodeType", string(n.GetType())).
+		Err(userErr).
+		Msg("Node execution failed: input validation error")
+
+	inputs := engine.assembleInputs(n, outputView)
+	for _, inputKey := range engine.collectMissingInputs(n, outputView) {
+		delete(inputs, inputKey)
+	}
+	finishedAt := time.Now()
+	result := newKindResult(spi.BaseExecutionResult{
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    n.GetType(),
+		RunWhen:     n.GetRunWhen(),
+		Inputs:      inputs,
+		Outputs:     map[string]any{},
+		Error:       userErr,
+		ErrorCode:   &userErr.Code,
+		ErrorMsg:    &userErr.Message,
+		ExecutedAt:  finishedAt,
+	})
+
+	engine.observer.NodeStarted(NodeStartedEvent{
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    n.GetType(),
+		StartedAt:   startedAt,
+	})
+	engine.observer.NodeFinished(NodeFinishedEvent{
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    n.GetType(),
+		StartedAt:   startedAt,
+		FinishedAt:  finishedAt,
+		DurationMs:  finishedAt.Sub(startedAt).Milliseconds(),
+		Result:      result,
+	})
+	return result, userErr
 }
 
 // learnSecretOutputs adds the values of the node's secret outputs to the run's
@@ -984,16 +1026,16 @@ func (engine *FlowEngine) hasRemainingAlwaysPredecessor(
 	return false
 }
 
-// hasFlowInputRoot reports whether ref, or a dotted prefix of it, names a flow
-// input: the input owns the reference whether or not its fields resolve.
-func hasFlowInputRoot(ref string, isFlowInput func(key string) bool) bool {
+// flowInputRoot returns the flow input that ref, or a dotted prefix of it,
+// names: the input owns the reference whether or not its fields resolve.
+func flowInputRoot(ref string, allOutputs spi.OutputView) (string, bool) {
 	for candidate := ref; ; {
-		if isFlowInput(candidate) {
-			return true
+		if _, exists := allOutputs.Get("", candidate); exists {
+			return candidate, true
 		}
 		end := strings.LastIndex(candidate, ".")
 		if end <= 0 {
-			return false
+			return "", false
 		}
 		candidate = candidate[:end]
 	}
