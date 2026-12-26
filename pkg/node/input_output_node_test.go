@@ -571,3 +571,24 @@ func TestInputNode_ALoopOverAnEmptyDefaultListRunsNoItem(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 0, res.FinalOutputs["loop.count"])
 }
+
+func TestInputNode_AFieldOfAnObjectLeftEmptyIsNotFound(t *testing.T) {
+	parsed, err := flow.ParseFromJSONWithOptions([]byte(`{"name": "ship", "nodes": [
+		{"id": "input", "type": "input", "data": {"properties": {
+			"address": {"type": "object"}, "token": {"type": "string", "secret": true}
+		}}},
+		{"id": "label", "type": "set_variable", "data": {"variables": {
+			"city": "{{input.address.city}}", "token": "[{{input.token}}]"
+		}}}
+	], "edges": [{"id": "e1", "source": "input", "target": "label", "type": "success"}]}`),
+		flow.ParseOptions{AllowInputNodes: true})
+	require.NoError(t, err)
+
+	_, err = runner.Run(*parsed, map[string]any{})
+	require.ErrorContains(t, err, "output 'address.city' not found")
+
+	res, err := runner.Run(*parsed, map[string]any{"address": map[string]any{"city": "Lyon"}})
+	require.NoError(t, err)
+	assert.Equal(t, "Lyon", res.FinalOutputs["label.city"])
+	assert.Equal(t, "[]", res.FinalOutputs["label.token"], "a secret left empty is no text either")
+}
