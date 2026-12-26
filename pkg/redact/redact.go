@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -100,16 +101,13 @@ func NewFromSources(sources ...Source) *Redactor {
 	known := make(map[string]struct{})
 	for _, source := range sources {
 		for _, key := range source.SecretKeys {
-			value, present := source.Inputs[key]
-			if !present || value == nil {
-				continue
+			for _, text := range inputTexts(source.Inputs[key]) {
+				if _, seen := known[text]; text == "" || seen {
+					continue
+				}
+				known[text] = struct{}{}
+				secrets = append(secrets, text)
 			}
-			text := fmt.Sprintf("%v", value)
-			if _, seen := known[text]; text == "" || seen {
-				continue
-			}
-			known[text] = struct{}{}
-			secrets = append(secrets, text)
 		}
 	}
 	if len(secrets) == 0 {
@@ -275,6 +273,61 @@ func addKey(set map[string]struct{}, key string) map[string]struct{} {
 
 func outputRef(nodeID, name string) string { return nodeID + "." + name }
 
+// inputTexts lists the texts a secret input appears as in a report. A template
+// writes a number as JSON does, and an object or array as its JSON text. The
+// JSON text and each leaf of an object or array count when they are long enough
+// not to mask common text, such as {}, all over the run.
+func inputTexts(value any) []string {
+	written := fmt.Sprintf("%v", value)
+	tree, err := jsonTree(value)
+	if err != nil {
+		return []string{written}
+	}
+	switch tree.(type) {
+	case nil:
+		return nil
+	case map[string]any, []any:
+	default:
+		return append(leafTexts(tree, nil), written)
+	}
+	parts := containerTexts(tree, append(leafTexts(tree, nil), written))
+	var texts []string
+	for _, part := range parts {
+		if utf8.RuneCountInString(part) >= MinLearnedLength {
+			texts = append(texts, part)
+		}
+	}
+	return texts
+}
+
+// containerTexts adds the JSON text of value and of every object and array in
+// it, since a template can write any of them. Templates leave <, > and & as they
+// are, while other encoders escape them, so both forms count.
+func containerTexts(value any, into []string) []string {
+	switch typed := value.(type) {
+	case map[string]any:
+		for _, item := range typed {
+			into = containerTexts(item, into)
+		}
+	case []any:
+		for _, item := range typed {
+			into = containerTexts(item, into)
+		}
+	default:
+		return into
+	}
+	if escaped, err := json.Marshal(value); err == nil {
+		into = append(into, string(escaped))
+	}
+	var literal bytes.Buffer
+	encoder := json.NewEncoder(&literal)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err == nil {
+		into = append(into, strings.TrimSuffix(literal.String(), "\n"))
+	}
+	return into
+}
+
 func leafTexts(value any, into []string) []string {
 	switch typed := value.(type) {
 	case nil:
@@ -292,6 +345,13 @@ func leafTexts(value any, into []string) []string {
 	}
 	if text := leafText(value); text != "" {
 		into = append(into, text)
+	}
+	// A template never uses an exponent, as JSON does for a very small or very
+	// large number.
+	if number, isNumber := value.(json.Number); isNumber {
+		if parsed, err := number.Float64(); err == nil {
+			into = append(into, strconv.FormatFloat(parsed, 'f', -1, 64))
+		}
 	}
 	return into
 }
