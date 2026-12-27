@@ -34,26 +34,15 @@ func TestDeterministicPerExecutionID(t *testing.T) {
 			t.Fatalf("same execution id should give the same stream; got %q vs %q", av, bv)
 		}
 	}
-	if c, _ := dynamicvars.New("other-id").Resolve("uuid", nil); c == "" {
-		t.Error("expected a value for a different id")
+	first, _ := dynamicvars.New("same-id").Resolve("uuid", nil)
+	if other, _ := dynamicvars.New("other-id").Resolve("uuid", nil); other == "" || other == first {
+		t.Errorf("a different execution id should give a different value; got %q and %q", other, first)
 	}
 }
 
 func TestUnknownVariableErrors(t *testing.T) {
 	if _, err := dynamicvars.New("x").Resolve("definitelyNotAGenerator", nil); err == nil {
 		t.Error("expected an error for an unknown dynamic variable")
-	}
-}
-
-func TestCatalogIsPopulatedAndSorted(t *testing.T) {
-	cat := dynamicvars.Catalog()
-	if len(cat) < 40 {
-		t.Errorf("expected a sizeable catalog, got %d", len(cat))
-	}
-	for _, e := range cat {
-		if e.Name == "" || e.Desc == "" || e.Example == "" || e.Category == "" {
-			t.Errorf("catalog entry %q is missing fields", e.Name)
-		}
 	}
 }
 
@@ -93,5 +82,34 @@ func TestANegativeCountDoesNotPanic(t *testing.T) {
 		if _, err := c.Resolve(name, []string{"-2"}); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestACountAboveTheMaximumIsLimited(t *testing.T) {
+	const maxCount = 100_000
+	c := dynamicvars.New("exec-large-count")
+	for _, name := range []string{"digits", "letters", "string"} {
+		for arg, want := range map[string]int{"99999": 99_999, "100001": maxCount, "9000000000000000000": maxCount} {
+			value, err := c.Resolve(name, []string{arg})
+			if err != nil {
+				t.Fatalf("%s:%s: %v", name, arg, err)
+			}
+			if got := len(value); got != want {
+				t.Errorf("%s:%s gave %d, want %d", name, arg, got, want)
+			}
+		}
+	}
+	// A generated word can hold a space, so the number of words is a lower bound.
+	for name, separator := range map[string]string{"words": " ", "slug": "-"} {
+		value, err := c.Resolve(name, []string{"9000000000000000000"})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.Count(value, separator) + 1; got < maxCount || got > 2*maxCount {
+			t.Errorf("%s gave %d words, want about %d", name, got, maxCount)
+		}
+	}
+	if _, err := c.Resolve("sentence", []string{"9000000000000000000"}); err != nil {
+		t.Errorf("sentence: %v", err)
 	}
 }

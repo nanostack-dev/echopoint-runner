@@ -24,7 +24,6 @@ type Options struct {
 	Observer        engine.ExecutionObserver
 	ReferencedFlows flow.ReferencedFlowRegistry
 	DynamicVars     spi.DynamicResolver
-	ModuleCallStack []string
 	Ctx             context.Context
 	Middleware      []engine.Middleware
 	SecretInputKeys []string
@@ -37,6 +36,9 @@ type Options struct {
 	// BashEnabled lets the run's bash nodes run. Off, they fail with
 	// node.BashNotEnabledCode.
 	BashEnabled bool
+	// Browsers runs the run's browser nodes. Nil, they fail with
+	// node.BrowserNotEnabledCode.
+	Browsers *node.BrowserHost
 	// HTTPCallObserver receives every outbound HTTP call of the run.
 	HTTPCallObserver httpcall.Observer
 }
@@ -61,20 +63,14 @@ func WithDynamicVars(d spi.DynamicResolver) Option {
 	return func(o *Options) { o.DynamicVars = d }
 }
 
-// WithModuleCallStack seeds the module-cycle-detection call stack (for nested
-// module execution).
-func WithModuleCallStack(stack []string) Option {
-	return func(o *Options) { o.ModuleCallStack = stack }
-}
-
 // WithContext propagates a request-scoped context to every node execution
 // (cancellation + deadlines). Defaults to context.Background().
 func WithContext(ctx context.Context) Option {
 	return func(o *Options) { o.Ctx = ctx }
 }
 
-// WithMiddleware wraps each node's execution (outermost first). Use the Retry /
-// Timeout helpers or any custom engine.Middleware.
+// WithMiddleware wraps each node's execution (outermost first). Use Retry
+// or any custom engine.Middleware.
 func WithMiddleware(middleware ...engine.Middleware) Option {
 	return func(o *Options) { o.Middleware = append(o.Middleware, middleware...) }
 }
@@ -113,6 +109,14 @@ func WithBashEnabled(enabled bool) Option {
 	return func(o *Options) { o.BashEnabled = enabled }
 }
 
+// WithBrowsers lets the run's `browser` nodes start Chromium on this host.
+// Without it, or with nil, a browser node fails with node.BrowserNotEnabledCode.
+// Only a runner whose operator opted in sets it: the self-hosted runtime passes
+// the host it built from ECHOPOINT_BROWSER_ENABLED.
+func WithBrowsers(host *node.BrowserHost) Option {
+	return func(o *Options) { o.Browsers = host }
+}
+
 // WithHTTPCallObserver reports every outbound HTTP call the run's nodes send
 // (redirects, retries and nested flows included) to observer when the call
 // finishes. A Cloud worker logs them so the targets of a run can be audited.
@@ -149,6 +153,7 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 	ctx = node.WithMaxResponseBytes(ctx, options.MaxResponseBytes)
 	ctx = node.WithResponseBudget(ctx, options.ResponseBudget)
 	ctx = node.WithBashEnabled(ctx, options.BashEnabled)
+	ctx = node.WithBrowsers(ctx, options.Browsers)
 	if observer := options.HTTPCallObserver; observer != nil {
 		ctx = httpcall.WithObserver(ctx, func(call httpcall.Event) {
 			// A host or path template can hold a secret value, as in a result.
@@ -159,12 +164,11 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 	}
 
 	result, err := engine.ExecuteFlowDefinition(flowDef, mergedInputs, &engine.Options{
-		Observer:        redactingObserver{inner: options.Observer, redactor: redactor},
-		ModuleResolver:  ModuleResolver(options.ReferencedFlows),
-		ModuleCallStack: options.ModuleCallStack,
-		DynamicVars:     options.DynamicVars,
-		Ctx:             httpcall.WithLimiter(ctx, httpcall.NewLimiter(options.HTTPCallLimit)),
-		Middleware:      options.Middleware,
+		Observer:       redactingObserver{inner: options.Observer, redactor: redactor},
+		ModuleResolver: ModuleResolver(options.ReferencedFlows),
+		DynamicVars:    options.DynamicVars,
+		Ctx:            httpcall.WithLimiter(ctx, httpcall.NewLimiter(options.HTTPCallLimit)),
+		Middleware:     options.Middleware,
 	})
 	return redactor.FlowResult(result), redactor.Error(err)
 }
@@ -244,17 +248,8 @@ func ModuleResolver(refs flow.ReferencedFlowRegistry) spi.ModuleResolver {
 	for flowID, ref := range refs {
 		resolved[flowID] = spi.ResolvedModuleFlow{
 			FlowDefinition: ref.FlowDefinition,
-			InputOverrides: cloneInputs(ref.InputOverrides),
+			InputOverrides: maps.Clone(ref.InputOverrides),
 		}
 	}
 	return referencedFlowResolver{flows: resolved}
-}
-
-func cloneInputs(src map[string]any) map[string]any {
-	if len(src) == 0 {
-		return nil
-	}
-	cloned := make(map[string]any, len(src))
-	maps.Copy(cloned, src)
-	return cloned
 }

@@ -95,7 +95,7 @@ func (n *WebhookWaitNode) executeExpectations(ctx spi.ExecutionContext) (spi.Any
 			return webhookEvents(items), fetchErr
 		})
 	settle := time.Duration(n.Data.SettleMs) * time.Millisecond
-	outcomes, fetchErr := listenForExpectations(waitCtx, fetch, groups, everyEvent, settle, startTime)
+	outcomes, fetchErr := waitForExpectations(ctx.Context(), waitCtx, fetch, groups, everyEvent, settle, startTime)
 	if fetchErr != nil {
 		failed := n.errorResult(ctx.Inputs, fetchErr, startTime, nil)
 		failed.Expectations = outcomes
@@ -158,7 +158,7 @@ func expectationsFailure(code string, outcomes []ExpectationOutcome) error {
 }
 
 func (n *WebhookWaitNode) validateExpectations() error {
-	if err := n.validateSettle(); err != nil {
+	if err := n.Validate(); err != nil {
 		return err
 	}
 	if problem := expectationProblem(n.Data.Expect); problem != "" {
@@ -185,8 +185,8 @@ func expectationProblem(expect []WebhookExpectation) string {
 	return ""
 }
 
-// validateSettle rejects a settle window the timeout would always cut short.
-func (n *WebhookWaitNode) validateSettle() error {
+// Validate rejects a settle window the timeout would always cut short.
+func (n *WebhookWaitNode) Validate() error {
 	if len(n.Data.Expect) == 0 || n.Data.SettleMs < n.timeoutMs() {
 		return nil
 	}
@@ -301,16 +301,45 @@ func (l *expectationListener) nextPollIn() time.Duration {
 // settle window: an event it did not wait for could still have broken them.
 func (l *expectationListener) timedOutOutcomes() []ExpectationOutcome {
 	outcomes := l.finalOutcomes()
-	if l.settledAt.IsZero() {
-		return outcomes
+	switch {
+	case !l.polledOnce:
+		// Nothing was read, so a group that expects no event proves nothing.
+		return failPassing(outcomes, "not checked: no answer from Echopoint before the timeout")
+	case !l.settledAt.IsZero():
+		return failPassing(outcomes,
+			fmt.Sprintf("timed out before the %dms settle window ended", l.settle.Milliseconds()))
 	}
+	return outcomes
+}
+
+// failPassing fails every group that passed, for a wait that ended before it
+// could judge them.
+func failPassing(outcomes []ExpectationOutcome, problem string) []ExpectationOutcome {
 	for i := range outcomes {
 		if outcomes[i].Passed {
 			outcomes[i].Passed = false
-			outcomes[i].Problem = fmt.Sprintf("timed out before the %dms settle window ended", l.settle.Milliseconds())
+			outcomes[i].Problem = problem
 		}
 	}
 	return outcomes
+}
+
+// waitForExpectations listens until the wait's own timeout, bounded by the run.
+// A run that stops cuts the wait short, so no group passes on what it saw.
+func waitForExpectations(
+	runCtx context.Context,
+	waitCtx context.Context,
+	fetch func(context.Context) ([]waitEvent, error),
+	groups []resolvedExpectation,
+	everyEvent []CompositeAssertion,
+	settle time.Duration,
+	startTime time.Time,
+) ([]ExpectationOutcome, error) {
+	outcomes, err := listenForExpectations(waitCtx, fetch, groups, everyEvent, settle, startTime)
+	if runCtx.Err() != nil {
+		outcomes = failPassing(outcomes, "the run stopped before the wait ended")
+	}
+	return outcomes, err
 }
 
 // finalOutcomes covers a wait that ended before its first successful poll.
@@ -592,7 +621,9 @@ func resolveAssertionTemplates(
 			}
 			values[ref] = value
 		}
-		expected, err := NewTemplateResolverWithDynamics(values, ctx.DynamicVars).Resolve(assertion.ExpectedValue)
+		assertionCtx := ctx
+		assertionCtx.Inputs = values
+		expected, err := newStepResolver(assertionCtx).Resolve(assertion.ExpectedValue)
 		if err == nil {
 			resolved[i].ExpectedValue = expected
 		}

@@ -35,9 +35,9 @@ func TestClaimBodyMatchesEchopointSpec(t *testing.T) {
 	}
 
 	doc := loadEchopointSpec(t, specURL)
-	for _, bashEnabled := range []bool{false, true} {
-		t.Run(fmt.Sprintf("bash_enabled=%v", bashEnabled), func(t *testing.T) {
-			validateClaim(t, doc, captureClaimRequest(t, bashEnabled))
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("opt_in_nodes=%v", enabled), func(t *testing.T) {
+			validateClaim(t, doc, captureClaimRequest(t, enabled))
 		})
 	}
 }
@@ -70,9 +70,10 @@ func validateClaim(t *testing.T, doc *openapi3.T, claim *http.Request) {
 }
 
 // captureClaimRequest runs a real ClaimNext against a stub control plane and
-// returns the request it sent, body included. With bashEnabled the claim also
-// declares bash_node, as a runner started with ECHOPOINT_BASH_ENABLED does.
-func captureClaimRequest(t *testing.T, bashEnabled bool) *http.Request {
+// returns the request it sent, body included. With optIns the claim also
+// declares bash_node and browser_node, as a runner started with
+// ECHOPOINT_BASH_ENABLED and ECHOPOINT_BROWSER_ENABLED does.
+func captureClaimRequest(t *testing.T, optIns bool) *http.Request {
 	t.Helper()
 
 	var captured *http.Request
@@ -89,7 +90,7 @@ func captureClaimRequest(t *testing.T, bashEnabled bool) *http.Request {
 
 	client := controlplane.NewRunnerClient(controlplane.Config{
 		BaseURL: server.URL, OrganizationID: "organization", RunnerAPIKey: "runner-key",
-		BashEnabled: bashEnabled,
+		BashEnabled: optIns, BrowserEnabled: optIns,
 	})
 	_, _ = client.ClaimNext(context.Background(), controlplane.ClaimNextRequest{
 		RunnerID:         "runner-contract-test",

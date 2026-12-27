@@ -342,7 +342,8 @@ func TestValue_FailsClosedOnAnUninspectableValue(t *testing.T) {
 	if got := redactor.Value(make(chan int)); got != redact.Mask {
 		t.Errorf("uninspectable value should be masked, got %v", got)
 	}
-	if got := redactor.Map(map[string]any{"ch": make(chan int)}); len(got) != 0 {
+	reported := redactor.FlowResult(&spi.FlowExecutionResult{FinalOutputs: map[string]any{"ch": make(chan int)}})
+	if got := reported.FinalOutputs; len(got) != 0 {
 		t.Errorf("uninspectable map should be dropped, got %v", got)
 	}
 }

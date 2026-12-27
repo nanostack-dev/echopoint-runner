@@ -15,10 +15,6 @@ type Edge struct {
 	Type   Type   `json:"type"`
 }
 
-func (e Edge) IsDefault() bool {
-	return e.Type == TypeDefault
-}
-
 func (e Edge) IsSuccess() bool {
 	return e.Type == TypeSuccess
 }

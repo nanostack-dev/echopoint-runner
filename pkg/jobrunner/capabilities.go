@@ -13,3 +13,11 @@ func Capabilities() []string {
 // Config.BashEnabled. Capabilities never lists it: it is the operator's
 // opt-in, not a property of the build.
 const CapabilityBashNode = controlplane.CapabilityBashNode
+
+// CapabilityBrowserNode is the capability a caller adds to its claim when it set
+// Config.Browsers. Like CapabilityBashNode it is the operator's opt-in.
+const CapabilityBrowserNode = controlplane.CapabilityBrowserNode
+
+// CapabilityBrowserPageSettings goes with CapabilityBrowserNode: this build
+// applies the page settings of a browser node.
+const CapabilityBrowserPageSettings = controlplane.CapabilityBrowserPageSettings
