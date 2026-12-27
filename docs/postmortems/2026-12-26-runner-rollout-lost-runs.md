@@ -165,7 +165,7 @@ flowchart TD
 | ID | Action | Type | Owner | Due | Status | Ticket | Fixes |
 |---|---|---|---|---|---|---|---|
 | A1 | Keep the heartbeats until the last run has reported, with a test that stops a runner during a run | prevent | Runner maintainers | 2026-12-27 | done | [echopoint-runner#170](https://github.com/nanostack-dev/echopoint-runner/pull/170) | R1 |
-| A2 | Say in the runner guide that a rollout ends runs longer than the limit, and to group merges | process | grafana-watch routine | 2026-12-27 | done | [echopoint-runner#0](https://github.com/nanostack-dev/echopoint-runner/pull/0) | R3 |
+| A2 | Say in the runner guide that a rollout ends runs longer than the limit, and to group merges | process | grafana-watch routine | 2026-12-27 | done | [echopoint-runner#188](https://github.com/nanostack-dev/echopoint-runner/pull/188) | R3 |
 | A3 | Choose how a release treats runs longer than 45 seconds: a longer limit, a second replica, or a release that waits for an idle runner | prevent | Infra maintainers | 2027-01-10 | open |  | R2, R3 |
 
 ## Responders
@@ -185,3 +185,4 @@ None needed.
 ## Supporting information
 
 - [echopoint-runner#170](https://github.com/nanostack-dev/echopoint-runner/pull/170)
+- [Atelier](http://nanostack-dev-1340p:4320/postmortems/01a2b578-2982-7a30-8cba-c4db1ee8ceef)

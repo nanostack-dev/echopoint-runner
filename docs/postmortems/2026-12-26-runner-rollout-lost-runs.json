@@ -238,8 +238,8 @@
         "R3"
       ],
       "ticket": {
-        "label": "echopoint-runner#0",
-        "url": "https://github.com/nanostack-dev/echopoint-runner/pull/0"
+        "label": "echopoint-runner#188",
+        "url": "https://github.com/nanostack-dev/echopoint-runner/pull/188"
       }
     },
     {
@@ -263,6 +263,10 @@
     {
       "label": "echopoint-runner#170",
       "url": "https://github.com/nanostack-dev/echopoint-runner/pull/170"
+    },
+    {
+      "label": "Atelier",
+      "url": "http://nanostack-dev-1340p:4320/postmortems/01a2b578-2982-7a30-8cba-c4db1ee8ceef"
     }
   ]
 }
