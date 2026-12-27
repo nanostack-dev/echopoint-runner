@@ -44,6 +44,7 @@ func TestLocalRanges(t *testing.T) {
 		"5f00::1",
 		"fd00::1",
 		"fe80::1",
+		"fe80::1%en0",
 		"ff02::1",
 		"::ffff:10.1.2.3",
 		"::ffff:203.0.113.1",
@@ -97,7 +98,8 @@ func TestLiveRedirectIsReturnedWithoutASecondDial(t *testing.T) {
 	t.Cleanup(first.Close)
 
 	client := clouddial.Client()
-	transport := client.Transport.(*http.Transport)
+	transport := client.Transport.(*http.Transport).Clone()
+	client.Transport = transport
 	original := transport.DialContext
 	firstAddr := first.Listener.Addr().String()
 	secondDials := 0

@@ -57,16 +57,6 @@ func AsPollNode(node AnyNode) (*PollNode, bool) {
 	return pollNode, ok
 }
 
-// MustAsPollNode casts an AnyNode to a PollNode, panicking if it fails.
-// Use this when you're certain the node is a PollNode.
-func MustAsPollNode(node AnyNode) *PollNode {
-	pollNode, ok := AsPollNode(node)
-	if !ok {
-		panic("expected PollNode but got different type")
-	}
-	return pollNode
-}
-
 func (n *PollNode) GetData() PollData {
 	return n.Data
 }
@@ -159,6 +149,7 @@ func (n *PollNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			FlowDefinition: n.Data.Body,
 			InlineBody:     true,
 			Inputs:         childInputs,
+			EmptyInputs:    bodyEmptyInputs(ctx, pollAttemptInput),
 			Ctx:            pollCtx,
 		})
 		if cancelErr := n.cancellation(pollCtx, ctx); cancelErr != nil {
@@ -307,12 +298,15 @@ func (n *PollNode) successResult(
 	return result
 }
 
+// pollAttemptInput is the flow input that gives a poll body its attempt number.
+const pollAttemptInput = "attempt"
+
 // buildChildInputs clones the parent flow inputs and injects the current attempt
 // number so the body can reference {{attempt}} (e.g. for logging or backoff).
 func (n *PollNode) buildChildInputs(flowInputs map[string]any, attempt int) map[string]any {
 	childInputs := make(map[string]any, len(flowInputs)+1)
 	maps.Copy(childInputs, flowInputs)
-	childInputs["attempt"] = attempt
+	childInputs[pollAttemptInput] = attempt
 	return childInputs
 }
 

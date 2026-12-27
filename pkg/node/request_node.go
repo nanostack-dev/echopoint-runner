@@ -58,9 +58,6 @@ type RequestNode struct {
 	BaseNode
 
 	Data RequestData `json:"data"`
-
-	// dynamic resolves {{$name}} variables; set per execution, not serialized.
-	dynamic spi.DynamicResolver
 }
 
 // AsRequestNode safely casts an AnyNode to a RequestNode
@@ -72,14 +69,6 @@ func AsRequestNode(node AnyNode) (*RequestNode, bool) {
 
 func (n *RequestNode) GetData() RequestData {
 	return n.Data
-}
-
-func (n *RequestNode) GetOutputs() []Output {
-	return n.Outputs
-}
-
-func (n *RequestNode) GetAssertions() []CompositeAssertion {
-	return n.Assertions
 }
 
 // InputSchema infers inputs from template variables in URL, Headers, QueryParams, and Body.
@@ -96,7 +85,6 @@ func (n *RequestNode) OutputSchema() []string {
 
 func (n *RequestNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
-	n.dynamic = ctx.DynamicVars
 
 	log.Debug().
 		Str("nodeID", n.GetID()).
@@ -106,7 +94,7 @@ func (n *RequestNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		return n.createErrorResult(ctx.Inputs, err, time.Since(startTime)), err
 	}
 
-	exchange, err := n.prepareRequest(ctx.Inputs)
+	exchange, err := n.prepareRequest(ctx)
 	if err != nil {
 		return n.createErrorResult(ctx.Inputs, err, time.Since(startTime)), err
 	}
@@ -233,60 +221,17 @@ func (n *RequestNode) createErrorResult(
 	}
 }
 
-func (n *RequestNode) createResponseBackedErrorResult(
-	inputs map[string]any,
-	exchange requestExchange,
-	assertionResults []spi.AssertionResult,
-	err error,
-	duration time.Duration,
-) spi.AnyResult {
-	result := n.createErrorResult(inputs, err, duration)
-	reqResult, ok := result.(*RequestExecutionResult)
-	if !ok {
-		return result
-	}
-
-	reqResult.RequestMethod = n.Data.Method
-	reqResult.RequestURL = exchange.URL
-	reqResult.RequestHeaders = exchange.Headers
-	reqResult.RequestBody = exchange.Body
-	if exchange.Response != nil {
-		reqResult.ResponseStatusCode = exchange.Response.StatusCode
-		reqResult.ResponseHeaders = exchange.Response.Header
-	}
-	reqResult.ResponseBody, reqResult.ResponseBodyParsed, reqResult.ResponseBodyTruncated = reportedBody(
-		exchange.ResponseBody, exchange.responseSize(), exchange.ParsedBody,
-	)
-	reqResult.AssertionResults = assertionResults
-
-	return reqResult
-}
-
-func (n *RequestNode) resolveTemplates(
-	value any, inputs map[string]any,
-) any {
-	resolver := NewTemplateResolverWithDynamics(inputs, n.dynamic)
-	resolved, err := resolver.Resolve(value)
-	if err != nil {
-		return value
-	}
-	return resolved
-}
-
-// resolveTemplatesWithError is like resolveTemplates but returns errors.
-func (n *RequestNode) resolveTemplatesWithError(
-	value any, inputs map[string]any,
-) (string, error) {
-	resolver := NewTemplateResolverWithDynamics(inputs, n.dynamic)
-	resolved, err := resolver.Resolve(value)
+// resolveURL resolves the URL template, which must give text.
+func (n *RequestNode) resolveURL(resolver *TemplateResolver) (string, error) {
+	resolved, err := resolver.Resolve(n.Data.URL)
 	if err != nil {
 		return "", err
 	}
-	result, ok := resolved.(string)
+	url, ok := resolved.(string)
 	if !ok {
 		return "", fmt.Errorf("expected string, got %T", resolved)
 	}
-	return result, nil
+	return url, nil
 }
 
 // makeRequestAndReadBody makes an HTTP request and reads its response body

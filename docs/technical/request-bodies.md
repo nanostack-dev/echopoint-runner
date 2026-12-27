@@ -10,3 +10,7 @@ The runner encodes a form body after templates resolve. A body encoded beforehan
 A runner older than this support sends a `form` body as JSON. Every claim therefore declares the `form_body` capability ([`controlplane.Capabilities`](../../internal/controlplane/client.go)), and the control plane refuses a job that uses a form body to a claim without it, as it does for `secret_outputs` ([secret redaction](secret-redaction.md)).
 
 A flow file spells it `body_encoding: form` inside the `request` node ([flow files](flow-files.md)).
+
+## Response bodies
+
+The runner parses an `application/json` response as JSON. A type built on it, such as `application/problem+json`, `application/vnd.api+json` or `application/hal+json`, and a type in other letter case stay text in the result, in a `body` output and in a check of the whole body. `json_path` still reads the fields of such a response ([`declaredJSON`](../../pkg/extractors/response_context.go)); `json_path` `$` gives the text. A body that is not valid JSON stays text for every reader.

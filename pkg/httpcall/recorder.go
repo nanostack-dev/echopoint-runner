@@ -102,17 +102,11 @@ func WithCollector(ctx context.Context, collector *Collector) context.Context {
 
 // CollectorFrom returns the collector in ctx, or nil.
 func CollectorFrom(ctx context.Context) *Collector {
-	if ctx == nil {
-		return nil
-	}
 	collector, _ := ctx.Value(collectorKey{}).(*Collector)
 	return collector
 }
 
 func limiterFrom(ctx context.Context) *Limiter {
-	if ctx == nil {
-		return nil
-	}
 	limiter, _ := ctx.Value(limiterKey{}).(*Limiter)
 	return limiter
 }

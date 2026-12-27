@@ -19,17 +19,6 @@ import (
 
 const bashSecret = "bash-secret-token-never-reported"
 
-// nodeFields decodes a reported node result: the redactor reports a masked
-// result as a JSON tree, not as its typed struct.
-func nodeFields(t *testing.T, result spi.AnyResult) map[string]any {
-	t.Helper()
-	encoded, err := json.Marshal(result)
-	require.NoError(t, err)
-	var fields map[string]any
-	require.NoError(t, json.Unmarshal(encoded, &fields))
-	return fields
-}
-
 func bashFlow(t *testing.T, definition string) flow.Flow {
 	t.Helper()
 	parsed, err := flow.ParseFromJSON([]byte(definition))
@@ -63,7 +52,7 @@ func TestRun_BashNodeMasksSecretInputsPassedThroughEnv(t *testing.T) {
 	assert.False(t, result.Success)
 	assert.Equal(t, "BASH_EXIT_NONZERO", spi.ErrorCode(err))
 
-	failed := nodeFields(t, result.ExecutionResults["sh"])
+	failed := nodeResult(t, result, "sh")
 	assert.Equal(t, "out:"+redact.Mask+"\n", failed["stdout"])
 	assert.Equal(t, "err:"+redact.Mask+"\n", failed["stderr"])
 	assert.InDelta(t, 4, failed["exit_code"], 0)
@@ -73,7 +62,7 @@ func TestRun_BashNodeMasksSecretInputsPassedThroughEnv(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "out:"+redact.Mask+"\n", outputs["stdout"])
 
-	after := nodeFields(t, result.ExecutionResults["after"])
+	after := nodeResult(t, result, "after")
 	assert.Equal(t, "real", strings.TrimSpace(after["stdout"].(string)),
 		"a downstream node reads the real stdout; only the reports are masked")
 
@@ -102,7 +91,7 @@ func TestRun_BashNodeCutsBeforeASecretAtTheTruncationBoundary(t *testing.T) {
 		runner.WithSecretInputKeys([]string{"TOKEN"}), runner.WithBashEnabled(true),
 	)
 	require.NoError(t, err)
-	sh := nodeFields(t, result.ExecutionResults["sh"])
+	sh := nodeResult(t, result, "sh")
 	assert.Equal(t, strings.Repeat("a", 65530), sh["stdout"])
 	assert.Equal(t, true, sh["stdout_truncated"])
 }
@@ -140,7 +129,7 @@ func TestRun_BashNodeSealsItsStreamsWhenASecretOutputIsWithheld(t *testing.T) {
 	observer := &recordingObserver{}
 	result, err := runner.Run(bashFlow(t, definition), nil, runner.WithObserver(observer), runner.WithBashEnabled(true))
 	require.NoError(t, err)
-	sh := nodeFields(t, result.ExecutionResults["sh"])
+	sh := nodeResult(t, result, "sh")
 	outputs, ok := sh["outputs"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, redact.Mask, outputs["stdout"])

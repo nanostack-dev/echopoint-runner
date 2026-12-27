@@ -144,7 +144,7 @@ func (s *sseStream) newRequest(ctx context.Context) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, s.method, s.url, nil)
 	if err != nil {
 		return nil, spi.NewUserError(
-			"SSE_FAILED", fmt.Sprintf("Could not build the SSE request for %s", requestHost(s.url)), err,
+			"SSE_FAILED", fmt.Sprintf("Could not build the SSE request for %s", requestHost(s.url)), withoutURL(err),
 		)
 	}
 	req.Header.Set("Accept", "text/event-stream")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -135,7 +136,7 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		return n.createErrorResult(ctx.Inputs, err, startTime, 0), err
 	}
 
-	items, err := n.resolveItems(ctx.Inputs)
+	items, err := n.resolveItems(ctx)
 	if err != nil {
 		return n.createErrorResult(ctx.Inputs, err, startTime, 0), err
 	}
@@ -169,9 +170,11 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			FlowDefinition: n.Data.Body,
 			InlineBody:     true,
 			Inputs:         childInputs,
+			EmptyInputs:    bodyEmptyInputs(ctx, n.itemVar(), n.indexVar()),
 		})
 		if iterErr != nil {
-			if n.Data.ContinueOnError {
+			// continue_on_error is about the items: the run ending stops the loop.
+			if n.Data.ContinueOnError && ctx.Context().Err() == nil {
 				log.Warn().
 					Str("nodeID", n.GetID()).
 					Int("index", i).
@@ -220,19 +223,31 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	}, nil
 }
 
+// bodyEmptyInputs names the flow inputs a loop or poll body inherits that are
+// optional inputs left empty. replaced are the inputs the node sets itself.
+func bodyEmptyInputs(ctx spi.ExecutionContext, replaced ...string) map[string]bool {
+	empty := make(map[string]bool)
+	for name := range ctx.EmptyInputs {
+		if _, inherited := ctx.FlowInputs[name]; inherited && !slices.Contains(replaced, name) {
+			empty[name] = true
+		}
+	}
+	return empty
+}
+
 // resolveItems resolves the items template against the node inputs and coerces
 // the result into a []any. A lone {{ref}} resolves like {{{ref}}} so the
 // referenced array keeps its type instead of being interpolated into a string.
 // Any other non-null value is one item: a json_path wildcard that matches a
 // single element yields that element rather than a one-element array.
-func (n *LoopNode) resolveItems(inputs map[string]any) ([]any, error) {
+func (n *LoopNode) resolveItems(ctx spi.ExecutionContext) ([]any, error) {
 	items := n.Data.Items
 	if template, ok := items.(string); ok {
 		if match := singleVariablePattern.FindStringSubmatch(strings.TrimSpace(template)); match != nil {
 			items = "{{{" + match[1] + "}}}"
 		}
 	}
-	resolver := NewTemplateResolver(inputs)
+	resolver := newStepResolver(ctx)
 	resolved, err := resolver.Resolve(items)
 	if err != nil {
 		return nil, fmt.Errorf("resolve loop items: %w", err)
