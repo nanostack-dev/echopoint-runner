@@ -36,7 +36,8 @@ func reportedEmailWait(t *testing.T, raw []byte, url string) (map[string]any, st
 	require.NoError(t, err)
 	var tree map[string]any
 	require.NoError(t, json.Unmarshal(encoded, &tree))
-	reported := redactor.Map(tree)
+	reported, ok := redactor.Value(tree).(map[string]any)
+	require.True(t, ok)
 	masked, err := json.Marshal(reported)
 	require.NoError(t, err)
 	return reported, string(masked), waitErr

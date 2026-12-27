@@ -25,6 +25,9 @@ type Options struct {
 	// Ctx is the request-scoped context propagated to every node execution for
 	// cancellation/deadlines. Nil is treated as context.Background().
 	Ctx context.Context
+	// EmptyInputs names the initial inputs that are optional inputs left empty in
+	// the flow this one is a loop or poll body of.
+	EmptyInputs map[string]bool
 	// Middleware wraps each node's execution (retry/timeout/tracing). Outermost first.
 	Middleware []Middleware
 }
@@ -44,6 +47,7 @@ type FlowEngine struct {
 	moduleCallStack []string
 	dynamicVars     spi.DynamicResolver
 	ctx             context.Context
+	emptyInputs     map[string]bool
 	middleware      []Middleware
 }
 
@@ -94,10 +98,14 @@ func (e moduleExecutor) ExecuteModule(request spi.ModuleExecutionRequest) (*spi.
 		Ctx:             ctx,
 		// Propagate dynamic vars so module request nodes resolve {{$runId}} etc.
 		DynamicVars: e.dynamicVars,
+		EmptyInputs: request.EmptyInputs,
 	})
 }
 
 func NewFlowEngine(flowInstance flow.Flow, options *Options) (*FlowEngine, error) {
+	if options == nil {
+		options = &Options{}
+	}
 	nodeMap := make(map[string]node.AnyNode, len(flowInstance.Nodes))
 	nodeEdgeOutput := make(map[node.AnyNode][]node.AnyNode)
 	nodeEdgeSource := make(map[node.AnyNode][]node.AnyNode)
@@ -166,7 +174,7 @@ func NewFlowEngine(flowInstance flow.Flow, options *Options) (*FlowEngine, error
 	}
 
 	observer := ExecutionObserver(NoopObserver{})
-	if options != nil && options.Observer != nil {
+	if options.Observer != nil {
 		observer = ensureSynchronizedObserver(options.Observer)
 	}
 
@@ -185,38 +193,13 @@ func NewFlowEngine(flowInstance flow.Flow, options *Options) (*FlowEngine, error
 		failureOnly:     failureOnlyEdges(flowInstance),
 		nodeMap:         nodeMap,
 		observer:        observer,
-		moduleResolver:  nilIfNoModuleResolverFromOptions(options),
-		moduleCallStack: cloneStringSlice(moduleCallStackFromOptions(options)),
-		dynamicVars:     dynamicVarsFromOptions(options),
-		ctx:             ctxFromOptions(options),
-		middleware:      middlewareFromOptions(options),
+		moduleResolver:  options.ModuleResolver,
+		moduleCallStack: slices.Clone(options.ModuleCallStack),
+		dynamicVars:     options.DynamicVars,
+		ctx:             options.Ctx,
+		emptyInputs:     options.EmptyInputs,
+		middleware:      options.Middleware,
 	}, nil
-}
-
-// middlewareFromOptions returns the middleware chain from engine options, or nil.
-func middlewareFromOptions(options *Options) []Middleware {
-	if options == nil {
-		return nil
-	}
-	return options.Middleware
-}
-
-// ctxFromOptions returns the context from engine options, defaulting to
-// context.Background() when unset.
-func ctxFromOptions(options *Options) context.Context {
-	if options != nil && options.Ctx != nil {
-		return options.Ctx
-	}
-	return context.Background()
-}
-
-// dynamicVarsFromOptions returns the dynamic-variable resolver from engine
-// options, or nil.
-func dynamicVarsFromOptions(options *Options) spi.DynamicResolver {
-	if options == nil {
-		return nil
-	}
-	return options.DynamicVars
 }
 
 func (engine *FlowEngine) Execute(initialInputs map[string]any) (
@@ -225,9 +208,10 @@ func (engine *FlowEngine) Execute(initialInputs map[string]any) (
 	return ExecuteFlowDefinition(engine.flow, initialInputs, &Options{
 		Observer:        engine.observer,
 		ModuleResolver:  engine.moduleResolver,
-		ModuleCallStack: cloneStringSlice(engine.moduleCallStack),
+		ModuleCallStack: slices.Clone(engine.moduleCallStack),
 		DynamicVars:     engine.dynamicVars,
 		Ctx:             engine.ctx,
+		EmptyInputs:     engine.emptyInputs,
 		Middleware:      engine.middleware,
 	})
 }
@@ -237,6 +221,9 @@ func ExecuteFlowDefinition(
 	initialInputs map[string]any,
 	options *Options,
 ) (*spi.FlowExecutionResult, error) {
+	if options == nil {
+		options = &Options{}
+	}
 	startTime := time.Now()
 	result := &spi.FlowExecutionResult{
 		ExecutionResults: make(map[string]spi.AnyResult),
@@ -246,8 +233,8 @@ func ExecuteFlowDefinition(
 
 	if validateErr := validateModuleGraph(
 		flowInstance,
-		nilIfNoModuleResolverFromOptions(options),
-		moduleCallStackFromOptions(options),
+		options.ModuleResolver,
+		options.ModuleCallStack,
 		append(slices.Collect(maps.Keys(initialInputs)), slices.Collect(maps.Keys(flowInstance.InitialInputs))...),
 	); validateErr != nil {
 		errMsg := validateErr.Error()
@@ -295,16 +282,6 @@ func ExecuteFlowDefinition(
 	}
 
 	execErr := flowEngine.executeNodes(initialInputs, result, startTime)
-	if execErr != nil {
-		flowEngine.observer.FlowFinished(FlowFinishedEvent{
-			FlowName:   flowEngine.flow.Name,
-			StartedAt:  startTime,
-			FinishedAt: time.Now(),
-			DurationMs: result.DurationMS,
-			Result:     result,
-		})
-		return result, execErr
-	}
 	flowEngine.observer.FlowFinished(FlowFinishedEvent{
 		FlowName:   flowEngine.flow.Name,
 		StartedAt:  startTime,
@@ -313,30 +290,7 @@ func ExecuteFlowDefinition(
 		Result:     result,
 	})
 
-	return result, nil
-}
-
-func nilIfNoModuleResolverFromOptions(options *Options) spi.ModuleResolver {
-	if options == nil {
-		return nil
-	}
-	return options.ModuleResolver
-}
-
-func moduleCallStackFromOptions(options *Options) []string {
-	if options == nil {
-		return nil
-	}
-	return options.ModuleCallStack
-}
-
-func cloneStringSlice(values []string) []string {
-	if len(values) == 0 {
-		return nil
-	}
-	cloned := make([]string, len(values))
-	copy(cloned, values)
-	return cloned
+	return result, execErr
 }
 
 func sortedInputKeys(inputs map[string]any) []string {
@@ -350,6 +304,38 @@ func sortedInputKeys(inputs map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// emptyInputRefs returns the references that name an optional input left empty:
+// those of the flow this one is a body of, and those its input node declares.
+// A dotted name whose first segment is a node here reads that node instead.
+func (engine *FlowEngine) emptyInputRefs(flowInputs map[string]any) map[string]bool {
+	refs := make(map[string]bool)
+	addFlowInput := func(name string) {
+		nodeID, _, dotted := strings.Cut(name, ".")
+		if _, isNode := engine.nodeMap[nodeID]; !dotted || !isNode {
+			refs[name] = true
+		}
+	}
+	for name := range engine.emptyInputs {
+		addFlowInput(name)
+	}
+	for _, candidate := range engine.flow.Nodes {
+		inputNode, ok := node.AsInputNode(candidate)
+		if !ok {
+			continue
+		}
+		// A step before the input step can fail or route around it. The flow input
+		// is then read without it, so its null stays an ordinary one.
+		alwaysRuns := engine.nodeEdgeInput[candidate] == 0
+		for _, name := range inputNode.EmptyInputs(flowInputs) {
+			if alwaysRuns {
+				addFlowInput(name)
+			}
+			refs[inputNode.GetID()+"."+name] = true
+		}
+	}
+	return refs
 }
 
 // validateInputs checks that all required inputs for a node are available in
