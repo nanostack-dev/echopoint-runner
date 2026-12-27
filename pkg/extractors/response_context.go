@@ -1,8 +1,11 @@
 package extractors
 
 import (
+	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -69,6 +72,23 @@ func (rc *concreteResponseContext) GetParsedBody() any {
 
 func (rc *concreteResponseContext) GetRawBody() []byte {
 	return rc.rawBody
+}
+
+// declaredJSON parses a body whose content type is JSON or built on it (RFC
+// 6839), in any letter case. It is nil for another type or a body that is not
+// JSON. Only json_path reads it, for a path the text cannot answer: the reported
+// body, body outputs and checks of the whole body keep the text the target sent.
+func (rc *concreteResponseContext) declaredJSON() any {
+	mediaType, _, _ := strings.Cut(strings.ToLower(rc.contentType), ";")
+	mediaType = strings.TrimSpace(mediaType)
+	if mediaType != "application/json" && !strings.HasSuffix(mediaType, "+json") {
+		return nil
+	}
+	var body any
+	if err := json.Unmarshal(bytes.TrimPrefix(rc.rawBody, []byte("\xEF\xBB\xBF")), &body); err != nil {
+		return nil
+	}
+	return body
 }
 
 // lazyResponseContext is a concreteResponseContext whose parsed body is built
