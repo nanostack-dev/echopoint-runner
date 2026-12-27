@@ -65,16 +65,6 @@ type RedisNode struct {
 	Data RedisData `json:"data"`
 }
 
-// AsRedisNode safely casts an AnyNode to a RedisNode.
-func AsRedisNode(n AnyNode) (*RedisNode, bool) {
-	typed, ok := n.(*RedisNode)
-	return typed, ok
-}
-
-func (n *RedisNode) base() *BaseNode {
-	return &n.BaseNode
-}
-
 func (n *RedisNode) GetData() RedisData {
 	return n.Data
 }
@@ -111,19 +101,7 @@ func isRefusedRedisCommand(command string) bool {
 
 // InputSchema infers inputs from the template references in url and args.
 func (n *RedisNode) InputSchema() []string {
-	si := &SchemaInference{}
-	vars := map[string]bool{}
-	for _, ref := range si.ExtractTemplateVariables(n.Data.URL) {
-		vars[ref] = true
-	}
-	for _, ref := range si.ExtractTemplateVariables(n.Data.Args) {
-		vars[ref] = true
-	}
-	refs := make([]string, 0, len(vars))
-	for ref := range vars {
-		refs = append(refs, ref)
-	}
-	return refs
+	return (&SchemaInference{}).ExtractTemplateVariables([]any{n.Data.URL, n.Data.Args})
 }
 
 // OutputSchema lists reply and the outputs the node declares.

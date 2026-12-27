@@ -44,6 +44,9 @@ type executionState struct {
 	// routedAway holds the skipped nodes a branch routed every path away from,
 	// so an always node below them is skipped too instead of running as cleanup.
 	routedAway map[string]bool
+	// emptyInputs is spi.ExecutionContext.EmptyInputs of every node; it does not
+	// change while the flow runs.
+	emptyInputs map[string]bool
 }
 
 type nodeRunResult struct {
@@ -79,6 +82,7 @@ func (engine *FlowEngine) executeNodes(
 		failureCause:    make(map[string]failedSteps),
 		deadEdges:       make(map[string]map[string]bool),
 		routedAway:      make(map[string]bool),
+		emptyInputs:     engine.emptyInputRefs(initialInputs),
 	}
 
 	state.allOutputs[""] = initialInputs
@@ -478,7 +482,7 @@ func (s *phaseScheduler) start(n node.AnyNode) {
 	s.inFlight[n] = true
 	outputView := node.NewOutputView(s.state.allOutputs)
 	go func() {
-		result, err := s.engine.runNode(n, outputView)
+		result, err := s.engine.runNode(n, outputView, s.state.emptyInputs)
 		s.done <- nodeRunResult{node: n, result: result, err: err}
 	}()
 }
@@ -497,6 +501,7 @@ func (s *phaseScheduler) next() nodeRunResult {
 func (engine *FlowEngine) runNode(
 	n node.AnyNode,
 	outputView spi.OutputView,
+	emptyInputs map[string]bool,
 ) (spi.AnyResult, error) {
 	nodeID := n.GetID()
 	displayName := n.GetDisplayName()
@@ -534,7 +539,7 @@ func (engine *FlowEngine) runNode(
 
 	nodeCtx, calls := engine.nodeCallContext()
 	executor := recoverPanic(n, chainMiddleware(evalExecutor(n), engine.middleware))
-	result, err := executor(engine.buildExecutionContext(nodeCtx, inputs, outputView))
+	result, err := executor(engine.buildExecutionContext(nodeCtx, inputs, outputView, emptyInputs))
 	if err != nil && isNilResult(result) {
 		result = failedResult(n, inputs, err)
 	}
@@ -790,6 +795,7 @@ func applyAssertionsAndOutputs(
 		failer.SetAssertionResults(assertionResults)
 	}
 	if assertErr != nil {
+		assertErr = withoutWithheldValues(ec.Context(), n, res, assertionResults, assertErr)
 		if failer != nil {
 			failer.MergeOutputs(extractAvailableOutputs(n, rc))
 			failer.Fail(assertErr, "ASSERTION_FAILED")
@@ -836,6 +842,21 @@ func applyAssertionsAndOutputs(
 	}
 
 	return res, nil
+}
+
+// withoutWithheldValues returns the error of a failed assertion without the values it
+// compared when the node reports a secret that is masked by name only: masking by value
+// would not find it in the message. The secret outputs of n are learned first.
+func withoutWithheldValues(
+	ctx context.Context, n node.AnyNode, res spi.AnyResult, results []spi.AssertionResult, err error,
+) error {
+	learnSecretOutputs(ctx, n, res)
+	if !redact.Sealed(ctx, n.GetID()) {
+		return err
+	}
+	failed := results[len(results)-1]
+	return spi.NewUserError("ASSERTION_FAILED", fmt.Sprintf("assertion %d failed: %s %s; the values are left out, "+
+		"because they could show a secret that is too short to mask", failed.Index+1, failed.Extractor, failed.Operator), nil)
 }
 
 // extractAvailableOutputs keeps every output a failed node's response still
@@ -914,11 +935,13 @@ func (engine *FlowEngine) buildExecutionContext(
 	ctx context.Context,
 	inputs map[string]any,
 	outputView spi.OutputView,
+	emptyInputs map[string]bool,
 ) spi.ExecutionContext {
 	return spi.ExecutionContext{
 		Ctx:            ctx,
 		Inputs:         inputs,
 		FlowInputs:     outputView.Node(""),
+		EmptyInputs:    emptyInputs,
 		AllOutputs:     outputView,
 		ModuleResolver: engine.moduleResolver,
 		ModuleExecutor: moduleExecutor{

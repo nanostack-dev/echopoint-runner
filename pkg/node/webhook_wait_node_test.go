@@ -165,19 +165,7 @@ func TestWebhookWaitNode_RejectedTokenIsFatal(t *testing.T) {
 }
 
 func TestWebhookWaitNode_TimeoutWithoutMatch(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(webhookRequestsJSON(capturedRequest("req-1", `{"event":"other"}`)))
-	}))
-	defer srv.Close()
-
-	n := decodeWebhookWait(t, mkWebhookWaitJSON(t, 400, true))
-	_, err := n.Execute(spi.ExecutionContext{
-		Ctx: spi.WithJobToken(context.Background(), "tok"),
-		FlowInputs: map[string]any{
-			"webhook.requests_url": srv.URL,
-		},
-	})
+	_, err := runWebhookWait(t, mkWebhookWaitJSON(t, 400, true), capturedRequest("req-1", `{"event":"other"}`))
 	if err == nil {
 		t.Fatal("expected timeout")
 	}
@@ -190,30 +178,15 @@ func TestWebhookWaitNode_AssertsOnARequestHeader(t *testing.T) {
 	raw := []byte(`{"id":"wait-1","display_name":"Wait for webhook","type":"webhook_wait",` +
 		`"assertions":[{"extractor_type":"header","extractor_data":{"header_name":"x-github-event"},` +
 		`"operator_type":"equals","operator_data":{"value":"push"}}],"data":{"timeout_ms":2000}}`)
-	wait := decodeWebhookWait(t, raw)
 
 	ping := capturedRequest("req-1", `{"zen":"ping"}`)
 	ping["headers"] = map[string]string{"X-Github-Event": "ping"}
 	push := capturedRequest("req-2", `{"ref":"refs/heads/main"}`)
 	push["headers"] = map[string]string{"X-Github-Event": "push"}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(webhookRequestsJSON(ping, push))
-	}))
-	defer srv.Close()
 
-	res, err := wait.Execute(spi.ExecutionContext{
-		Ctx: spi.WithJobToken(context.Background(), "tok"),
-		FlowInputs: map[string]any{
-			"webhook.requests_url": srv.URL,
-		},
-	})
+	waitRes, err := runWebhookWait(t, raw, ping, push)
 	if err != nil {
 		t.Fatalf("expected success, got %v", err)
-	}
-	waitRes, ok := spi.As[*node.WebhookWaitExecutionResult](res)
-	if !ok {
-		t.Fatalf("got %T", res)
 	}
 	if waitRes.Outputs["id"] != "req-2" {
 		t.Errorf("expected the push delivery req-2, got %v", waitRes.Outputs["id"])
@@ -235,23 +208,9 @@ func TestWebhookWaitNode_TimeoutKeepsTheNewestRequests(t *testing.T) {
 	for i := 1; i <= 7; i++ {
 		items = append(items, capturedRequest(fmt.Sprintf("req-%d", i), `{"event":"other"}`))
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(webhookRequestsJSON(items...))
-	}))
-	defer srv.Close()
-
-	n := decodeWebhookWait(t, mkWebhookWaitJSON(t, 300, true))
-	res, err := n.Execute(spi.ExecutionContext{
-		Ctx:        spi.WithJobToken(context.Background(), "tok"),
-		FlowInputs: map[string]any{"webhook.requests_url": srv.URL},
-	})
+	waitRes, err := runWebhookWait(t, mkWebhookWaitJSON(t, 300, true), items...)
 	if err == nil {
 		t.Fatal("expected a timeout")
-	}
-	waitRes, ok := spi.As[*node.WebhookWaitExecutionResult](res)
-	if !ok {
-		t.Fatalf("got %T", res)
 	}
 	if len(waitRes.RecentRequests) != 5 {
 		t.Fatalf("expected the 5 newest requests, got %d", len(waitRes.RecentRequests))

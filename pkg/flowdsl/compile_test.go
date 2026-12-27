@@ -576,3 +576,22 @@ func joinDiags(diags []flowdsl.Diagnostic) string {
 	}
 	return strings.Join(parts, "\n")
 }
+
+func TestAnEmptyMethodIsAnError(t *testing.T) {
+	root := t.TempDir()
+	writeFlow(t, root, "empty.flow.yaml", `
+name: empty
+nodes:
+  call:
+    request:
+      method: ""
+      url: "{{base}}/x"
+`)
+	out, err := flowdsl.CompileDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Errors()) != 1 || !strings.Contains(out.Errors()[0].Message, `node "call" needs a method`) {
+		t.Fatalf("errors: %v", out.Errors())
+	}
+}
