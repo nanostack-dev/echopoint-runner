@@ -36,6 +36,9 @@ type Runtime struct {
 	// videosOpen ends when closeVideos is called: a stopping runner has no more time for uploads.
 	videosOpen  context.Context //nolint:containedctx // it is the life of the runner, not of a call
 	closeVideos context.CancelFunc
+	// unrecorded says that the control plane deletes the run of the only Job when it
+	// ends it, so that its heartbeat then finds no job.
+	unrecorded bool
 
 	activeMu   sync.RWMutex
 	active     map[uuid.UUID]*activeJob
@@ -476,6 +479,13 @@ func (r *Runtime) runHeartbeatLoop(ctx context.Context) error {
 			MaxParallelFlows: r.config.MaxParallelFlows,
 			JobIDs:           jobIDs,
 		})
+		if r.unrecorded && controlplane.IsRunOver(err) {
+			log.Warn().Err(err).Msg("the control plane ended the unrecorded run")
+			for _, jobID := range jobIDs {
+				r.markJobRejected(jobID)
+			}
+			continue
+		}
 		if err != nil {
 			consecutiveFailures++
 			log.WithLevel(controlPlaneFailureLevel(err, consecutiveFailures, heartbeatFailureEscalationThreshold)).

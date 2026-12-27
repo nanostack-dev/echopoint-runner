@@ -25,6 +25,7 @@ func RunUnrecorded(
 	videos node.BrowserVideos,
 ) (Outcome, error) {
 	r, active := newOneShot(config, jobToken, bootID, job, browsers)
+	r.unrecorded = true
 	outcome, err := r.executeUnrecorded(ctx, active, videos)
 	outcome.DiscardError = r.client.Discard(spi.WithTraceContext(ctx, job.TraceContext), job.JobID)
 	return outcome, err

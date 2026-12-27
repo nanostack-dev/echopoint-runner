@@ -26,6 +26,8 @@ type discardServer struct {
 	discard func(w http.ResponseWriter, n int)
 	// lease is the status of every heartbeat.
 	lease string
+	// heartbeat answers every heartbeat in place of lease.
+	heartbeat http.HandlerFunc
 
 	mu         sync.Mutex
 	heartbeats int
@@ -41,6 +43,10 @@ func (s *discardServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "POST /runner/jobs/heartbeat":
 		s.heartbeats++
+		if s.heartbeat != nil {
+			s.heartbeat(w, r)
+			return
+		}
 		_ = json.NewEncoder(w).Encode([]map[string]any{{"job_id": s.jobID, "status": s.lease}})
 	case "POST /runner/jobs/" + s.jobID.String() + "/discard":
 		s.discards++
@@ -137,6 +143,53 @@ func TestAnUnrecordedJobIsDiscardedHoweverItEnds(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, "failed", result.Status)
 		assert.Equal(t, 1, server.discards)
+	})
+}
+
+// Echopoint deletes the run that it ends, so the heartbeat finds no job.
+func TestAnUnrecordedJobStopsWhenEchopointNoLongerKnowsIt(t *testing.T) {
+	answer := func(status int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}
+	}
+	gone := answer(http.StatusNotFound, `{"errors":[{"code":"CLOUD_JOB_PAYLOAD_NOT_FOUND","message":"no"}]}`)
+	for name, heartbeat := range map[string]http.HandlerFunc{
+		"the run is gone":           gone,
+		"the token is not known":    answer(http.StatusUnauthorized, `{"errors":[{"code":"INVALID_JOB_TOKEN"}]}`),
+		"a 401 without an API code": answer(http.StatusUnauthorized, ""),
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := &discardServer{heartbeat: heartbeat}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			result, err := server.run(ctx, t, jobrunner.Job{FlowDefinition: waitFlow("60000")})
+			require.ErrorContains(t, err, "lease was rejected")
+			assert.Equal(t, "failed", result.Status)
+			assert.Equal(t, 1, server.heartbeats)
+			assert.Equal(t, 1, server.discards)
+		})
+	}
+	for name, heartbeat := range map[string]http.HandlerFunc{
+		"a 404 of the edge": answer(http.StatusNotFound, "not found"),
+		"a redeploy":        answer(http.StatusServiceUnavailable, ""),
+	} {
+		t.Run(name+" does not stop it", func(t *testing.T) {
+			server := &discardServer{heartbeat: heartbeat}
+			result, err := server.run(t.Context(), t, jobrunner.Job{FlowDefinition: waitFlow("80")})
+			require.NoError(t, err)
+			assert.Equal(t, "completed", result.Status)
+			assert.Greater(t, server.heartbeats, 1)
+		})
+	}
+	t.Run("a recorded job goes on", func(t *testing.T) {
+		server := &discardServer{heartbeat: gone}
+		result, _ := server.run(t.Context(), t, jobrunner.Job{FlowDefinition: waitFlow("80")},
+			func(config *jobrunner.Config) { config.Unrecorded = false })
+		require.NotNil(t, result.Execution)
+		assert.True(t, result.Execution.Success)
+		assert.Greater(t, server.heartbeats, 1)
 	})
 }
 

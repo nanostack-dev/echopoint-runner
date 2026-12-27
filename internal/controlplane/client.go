@@ -539,6 +539,15 @@ func IsJobGone(err error) bool {
 	return ok && statusErr.StatusCode == http.StatusNotFound && statusErr.Code == "RUNNER_JOB_NOT_FOUND"
 }
 
+// IsRunOver reports whether the control plane answered a call with a job token
+// that the job or its token is no longer known: a 404 with an API code, or a 401.
+// It deleted an unrecorded run, and no later call can bring the run back.
+func IsRunOver(err error) bool {
+	statusErr, ok := errors.AsType[*StatusError](err)
+	return ok && (statusErr.StatusCode == http.StatusUnauthorized ||
+		statusErr.StatusCode == http.StatusNotFound && statusErr.Code != "")
+}
+
 // IsTransient reports whether err is a control-plane failure expected to clear on
 // retry: a 5xx, 429 or edge 404 status, a network error, or a request deadline. A
 // control plane redeploy produces these for a few seconds; the edge 404 is the
