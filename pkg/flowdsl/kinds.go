@@ -433,15 +433,23 @@ func (g *graph) parseSSE(node *dslNode, body *yaml.Node) {
 		text = strings.TrimSpace(text)
 		spec.completion = &text
 	}
-	if raw, exists := m.take("stop_on_assertion_failure"); exists {
-		value, good := asBool(raw)
-		if !good {
-			g.add(Error, lineOf(raw), "node %q stop_on_assertion_failure must be true or false", node.id)
-		}
-		spec.stop = &value
-	}
+	spec.stop = g.takeFlag(node, m, "stop_on_assertion_failure")
+	spec.allowNone = g.takeFlag(node, m, "allow_no_events")
 	g.rejectNodeFields(node.id, m)
 	node.sse = spec
+}
+
+// takeFlag reads an optional boolean key. It returns nil when the key is absent.
+func (g *graph) takeFlag(node *dslNode, m ymap, key string) *bool {
+	raw, exists := m.take(key)
+	if !exists {
+		return nil
+	}
+	value, good := asBool(raw)
+	if !good {
+		g.add(Error, lineOf(raw), "node %q %s must be true or false", node.id, key)
+	}
+	return &value
 }
 
 func (g *graph) checkMethod(node *dslNode, method string, line int) {

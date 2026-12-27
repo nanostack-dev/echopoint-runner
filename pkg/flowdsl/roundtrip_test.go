@@ -98,6 +98,7 @@ const libraryJSON = `{
           "max_events": 3,
           "timeout_ms": 1000,
           "stop_on_assertion_failure": true,
+          "allow_no_events": true,
           "completion_event": "done"
         }
       },
