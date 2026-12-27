@@ -35,15 +35,23 @@ func TestSseStepWithAssertionsAndNoEvent(t *testing.T) {
 	}{
 		"silent until timeout_ms": {
 			target: silent, assertions: assertions,
-			message: "no event arrived within 200ms, so the assertions checked nothing",
+			message: "no event arrived within 200ms, so the assertions checked nothing " +
+				"(set allow_no_events to accept an empty stream)",
 		},
 		"closed by the target": {
 			target: closed, assertions: assertions,
-			message: "the stream ended before any event arrived, so the assertions checked nothing",
+			message: "the stream ended before any event arrived, so the assertions checked nothing " +
+				"(set allow_no_events to accept an empty stream)",
 		},
 		"no assertion to check": {target: silent},
 		"assertions that never fail the step": {
 			target: closed, assertions: assertions, data: `,"stop_on_assertion_failure":false`,
+		},
+		"silence allowed until timeout_ms": {
+			target: silent, assertions: assertions, data: `,"allow_no_events":true`,
+		},
+		"empty stream allowed": {
+			target: closed, assertions: assertions, data: `,"allow_no_events":true`,
 		},
 	}
 	for name, tc := range cases {
@@ -69,4 +77,35 @@ func TestSseStepWithAssertionsAndNoEvent(t *testing.T) {
 			assert.Equal(t, tc.message, *stream.ErrorMsg)
 		})
 	}
+}
+
+// allow_no_events accepts silence only: an event that does arrive is still
+// checked, and a step after a quiet stream reads its outputs.
+func TestSseStepThatAllowsNoEventsStillChecksTheOnesItGets(t *testing.T) {
+	flow := func(url string) string {
+		return `{"version":"1.0","name":"t","edges":[{"id":"e","source":"stream","target":"after","type":"success"}],"nodes":[
+			{"id":"stream","type":"sse","data":{"url":"` + url + `","timeout_ms":2000,"allow_no_events":true},
+			 "assertions":[{"extractor_type":"json_path","extractor_data":{"path":"$.type"},
+			 "operator_type":"not_equals","operator_data":{"value":"error"}}]},
+			{"id":"after","type":"set_variable","data":{"variables":{"seen":"{{stream.count}}"}}}]}`
+	}
+	serve := func(t *testing.T, body string) string {
+		t.Helper()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(body))
+		}))
+		t.Cleanup(server.Close)
+		return server.URL
+	}
+
+	quiet, err := runner.Run(parseFlow(t, flow(serve(t, ": keep-alive\n\n"))), map[string]any{})
+	require.NoError(t, err)
+	after := spi.MustAs[*node.SetVariableExecutionResult](quiet.ExecutionResults["after"])
+	assert.EqualValues(t, "0", after.Outputs["seen"])
+
+	loud, err := runner.Run(parseFlow(t, flow(serve(t, "data: {\"type\":\"error\"}\n\n"))), map[string]any{})
+	require.Error(t, err)
+	stream := spi.MustAs[*node.SseExecutionResult](loud.ExecutionResults["stream"])
+	assert.Equal(t, 1, stream.EventCount)
 }

@@ -1,6 +1,6 @@
 # Template references
 
-Node `data` values reference flow inputs and upstream node outputs through templates. [`TemplateResolver`](../../pkg/node/template_resolver.go) resolves them; [flow validation](../../pkg/flow/validation.go) and the [engine's input assembly](../../pkg/engine/engine.go) apply the same lookup rules. Generated `{{$name}}` values are described in [dynamic template variables](../dynamic-template-variables-reference.md).
+Node `data` values reference flow inputs and upstream node outputs through templates. [`TemplateResolver`](../../pkg/node/template_resolver.go) resolves them; [flow validation](../../pkg/flow/validation.go) and the [engine's input assembly](../../pkg/engine/engine.go) apply the same lookup rules. Generated `{{$name}}` values are described in [dynamic template variables](../dynamic-template-variables-reference.md); loop `items` and module `input_bindings` accept them too, and generate each value once, before the loop body or the module runs.
 
 ## Forms
 
@@ -10,9 +10,20 @@ Node `data` values reference flow inputs and upstream node outputs through templ
 | `{{{ref}}}` as the whole value | The value with its type kept: an array stays an array, an object stays an object. |
 | `{{ref}}` as the whole loop `items` value | The same as `{{{ref}}}`, so `"items": "{{list_users.ids}}"` iterates the array. |
 
+A reference to `null` is resolved. `{{{ref}}}` is `null`. In text, `{{ref}}` depends on where the `null` comes from:
+
+| `null` | In text | Example |
+| --- | --- | --- |
+| An [optional input](input-output-nodes.md#input-node) left empty in the flow or function that runs | No text | `/users/{{input.nickname}}` is `/users/` |
+| Any other: an answer, a query result, a returned or copied value, a flow input that no `input` node declares | `<nil>` | `/orders/{{create.id}}` is `/orders/<nil>` |
+
+The second row is deliberate: an address or a path that lost its last part can name more than the flow means, such as `DELETE /orders/`. A header, a query parameter and a browser step format a lone `{{{ref}}}` in the same two ways; a redis argument that is one lone `{{{ref}}}` to `null` is always empty text.
+
+The engine tells the two apart, not the value: [`ExecutionContext.EmptyInputs`](../../pkg/spi/node.go) names the references to optional inputs left empty, and a loop or poll body inherits the names of the flow inputs it reads. Results and events carry a plain `null`.
+
 An unresolved reference is left unchanged: `{{ref}}` stays in the text and `{{{ref}}}` returns the original string.
 
-A loop iterates an array `items` element by element. Any other value is one item, because a `json_path` output whose wildcard matches one element, such as `$.items[*]` over a one-item array, yields that element rather than a one-element array. A loop whose `items` is null fails with `loop items resolved to null`; one whose `items` still contains an unresolved reference fails with `loop items did not resolve`.
+A loop iterates an array `items` element by element, the `results` of another loop included. Any other value is one item, because a `json_path` output whose wildcard matches one element, such as `$.items[*]` over a one-item array, yields that element rather than a one-element array. A loop whose `items` is null fails with `loop items resolved to null`; one whose `items` still contains an unresolved reference fails with `loop items did not resolve`.
 
 ## References
 

@@ -1,6 +1,7 @@
 package node_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,8 +11,6 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
-// branchJSON builds a branch node wire definition with the given target value,
-// cases (jsonPath==value -> target), and default.
 const branchWireGT = `{
   "id": "router",
   "type": "branch",
@@ -199,18 +198,47 @@ func TestBranchNode_Execute_NumericComparison(t *testing.T) {
 	assert.Equal(t, "standard", low.MatchedTarget)
 }
 
-func TestBranchExecutionResult_ImplementsRoutingResult(t *testing.T) {
-	var result spi.AnyResult = &node.BranchExecutionResult{
-		RoutedTargetIDs: []string{"a"},
-	}
-	routing, ok := result.(spi.RoutingResult)
-	require.True(t, ok, "BranchExecutionResult must implement spi.RoutingResult")
-	assert.Equal(t, []string{"a"}, routing.RoutedTargets())
-}
-
 func mustExec(t *testing.T, n node.AnyNode, inputs map[string]any) spi.AnyResult {
 	t.Helper()
 	result, err := n.Execute(spi.ExecutionContext{Inputs: inputs})
 	require.NoError(t, err)
 	return result
+}
+
+// A condition on a path the value does not have cannot be evaluated. It still
+// counts as no match, but the result says so: a typo in the path would
+// otherwise send every run to the default without a trace.
+func TestBranchNode_Execute_ReportsTheCasesItCouldNotEvaluate(t *testing.T) {
+	when := func(path string) string {
+		return `{"extractor_type":"json_path","extractor_data":{"path":"` + path + `"},
+			"operator_type":"equals","operator_data":{"value":"paid"}}`
+	}
+	branchNode := decodeBranch(t, `{"id":"router","type":"branch","data":{
+		"target":"{{{order}}}",
+		"cases":[
+			{"when":`+when("$.statsu")+`,"target":"typo"},
+			{"when":`+when("$.status")+`,"target":"paid"},
+			{"when":`+when("$.never_reached")+`,"target":"other"}
+		],
+		"default":"fallback"}}`)
+
+	matched := spi.MustAs[*node.BranchExecutionResult](
+		mustExec(t, branchNode, map[string]any{"order": map[string]any{"status": "paid"}}),
+	)
+	assert.Equal(t, "paid", matched.MatchedTarget)
+	require.Len(t, matched.UnevaluatedCases, 1, "a case after the match is not evaluated, so not reported")
+	assert.Equal(t, 0, matched.UnevaluatedCases[0].Index)
+	assert.Equal(t, "json_path $.statsu equals: found no value", matched.UnevaluatedCases[0].Reason)
+
+	unmatched := spi.MustAs[*node.BranchExecutionResult](
+		mustExec(t, branchNode, map[string]any{"order": map[string]any{"status": "open"}}),
+	)
+	assert.Equal(t, "fallback", unmatched.MatchedTarget)
+	assert.Equal(t, []int{0, 2}, []int{unmatched.UnevaluatedCases[0].Index, unmatched.UnevaluatedCases[1].Index})
+}
+
+func TestBranchNode_ResultOmitsUnevaluatedCasesWhenEveryCaseWasEvaluated(t *testing.T) {
+	encoded, err := json.Marshal(mustExec(t, decodeBranch(t, branchWireGT), map[string]any{"check.status": "archived"}))
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), "unevaluated_cases")
 }

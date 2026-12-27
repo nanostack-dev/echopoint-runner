@@ -59,6 +59,9 @@ type SseData struct {
 	// StopOnAssertionFailure stops (and fails) the node on the first failing
 	// per-event assertion. Defaults to true.
 	StopOnAssertionFailure *bool `json:"stop_on_assertion_failure"`
+	// AllowNoEvents lets a node with assertions pass when the stream sends no
+	// event. Without it such a node fails: its assertions checked nothing.
+	AllowNoEvents bool `json:"allow_no_events"`
 }
 
 // SseNode connects to a Server-Sent Events endpoint, consumes events over time,
@@ -71,9 +74,6 @@ type SseNode struct {
 	BaseNode
 
 	Data SseData `json:"data"`
-
-	// dynamic resolves {{$name}} variables; set per execution, not serialized.
-	dynamic spi.DynamicResolver
 }
 
 // sseExchange names the stream state shared by success and failure results.
@@ -144,12 +144,17 @@ func (n *SseNode) stopOnAssertionFailure() bool {
 	return *n.Data.StopOnAssertionFailure
 }
 
+// needsEvent reports whether a stream without any event fails a node that has
+// assertions. A node whose assertions never fail it does not need one.
+func (n *SseNode) needsEvent() bool {
+	return n.stopOnAssertionFailure() && !n.Data.AllowNoEvents
+}
+
 // Execute connects to the SSE endpoint and consumes events until a stop
 // condition is met. On any failure it returns a populated result plus the error
 // so the engine records a failed node.
 func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
-	n.dynamic = ctx.DynamicVars
 
 	log.Debug().
 		Str("nodeID", n.GetID()).
@@ -161,7 +166,7 @@ func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		method = http.MethodGet
 	}
 
-	url, headers, err := n.prepareConnection(ctx.Inputs)
+	url, headers, err := n.prepareConnection(ctx)
 	if err != nil {
 		return n.createErrorResult(ctx.Inputs, sseExchange{Method: method, URL: n.Data.URL}, err, startTime), err
 	}
@@ -184,7 +189,7 @@ func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	if runErr := ctx.Context().Err(); err == nil && runErr != nil && exchange.StopReason == sseStopTimeout {
 		err = fmt.Errorf("the run stopped before the stream ended: %w", runErr)
 	}
-	if err == nil && len(exchange.Events) == 0 && len(assertions) > 0 && n.stopOnAssertionFailure() {
+	if err == nil && len(exchange.Events) == 0 && len(assertions) > 0 && n.needsEvent() {
 		err = spi.NewUserError("SSE_FAILED", noEventMessage(exchange.StopReason, timeout), nil)
 	}
 	if err != nil {
@@ -203,17 +208,18 @@ func (n *SseNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 }
 
 // noEventMessage explains why a node with assertions failed on a stream that
-// sent no event: they had nothing to check.
+// sent no event, and names the setting that accepts it.
 func noEventMessage(stopReason string, timeout time.Duration) string {
+	const hint = "so the assertions checked nothing (set allow_no_events to accept an empty stream)"
 	if stopReason == sseStopTimeout {
-		return fmt.Sprintf("no event arrived within %s, so the assertions checked nothing", timeout)
+		return fmt.Sprintf("no event arrived within %s, %s", timeout, hint)
 	}
-	return "the stream ended before any event arrived, so the assertions checked nothing"
+	return "the stream ended before any event arrived, " + hint
 }
 
 // prepareConnection resolves the templated URL and headers.
-func (n *SseNode) prepareConnection(inputs map[string]any) (string, map[string]string, error) {
-	resolver := NewTemplateResolverWithDynamics(inputs, n.dynamic)
+func (n *SseNode) prepareConnection(ctx spi.ExecutionContext) (string, map[string]string, error) {
+	resolver := newStepResolver(ctx)
 
 	resolvedURL, err := resolver.Resolve(n.Data.URL)
 	if err != nil {
@@ -226,15 +232,7 @@ func (n *SseNode) prepareConnection(inputs map[string]any) (string, map[string]s
 
 	headers := make(map[string]string, len(n.Data.Headers))
 	for key, value := range n.Data.Headers {
-		resolved, resolveErr := resolver.Resolve(value)
-		if resolveErr != nil {
-			return "", nil, fmt.Errorf("failed to resolve SSE header %q: %w", key, resolveErr)
-		}
-		if s, isString := resolved.(string); isString {
-			headers[key] = s
-		} else {
-			headers[key] = FormatTemplateValue(resolved)
-		}
+		headers[key] = resolver.resolveText(value)
 	}
 
 	return url, headers, nil

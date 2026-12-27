@@ -59,16 +59,6 @@ type PostgresNode struct {
 	Data PostgresData `json:"data"`
 }
 
-// AsPostgresNode safely casts an AnyNode to a PostgresNode.
-func AsPostgresNode(n AnyNode) (*PostgresNode, bool) {
-	typed, ok := n.(*PostgresNode)
-	return typed, ok
-}
-
-func (n *PostgresNode) base() *BaseNode {
-	return &n.BaseNode
-}
-
 func (n *PostgresNode) GetData() PostgresData {
 	return n.Data
 }
@@ -97,19 +87,7 @@ func (n *PostgresNode) Validate() error {
 
 // InputSchema infers inputs from the template references in url and params.
 func (n *PostgresNode) InputSchema() []string {
-	si := &SchemaInference{}
-	vars := map[string]bool{}
-	for _, ref := range si.ExtractTemplateVariables(n.Data.URL) {
-		vars[ref] = true
-	}
-	for _, ref := range si.ExtractTemplateVariables(n.Data.Params) {
-		vars[ref] = true
-	}
-	refs := make([]string, 0, len(vars))
-	for ref := range vars {
-		refs = append(refs, ref)
-	}
-	return refs
+	return (&SchemaInference{}).ExtractTemplateVariables([]any{n.Data.URL, n.Data.Params})
 }
 
 // OutputSchema lists rows_affected and rows, and the outputs the node declares.
@@ -322,8 +300,7 @@ func (n *PostgresNode) run(
 	return outcome, nil
 }
 
-// rollsBack reports whether the statement runs in a transaction that is always
-// rolled back: every read-only step, and a rollback preview.
+// rollsBack reports whether the step is a rollback preview.
 func (n *PostgresNode) rollsBack() bool {
 	return n.Data.Transaction == PostgresTransactionRollback
 }
