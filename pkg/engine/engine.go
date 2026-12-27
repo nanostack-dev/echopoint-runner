@@ -92,6 +92,12 @@ func (e moduleExecutor) ExecuteModule(request spi.ModuleExecutionRequest) (*spi.
 	if request.Ctx != nil {
 		ctx = request.Ctx
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// The result of a loop, a poll or a module has no results of the nodes inside, so nobody
+	// could see their videos.
+	ctx = node.WithBrowserVideos(ctx, nil)
 	return ExecuteFlowDefinition(*parsedFlow, request.Inputs, &Options{
 		ModuleResolver:  e.resolver,
 		ModuleCallStack: append(append([]string{}, e.callStack...), trimmedFlowID),

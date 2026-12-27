@@ -56,6 +56,7 @@ type BrowserData struct {
 	Mocks           []steps.Mock           `json:"mocks,omitempty"`
 	Overlays        []steps.Overlay        `json:"overlays,omitempty"`
 	Steps           []steps.Step           `json:"steps"`
+	Video           *steps.Video           `json:"video,omitempty"`
 	Files           map[string]BrowserFile `json:"files,omitempty"`
 	TimeoutMs       int                    `json:"timeout_ms,omitempty"`
 }
@@ -68,9 +69,20 @@ func (d *BrowserData) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
+	// saltimbanque knows false only as the value of a key, not as settings of a video.
+	if string(fields["video"]) == "false" {
+		delete(fields, "video")
+		var err error
+		if data, err = json.Marshal(fields); err != nil {
+			return err
+		}
+	}
 	maps.DeleteFunc(fields, func(name string, value json.RawMessage) bool {
 		return string(value) == "null" || string(value) == "[]" ||
-			!slices.Contains([]string{"geolocation", "permissions", "http_credentials", "mocks", "overlays"}, name)
+			!slices.Contains(
+				[]string{"geolocation", "permissions", "http_credentials", "mocks", "overlays", "video"},
+				name,
+			)
 	})
 	if len(fields) > 0 {
 		strict, err := json.Marshal(fields)
@@ -90,7 +102,7 @@ func (d BrowserData) Script() *steps.Script {
 	return &steps.Script{
 		BaseURL: d.BaseURL, Device: d.Device, Viewport: d.Viewport, Locale: d.Locale, Timezone: d.Timezone,
 		ColorScheme: d.ColorScheme, Geolocation: d.Geolocation, Permissions: d.Permissions, Clock: d.Clock,
-		HTTPCredentials: d.HTTPCredentials, Mocks: d.Mocks, Overlays: d.Overlays,
+		HTTPCredentials: d.HTTPCredentials, Mocks: d.Mocks, Overlays: d.Overlays, Video: d.Video,
 		TimeoutMS: d.TimeoutMs, Steps: d.Steps,
 	}
 }

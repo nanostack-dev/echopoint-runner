@@ -185,6 +185,7 @@ func detachHTTPCalls(tree any) any {
 const (
 	durationField = "duration_ms"
 	stepField     = "step"
+	videoField    = "video"
 )
 
 // browserLists are the lists in a browser node's result, and the fields of their entries
@@ -203,12 +204,15 @@ var browserLists = map[string][]string{
 // detachBrowserFields removes the fields of browserLists from a browser node's result, and
 // returns a function that puts them back. A short secret can occur in them by chance:
 // "pass" in the status of a step, "1280" as a width, "AQI" in the base64 text of a picture.
-// Masking it there would only break the report. A sealed result has none of the lists left.
+// Masking it there would only break the report. The runner writes all fields of the video. A
+// sealed result has none of the lists left, but it has the video.
 func detachBrowserFields(tree any) func(masked map[string]any) {
 	fields, _ := tree.(map[string]any)
 	if fields["node_type"] != string(spi.KindBrowser) {
 		return func(map[string]any) {}
 	}
+	video, filmed := fields[videoField]
+	delete(fields, videoField)
 	detached := map[string][]map[string]any{}
 	for list, names := range browserLists {
 		for _, entry := range objects(fields[list]) {
@@ -223,6 +227,9 @@ func detachBrowserFields(tree any) func(masked map[string]any) {
 		}
 	}
 	return func(masked map[string]any) {
+		if filmed {
+			masked[videoField] = video
+		}
 		for list, own := range detached {
 			for i, entry := range objects(masked[list]) {
 				maps.Copy(entry, own[i])

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nanostack-dev/saltimbanque"
@@ -210,6 +211,8 @@ type BrowserExecutionResult struct {
 	Pages          []steps.OpenedPage  `json:"pages,omitempty"`
 	Dialogs        []steps.Dialog      `json:"dialogs,omitempty"`
 	Downloads      []steps.Download    `json:"downloads,omitempty"`
+	// Video is nil when the node asks for none, and when no step ran.
+	Video *BrowserVideo `json:"video,omitempty"`
 
 	// assertionCtx reads the outputs as a body. It is never serialized.
 	assertionCtx extractors.ResponseContext
@@ -234,14 +237,20 @@ func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			"the run was cancelled while the step waited for a browser", nil)
 		return n.errorResult(ctx.Inputs, cancelled, startedAt), cancelled
 	}
+	release = sync.OnceFunc(release)
 	defer release()
 
 	log.Debug().Str("nodeID", n.GetID()).Msg("Starting browser node execution")
-	result, failure := n.run(ctx, host, values)
+	film := n.newFilm(ctx.Context(), host)
+	defer film.remove()
+	result, failure := n.run(ctx, host, values, film)
+	// The browser is gone, and its place is free while the video is on its way.
+	release()
 	if result == nil {
 		return n.errorResult(ctx.Inputs, failure, startedAt), failure
 	}
-	result.DurationMs = time.Since(startedAt).Milliseconds()
+	result.DurationMs = (time.Since(startedAt) - film.waited()).Milliseconds()
+	result.Video = film.send(ctx.Context())
 	if result.Outputs != nil {
 		result.Outputs[browserOutputDurationMs] = result.DurationMs
 	}
@@ -291,7 +300,7 @@ func (n *BrowserNode) ready(ctx spi.ExecutionContext, values *browserValues) (*B
 // run executes the steps in a browser of its own. The result is nil when no
 // step could start.
 func (n *BrowserNode) run(
-	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues,
+	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues, film *browserFilm,
 ) (*BrowserExecutionResult, *spi.UserError) {
 	browser, err := host.launch(ctx.Context())
 	if err != nil {
@@ -316,7 +325,7 @@ func (n *BrowserNode) run(
 	// learns during a step.
 	defer redact.Watch(ctx.Context(), page.Context().AddSecrets)()
 
-	report, runErr := steps.Run(ctx.Context(), page, script, steps.Options{
+	report, runErr := film.run(ctx.Context(), page, script, steps.Options{
 		Resolve:             values.resolve,
 		OpenFile:            func(name string) (saltimbanque.File, error) { return values.file(n.Data.Files[name]) },
 		ScreenshotOnFailure: true,

@@ -21,3 +21,7 @@ const CapabilityBrowserNode = controlplane.CapabilityBrowserNode
 // CapabilityBrowserPageSettings goes with CapabilityBrowserNode: this build
 // applies the page settings of a browser node.
 const CapabilityBrowserPageSettings = controlplane.CapabilityBrowserPageSettings
+
+// CapabilityBrowserVideo goes with CapabilityBrowserNode too: this build records the
+// video of a browser node and uploads it with the token of the Job.
+const CapabilityBrowserVideo = controlplane.CapabilityBrowserVideo

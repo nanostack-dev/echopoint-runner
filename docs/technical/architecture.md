@@ -92,6 +92,7 @@ off, passes either way.
 | `POST /runner/jobs/next` | Claim a Job (self-hosted only) | none |
 | `POST /runner/jobs/heartbeat` | Renew the leases of every active Job | none: it covers several Jobs |
 | `POST /runner/jobs/{id}/events` | Send progress events | the Job's |
+| `PUT /runner/jobs/{id}/nodes/{nodeId}/video` | Upload the [video](browser-node.md#video) of a browser node, before the event of the node | the Job's |
 | `POST /runner/jobs/{id}/complete` | Report the final status and result | the Job's |
 | `GET {webhook.requests_url}` | Webhook wait reads captured requests with `X-Job-Token` | the Job's |
 
@@ -99,6 +100,6 @@ off, passes either way.
 
 `ECHOPOINT_RUNNER_LABELS` (comma-separated, each `^[a-z0-9][a-z0-9-]{0,62}$`, at most 16) is sent as `labels` on every self-hosted claim ([`config.RunnerLabels`](../../internal/config/config.go)). The control plane hands a runner only jobs whose flow's runner labels are all among them. A runner without labels omits the field, which the control plane reads as `default`, the label every flow without runner labels needs: so a runner declaring only `dev-network` never takes an ordinary job, and one that should take both declares `default,dev-network`. Echopoint owns the matching rule ([runner labels design](https://github.com/nanostack-dev/echopoint/blob/main/docs/design/runner-labels/design.md)). Ephemeral claims carry no labels.
 
-A runner started with `ECHOPOINT_BASH_ENABLED=true` also declares the capability `bash_node` on every claim; the control plane hands a job with a `bash` node only to such a claim ([bash node](bash-node.md)). `ECHOPOINT_BROWSER_ENABLED=true` does the same with `browser_node`, and `browser_page_settings` for its page settings, for a job with a `browser` node ([browser node](browser-node.md)).
+A runner started with `ECHOPOINT_BASH_ENABLED=true` also declares the capability `bash_node` on every claim; the control plane hands a job with a `bash` node only to such a claim ([bash node](bash-node.md)). `ECHOPOINT_BROWSER_ENABLED=true` does the same with `browser_node`, `browser_page_settings` for its page settings and `browser_video` for its video, for a job with a `browser` node ([browser node](browser-node.md)).
 
 A claim may carry `trace_context`: `{"traceparent": "...", "tracestate": "..."}` (W3C Trace Context). Old control planes omit it. The runner keeps it on the claimed Job (`ClaimedJob.TraceContext`, or `jobrunner.Job.TraceContext` for a caller that claims itself) and sends `traceparent`, plus `tracestate` when non-empty, on that Job's calls above. A `traceparent` that does not match `^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$` is dropped with its `tracestate`; a `tracestate` longer than 512 bytes or with non-printable bytes is dropped. The runner has no OpenTelemetry SDK or exporter: it runs on customer machines that cannot reach the collector, so it only copies headers. Requests that nodes send to flow target URLs never carry these headers.
