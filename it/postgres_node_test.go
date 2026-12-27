@@ -283,13 +283,13 @@ func Test_PostgresNode_NeverReportsTheURLOrItsPassword(t *testing.T) {
 // appear anywhere in what the run reports.
 func Test_PostgresNode_ShortSecretOutputIsMaskedInRows(t *testing.T) {
 	run := runDatabaseFlow(t, testutil.PostgresURL(t), pgNodeWith(
-		"pin", "SELECT '4821'::text AS pin, 'visible' AS label", false, nil,
+		"pin", "SELECT 'zq7x'::text AS pin, 'visible' AS label", false, nil,
 		map[string]any{"outputs": []any{map[string]any{
 			"name": "pin", "secret": true, "extractor": map[string]any{"type": "json_path", "path": "$.rows[0].pin"},
 		}}},
 	))
 	require.True(t, run.result.Success, "flow failed: %s", run.reported(t))
-	assert.NotContains(t, run.reported(t), "4821")
+	assert.NotContains(t, run.reported(t), "zq7x", "letters: digits could match a timestamp")
 }
 
 // Test_PostgresNode_StepRunReadsUpstreamValuesFromInputs runs the snapshot of
