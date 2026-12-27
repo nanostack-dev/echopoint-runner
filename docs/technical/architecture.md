@@ -19,6 +19,8 @@ flowchart LR
 
 The control plane owns API authentication, tenancy and the accepted SSE/progress shape. Exported event/result changes require coordinated consumer contracts and tests. The consumer repository is [Echopoint](https://github.com/nanostack-dev/echopoint), with `cmd/http/openapi.yaml` as its API schema; its source need only be checked out for coordinated contract work.
 
+A node result JSON cannot encode (a NaN, for example) is reported without its values, keeping its identity, error and skip reason ([`encodableResult`](../../internal/runtime/event_reporter.go)). Kept whole, the event would fail every later flush, and the control plane refuses a completion with 409 `RUNNER_JOB_COMPLETION_OUT_OF_SYNC` while events are missing.
+
 Event processing is idempotent because delivery may repeat. Node `data` keys use snake_case and match the consumer's `*NodeData` schemas; unknown JSON fields may be silently dropped. Preserve failure/skip reasons, result JSON and progress semantics across API refactors.
 
 The [parallel execution model](../parallel-execution-model.md) owns scheduler/output visibility details, [template references](template-references.md) owns reference and path resolution, [dynamic template variables](../dynamic-template-variables-reference.md) owns generated variable semantics, and [ephemeral mode](../ephemeral-mode.md) owns its transport/result contract.

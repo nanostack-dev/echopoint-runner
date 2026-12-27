@@ -132,7 +132,7 @@ func (r *jobEventReporter) NodeFinished(evt engine.NodeFinishedEvent) {
 
 	// Always ship the engine's full result (the source of truth) — for failures
 	// too, so assertion results and response detail survive.
-	payload.Result = evt.Result
+	payload.Result = r.encodableResult(evt)
 
 	eventType := spi.EventNodeCompleted
 	if evt.Result != nil && evt.Result.GetError() == nil {
@@ -154,6 +154,29 @@ func (r *jobEventReporter) NodeFinished(evt engine.NodeFinishedEvent) {
 			Str("node_id", evt.NodeID).
 			Msg("failed to enqueue node terminal event")
 	}
+}
+
+// encodableResult returns the node's result, or the result without its values
+// when JSON cannot encode one of them, such as a NaN. An event that never
+// encodes would stay at the head of the queue and block every later one, and
+// the control plane refuses to complete a job whose events are missing.
+func (r *jobEventReporter) encodableResult(evt engine.NodeFinishedEvent) spi.AnyResult {
+	stripper, ok := evt.Result.(interface {
+		WithoutValues() *spi.BaseExecutionResult
+	})
+	if !ok {
+		return evt.Result
+	}
+	_, err := json.Marshal(evt.Result)
+	if err == nil {
+		return evt.Result
+	}
+	log.Error().
+		Err(err).
+		Str("job_id", r.jobID.String()).
+		Str("node_id", evt.NodeID).
+		Msg("node result cannot be encoded; reporting it without its values")
+	return stripper.WithoutValues()
 }
 
 func (r *jobEventReporter) FlowFinished(evt engine.FlowFinishedEvent) {
