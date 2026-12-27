@@ -325,23 +325,35 @@ func (n *BrowserNode) run(
 	// learns during a step.
 	defer redact.Watch(ctx.Context(), page.Context().AddSecrets)()
 
+	// What the page shows when the steps end. It lives on while a video is converted, for up to two
+	// minutes, and can take on another title or address then.
+	end := sync.OnceValues(func() (string, string) {
+		return pageTitle(ctx.Context(), page), pageAddress(page)
+	})
 	report, runErr := film.run(ctx.Context(), page, script, steps.Options{
+		OnStep: func(step steps.StepResult) {
+			isLast := step.Index == len(script.Steps)-1 && step.Status != steps.Running
+			if isLast || step.Status == steps.Failed {
+				end()
+				film.stepsEnded()
+			}
+		},
 		Resolve:             values.resolve,
 		OpenFile:            func(name string) (saltimbanque.File, error) { return values.file(n.Data.Files[name]) },
 		ScreenshotOnFailure: true,
 		MaxScreenshots:      maxBrowserScreenshots,
 		MaxScreenshotBytes:  maxBrowserScreenshotsPNG,
 	})
-	return n.result(ctx, page, report, runErr)
+	title, address := end()
+	return n.result(ctx, page.Context().Browser().Version(), title, address, report, runErr)
 }
 
 // result reports what the steps did. It learns the secrets of the node first, because
 // the texts of the page are cleaned with them.
 func (n *BrowserNode) result(
-	ctx spi.ExecutionContext, page *saltimbanque.Page, report *steps.Result, runErr error,
+	ctx spi.ExecutionContext, version, title, address string, report *steps.Result, runErr error,
 ) (*BrowserExecutionResult, *spi.UserError) {
 	saved, tooLarge := n.savedValues(ctx.Context(), report.Values)
-	title, address := pageTitle(ctx.Context(), page), pageAddress(page)
 	findable := n.learnSecretOutputs(ctx.Context(), map[string]any{
 		browserOutputValues: saved, browserOutputFinalURL: address, browserOutputTitle: title,
 	})
@@ -372,7 +384,7 @@ func (n *BrowserNode) result(
 		Outputs: map[string]any{
 			browserOutputValues: saved, browserOutputFinalURL: address, browserOutputTitle: title,
 		},
-		FinalURL: address, Title: title, BrowserVersion: page.Context().Browser().Version(), Steps: report.Steps,
+		FinalURL: address, Title: title, BrowserVersion: version, Steps: report.Steps,
 		Screenshots: pictures, Pages: report.Pages, Dialogs: report.Dialogs, Downloads: report.Downloads,
 	}, failure
 }

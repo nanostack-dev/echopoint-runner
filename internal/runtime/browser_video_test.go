@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -123,16 +124,16 @@ func TestVideoIsSentBeforeTheEventOfItsNode(t *testing.T) {
 	assert.Positive(t, controlPlane.size)
 }
 
-// A server that takes the file and never answers must not cost a stopping runner the report of
-// its run.
-func TestStoppingRunnerGivesUpAVideoToReportTheRun(t *testing.T) {
-	browsers, held := testBrowsers(t), make(chan struct{})
-	uploading := make(chan struct{})
-	controlPlane := &videoControlPlane{video: func(http.ResponseWriter, *http.Request) {
-		close(uploading)
-		<-held
-	}}
-	job := filmedJob(t)
+// stopDuring runs a runner with one job until busy is closed, stops it, and returns how long the
+// end took.
+func stopDuring(
+	t *testing.T,
+	browsers *node.BrowserHost,
+	controlPlane http.Handler,
+	job *controlplane.ClaimedJob,
+	busy <-chan struct{},
+) time.Duration {
+	t.Helper()
 	var handedOut atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/next") {
@@ -149,7 +150,6 @@ func TestStoppingRunnerGivesUpAVideoToReportTheRun(t *testing.T) {
 		})
 	}))
 	t.Cleanup(server.Close)
-	t.Cleanup(func() { close(held) })
 	config := testConfig(server.URL)
 	config.ShutdownGracePeriod = 8 * time.Second
 	r := newRuntime(config, controlplane.NewRunnerClient(controlplane.Config{
@@ -160,15 +160,64 @@ func TestStoppingRunnerGivesUpAVideoToReportTheRun(t *testing.T) {
 	defer stop()
 	ended := make(chan error, 1)
 	go func() { ended <- r.Run(ctx) }()
-	<-uploading
+	<-busy
 	stop()
 	started := time.Now()
 	require.NoError(t, <-ended)
-	assert.Less(t, time.Since(started), 5*time.Second)
+	return time.Since(started)
+}
+
+// A server that takes the file and never answers must not cost a stopping runner the report of
+// its run.
+func TestStoppingRunnerGivesUpAVideoToReportTheRun(t *testing.T) {
+	browsers, held := testBrowsers(t), make(chan struct{})
+	uploading := make(chan struct{})
+	controlPlane := &videoControlPlane{video: func(http.ResponseWriter, *http.Request) {
+		close(uploading)
+		<-held
+	}}
+	defer close(held)
+	took := stopDuring(t, browsers, controlPlane, filmedJob(t), uploading)
+	assert.Less(t, took, 5*time.Second)
 	controlPlane.mu.Lock()
 	defer controlPlane.mu.Unlock()
 	assert.Equal(t, []string{"video ui", "node.completed ui", "complete completed"}, controlPlane.calls)
 	assert.Equal(t, map[string]any{"omitted": "unavailable"}, controlPlane.node["video"])
+}
+
+// Neither must a conversion, which takes up to two minutes. The grace period is shorter.
+func TestStoppingRunnerCutsAConversionToReportTheRun(t *testing.T) {
+	for _, settings := range []string{`{"format":"gif"}`, `{"quality":"low"}`} {
+		t.Run(settings, func(t *testing.T) {
+			browsers, controlPlane := testBrowsers(t), &videoControlPlane{}
+			folder := t.TempDir()
+			started := filepath.Join(folder, "started")
+			// It lists its encoders, and then converts for a minute.
+			script := "#!/bin/sh\ncase \"$*\" in *-encoders*) echo ' V libaom-av1 AV1'; exit;; esac\n" +
+				": > '" + started + "'\nexec /bin/sleep 60\n"
+			require.NoError(t, os.WriteFile(filepath.Join(folder, "ffmpeg"), []byte(script), 0o700))
+			t.Setenv("SALTIMBANQUE_FFMPEG", filepath.Join(folder, "ffmpeg"))
+			job := filmedJob(t)
+			job.FlowDefinition = json.RawMessage(
+				strings.Replace(string(job.FlowDefinition), `"video":true`, `"video":`+settings, 1))
+			converting := make(chan struct{})
+			go func() {
+				defer close(converting)
+				for t.Context().Err() == nil {
+					if _, err := os.Stat(started); err == nil {
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+			}()
+			took := stopDuring(t, browsers, controlPlane, job, converting)
+			assert.Less(t, took, 6*time.Second)
+			controlPlane.mu.Lock()
+			defer controlPlane.mu.Unlock()
+			assert.Equal(t, []string{"node.completed ui", "complete completed"}, controlPlane.calls)
+			assert.Equal(t, map[string]any{"omitted": "unavailable"}, controlPlane.node["video"])
+		})
+	}
 }
 
 // A lease that the control plane took back ends an upload too: the job is not ours any more.

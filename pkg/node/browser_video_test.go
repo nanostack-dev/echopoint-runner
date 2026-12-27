@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
@@ -398,6 +399,58 @@ func TestBrowserVideo_OfACancelledRun(t *testing.T) {
 	require.NotNil(t, result.Video)
 	assert.Equal(t, node.BrowserVideo{Omitted: "failed"}, *result.Video)
 	assert.Empty(t, shelf.saved)
+}
+
+// slowConverter stands in for an ffmpeg that works for this long and then fails.
+func slowConverter(t *testing.T, seconds string) {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "ffmpeg")
+	require.NoError(t, os.WriteFile(program, []byte("#!/bin/sh\n/bin/sleep "+seconds+"\nexit 1\n"), 0o700))
+	t.Setenv("SALTIMBANQUE_FFMPEG", program)
+}
+
+// The page lives on while its video is converted. A title or an address that it takes on then is
+// not what the steps ended with, and an assertion on it would pass or fail by the setting of the video.
+func TestBrowserVideo_OutputsAreThoseOfTheEndOfTheSteps(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`<title>Saved</title><button>Save</button><script>
+			document.querySelector("button").onclick = () => setTimeout(() => {
+				document.title = "Signed out"; history.pushState({}, "", "/signed-out") }, 1000)</script>`))
+	}))
+	t.Cleanup(server.Close)
+	host := browserHost(t)
+	slowConverter(t, "2")
+	for name, tt := range map[string]struct{ last, code string }{
+		"passed": {`{"click":{"role":"button","name":"Save"}}`, ""},
+		"failed": {`{"click":{"role":"button","name":"Save"}},{"expect":"page","title":"Never","timeout_ms":100}`,
+			"BROWSER_EXPECTATION_FAILED"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			started := time.Now()
+			result, err := runBrowserNode(node.WithBrowserVideos(t.Context(), &videoShelf{}), t, host,
+				`{"base_url":"`+server.URL+`","video":{"format":"gif"},"steps":[{"goto":"/"},`+tt.last+`]}`, nil)
+			assert.Equal(t, tt.code, spi.ErrorCode(err))
+			assert.Equal(t, node.BrowserVideo{Omitted: "failed"}, *result.Video, "the conversion ran")
+			assert.Equal(t, "Saved", result.Title)
+			assert.Equal(t, server.URL+"/", result.FinalURL)
+			assert.Equal(t, "Saved", result.Outputs["title"])
+			assert.Less(t, result.DurationMs, (time.Since(started) - 2*time.Second).Milliseconds(),
+				"the two seconds of the conversion are no time of the step")
+		})
+	}
+}
+
+// Showing the actions must not take the time limit away from a step whose element never comes.
+func TestBrowserVideo_ShowActionsKeepsTheLimitOfAStep(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	started := time.Now()
+	result, err := runBrowserNode(node.WithBrowserVideos(ctx, &videoShelf{}), t, browserHost(t),
+		videoData(movingPage(t, func() {}), `{"show_actions":true}`,
+			`,{"fill":{"label":"Email"},"value":"a@example.com","timeout_ms":500}`), nil)
+	assert.Equal(t, "BROWSER_STEP_FAILED", spi.ErrorCode(err))
+	assert.Less(t, time.Since(started), 12*time.Second)
+	assert.Empty(t, result.Video.Omitted)
 }
 
 // A step that did not start has no video to miss.

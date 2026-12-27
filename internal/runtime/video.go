@@ -10,7 +10,7 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/pkg/node"
 )
 
-// videoShareOfGrace is the inverse of the share of the shutdown grace period that uploads may
+// videoShareOfGrace is the inverse of the share of the shutdown grace period that videos may
 // take. The rest is for the end of the run and its report: a run that is not reported within the
 // period is lost, and its video with it.
 const videoShareOfGrace = 4
@@ -32,8 +32,12 @@ func (v jobVideos) SaveBrowserVideo(ctx context.Context, nodeID string, video no
 	return v.client.SaveNodeVideo(ctx, v.jobID, v.runnerID, v.bootID, nodeID, video)
 }
 
-// closeVideosAfter ends the uploads some time after ctx has ended. A runner that waits for its
-// runs without a limit lets them finish.
+// Open implements node.ClosingBrowserVideos: a conversion must not cost a stopping runner the report
+// of its run either.
+func (v jobVideos) Open() context.Context { return v.open }
+
+// closeVideosAfter ends the conversions and the uploads some time after ctx has ended. A runner that
+// waits for its runs without a limit lets them finish.
 func (r *Runtime) closeVideosAfter(ctx context.Context) {
 	if r.config.ShutdownGracePeriod <= 0 {
 		return

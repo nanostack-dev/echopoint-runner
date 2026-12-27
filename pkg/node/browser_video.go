@@ -64,6 +64,14 @@ type BrowserVideos interface {
 	SaveBrowserVideo(ctx context.Context, nodeID string, video BrowserVideoFile) error
 }
 
+// ClosingBrowserVideos is a BrowserVideos that can close before its run ends, such as that of a
+// runner that stops. From then on nothing is recorded, and a conversion ends without a video.
+type ClosingBrowserVideos interface {
+	BrowserVideos
+	// Open returns a context that ends when the place closes.
+	Open() context.Context
+}
+
 type browserVideosKey struct{}
 
 // WithBrowserVideos returns ctx giving the browser nodes run on it a place for their videos.
@@ -82,11 +90,16 @@ func browserVideosOf(ctx context.Context) BrowserVideos {
 type browserFilm struct {
 	nodeID      string
 	place       BrowserVideos
+	open        context.Context //nolint:containedctx // it is the life of the place, not of a call
 	withSecrets bool
 	maxBytes    int64
 	file        *os.File // nil when nothing is recorded
 	after       time.Duration
 	video       *BrowserVideo
+	// giveUp ends the conversion. It would end the steps too, so stepsEnded has to come first.
+	giveUp context.CancelFunc
+	// unwatch lets go of open, which lives as long as the runner.
+	unwatch func() bool
 }
 
 // newFilm opens the file of the video. When it is clear before the first step that nobody would
@@ -98,10 +111,14 @@ func (n *BrowserNode) newFilm(ctx context.Context, host *BrowserHost) *browserFi
 	film := &browserFilm{
 		nodeID:      n.GetID(),
 		place:       browserVideosOf(ctx),
+		open:        context.Background(),
 		withSecrets: n.Data.Video.WithSecrets,
 		maxBytes:    host.maxVideoBytes,
 	}
-	if film.place == nil {
+	if place, ok := film.place.(ClosingBrowserVideos); ok {
+		film.open = place.Open()
+	}
+	if film.place == nil || film.open.Err() != nil {
 		film.omit(ctx, browserVideoUnavailable, nil)
 		return film
 	}
@@ -132,18 +149,36 @@ func (f *browserFilm) run(
 	}
 	options.Video, options.VideoMayFail, options.MaxVideoBytes = f.file, true, f.maxBytes
 	started := time.Now()
-	report, err := steps.Run(ctx, page, script, options)
+	recording, giveUp := context.WithCancel(ctx)
+	defer giveUp()
+	f.giveUp = giveUp
+	report, err := steps.Run(recording, page, script, options)
+	if f.unwatch != nil {
+		f.unwatch()
+	}
 	f.after = max(time.Since(started)-time.Duration(report.DurationMS)*time.Millisecond, 0)
 	if made := report.Video; made != nil {
 		f.video = &BrowserVideo{
 			ContentType: made.ContentType, Width: made.Width, Height: made.Height,
 			DurationMs: made.DurationMS, Size: made.Bytes,
 		}
-		if made.Err != nil {
+		switch {
+		case made.Err == nil:
+		case errors.Is(made.Err, context.Canceled) && ctx.Err() == nil: // by stepsEnded
+			f.omit(ctx, browserVideoUnavailable, made.Err)
+		default:
 			f.omit(ctx, whyNoVideo(made.Err), made.Err)
 		}
 	}
 	return report, err
+}
+
+// stepsEnded lets a place that closes end the conversion, which can take two minutes. The steps
+// have their results by now.
+func (f *browserFilm) stepsEnded() {
+	if f != nil && f.giveUp != nil {
+		f.unwatch = context.AfterFunc(f.open, f.giveUp)
+	}
 }
 
 // waited is how long the end of the recording and its conversion took. It is no time of the steps.
@@ -163,6 +198,8 @@ func (f *browserFilm) send(ctx context.Context) *BrowserVideo {
 		return f.video
 	case ctx.Err() != nil:
 		f.omit(ctx, browserVideoFailed, ctx.Err())
+	case f.open.Err() != nil:
+		f.omit(ctx, browserVideoUnavailable, context.Cause(f.open))
 	// A parallel node can have learned one since the last picture.
 	case !f.withSecrets && redact.HasSecrets(ctx):
 		f.omit(ctx, browserVideoSecret, nil)
