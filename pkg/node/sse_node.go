@@ -59,6 +59,9 @@ type SseData struct {
 	// StopOnAssertionFailure stops (and fails) the node on the first failing
 	// per-event assertion. Defaults to true.
 	StopOnAssertionFailure *bool `json:"stop_on_assertion_failure"`
+	// AllowNoEvents lets a node with assertions pass when the stream sends no
+	// event. Such a node passes today with or without it.
+	AllowNoEvents bool `json:"allow_no_events"`
 }
 
 // SseNode connects to a Server-Sent Events endpoint, consumes events over time,
