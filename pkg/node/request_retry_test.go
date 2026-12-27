@@ -69,6 +69,28 @@ func TestRequestNode_RetriesAnIdempotentRequestAfterAReset(t *testing.T) {
 	}
 }
 
+// Cloudflare turns a connection its origin closed into an HTTP/2 stream reset.
+func TestRequestNode_TreatsAnHTTP2StreamResetAsAReset(t *testing.T) {
+	for method, wantHits := range map[string]int32{http.MethodGet: 2, http.MethodPost: 1} {
+		t.Run(method, func(t *testing.T) {
+			var hits atomic.Int32
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if hits.Add(1) == 1 {
+					panic(http.ErrAbortHandler)
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			startHTTP2(t, server)
+			t.Cleanup(server.Close)
+
+			_, err := runRequest(t, method, server.URL+"/items", nil)
+
+			assert.Equal(t, method == http.MethodGet, err == nil, "got %v", err)
+			assert.Equal(t, wantHits, hits.Load())
+		})
+	}
+}
+
 func TestRequestNode_StopsAfterThreeAttempts(t *testing.T) {
 	server, hits := resettingServer(t, 10)
 
