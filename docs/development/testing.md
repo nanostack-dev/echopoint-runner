@@ -53,7 +53,7 @@ go run github.com/nanostack-dev/saltimbanque/cmd/saltimbanque install
 go test ./pkg/node ./pkg/runner -run Browser -count=1
 ```
 
-The contract test validates a claim with `browser_node` declared too, so it fails until the prod API serves that `RunnerCapability` value.
+The contract test validates a claim with `browser_node` and `browser_page_settings` declared too, so it fails until the prod API serves those `RunnerCapability` values.
 
 ## Database nodes
 

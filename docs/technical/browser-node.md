@@ -8,7 +8,7 @@ A `browser` node (`spi.KindBrowser`, [`pkg/node/browser_node.go`](../../pkg/node
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ECHOPOINT_BROWSER_ENABLED` | `false` | Runs browser nodes and declares the capability `browser_node` on every claim. |
+| `ECHOPOINT_BROWSER_ENABLED` | `false` | Runs browser nodes and declares the capabilities `browser_node` and `browser_page_settings` on every claim. |
 | `ECHOPOINT_BROWSER_PATH` | empty | The Chromium to start. Empty takes `SALTIMBANQUE_CHROMIUM`, then the build that `saltimbanque install` downloaded, then an installed Chromium or Chrome. |
 | `ECHOPOINT_BROWSER_MAX_CONCURRENT` | `2` | Browsers at once. More browser nodes wait for a free place. |
 | `ECHOPOINT_BROWSER_NETWORK` | `private` | `private`: pages may open private and loopback addresses, as request nodes do. `public`: only the public internet. |
@@ -22,7 +22,7 @@ At startup the runner starts a browser and closes it ([`node.NewBrowserHost`](..
 
 Without its own sandbox, which is the default, Chromium runs as the user of the runner with nothing between them. A page that uses a hole in Chromium can then read what that user can read: the runner's API key in its `.env` file, and other open browsers. Turn on `ECHOPOINT_BROWSER_SANDBOX` where the host allows it, keep the runner up to date, since it brings the Chromium build, and open pages that you trust.
 
-Two gates keep a browser off every other runner, as for the [bash node](bash-node.md#bash-opt-in): Echopoint hands a job with a browser node only to a claim that declares `browser_node`, and a runner without the option fails the node with `BROWSER_NOT_ENABLED`. `controlplane.Capabilities()` never lists it. A library caller passes `runner.WithBrowsers(host)`, or sets `jobrunner.Config.Browsers` and adds `jobrunner.CapabilityBrowserNode` to its claim. On a Cloud job the node always fails with `BROWSER_NEEDS_SELF_HOSTED_RUNNER`.
+Two gates keep a browser off every other runner, as for the [bash node](bash-node.md#bash-opt-in): Echopoint hands a job with a browser node only to a claim that declares `browser_node`, and a runner without the option fails the node with `BROWSER_NOT_ENABLED`. `controlplane.Capabilities()` never lists it. A library caller passes `runner.WithBrowsers(host)`, or sets `jobrunner.Config.Browsers` and adds `jobrunner.CapabilityBrowserNode` and `jobrunner.CapabilityBrowserPageSettings` to its claim. On a Cloud job the node always fails with `BROWSER_NEEDS_SELF_HOSTED_RUNNER`.
 
 ## Data
 
@@ -134,7 +134,7 @@ The runner used v0.1.0 before. A flow that was saved then runs as it did, with t
 | Texts of errors and warnings | | Some say more. Do not assert on them |
 | Flow file: a value with ` #` behind it and spaces at the end of the line | Compiled, with the text before `#` | Refused, like one without the spaces: use quotes |
 
-In the other direction nothing warns: a runner with v0.1.0 refuses the new verbs and keys of a step, but **ignores the new page settings without a word**. A request that a mock should answer then goes to the real server. Upgrade every runner that declares `browser_node` before a flow uses them.
+In the other direction nothing warns: a runner with v0.1.0 refuses the new verbs and keys of a step, but **ignores the new page settings without a word**. A request that a mock should answer then goes to the real server. Echopoint therefore hands a job with page settings only to a claim that declares `browser_page_settings` too, which this build does beside `browser_node`.
 
 ## Flow files
 
