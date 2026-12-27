@@ -1094,7 +1094,7 @@ func TestFlowEngine_Execute_ModuleNodeInheritsInputsAndAppliesOverrides(t *testi
 					"headers": {
 						"X-Base-Url": "{{BASE_URL}}",
 						"X-Token": "{{TOKEN}}",
-						"X-Request-Id": "{{requestId}}",
+						"X-Correlation": "{{requestId}}",
 						"X-Retry": "{{retryCount}}"
 					},
 					"timeout": 1000
@@ -1132,7 +1132,7 @@ func TestFlowEngine_Execute_ModuleNodeInheritsInputsAndAppliesOverrides(t *testi
 	require.True(t, result.Success)
 
 	assert.Equal(t, "https://api.example.com", received.Get("X-Base-Url"), "an input is inherited")
-	assert.Equal(t, "req-123", received.Get("X-Request-Id"), "a binding passes the input")
+	assert.Equal(t, "req-123", received.Get("X-Correlation"), "a binding passes the input")
 	assert.Equal(t, "5", received.Get("X-Retry"), "an override replaces the inherited input")
 	assert.Equal(t, "bound-token", received.Get("X-Token"), "a binding wins over an override")
 
