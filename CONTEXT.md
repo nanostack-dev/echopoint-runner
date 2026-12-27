@@ -12,6 +12,7 @@
 | Self-hosted runner | Long-lived process which claims jobs and reports progress/completion to the control plane. |
 | Tailnet device | The self-hosted runner's identity in the operator's Tailscale tailnet: registered once, kept in `ECHOPOINT_TAILSCALE_STATE_DIR` and reused on every start. Flow step targets dial through it; control-plane calls do not. See [tailnet](docs/technical/tailnet.md). |
 | Ephemeral runner | Short-lived execution initiated by a caller with flow-level authentication; it does not claim queued jobs. |
+| Unrecorded run | A run that Echopoint deletes when it ends. Its result, pictures and videos stay with the Ephemeral runner. See [unrecorded jobs](docs/technical/unrecorded-jobs.md). |
 | Observer | Receives execution progress without becoming a control-flow decision hook. |
 | User error | Flow-author error represented by `spi.UserError`; the engine reports it at debug rather than as a runner fault. |
 | Secret input | A flow input named in `secret_input_keys`; its value is replaced by `***` in every result, progress event and error the run reports. See [secret redaction](docs/technical/secret-redaction.md). |

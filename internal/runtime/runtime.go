@@ -12,6 +12,7 @@ import (
 	configpkg "github.com/nanostack-dev/echopoint-runner/internal/config"
 	"github.com/nanostack-dev/echopoint-runner/internal/controlplane"
 	"github.com/nanostack-dev/echopoint-runner/pkg/dynamicvars"
+	"github.com/nanostack-dev/echopoint-runner/pkg/engine"
 	flowpkg "github.com/nanostack-dev/echopoint-runner/pkg/flow"
 	"github.com/nanostack-dev/echopoint-runner/pkg/httpcall"
 	"github.com/nanostack-dev/echopoint-runner/pkg/node"
@@ -228,6 +229,8 @@ type Outcome struct {
 	Status       string
 	Result       *spi.FlowExecutionResult
 	ErrorMessage *string
+	// DiscardError tells why the control plane could still hold an unrecorded run.
+	DiscardError error
 }
 
 const (
@@ -244,6 +247,20 @@ func RunOne(
 	job *controlplane.ClaimedJob,
 	browsers *node.BrowserHost,
 ) (Outcome, error) {
+	r, active := newOneShot(config, jobToken, bootID, job, browsers)
+	stopHeartbeats := r.startHeartbeats(ctx)
+	defer stopHeartbeats()
+	return r.executeClaimedJob(ctx, active)
+}
+
+// newOneShot is the runtime of a short-lived caller, with its only Job.
+func newOneShot(
+	config configpkg.Config,
+	jobToken string,
+	bootID uuid.UUID,
+	job *controlplane.ClaimedJob,
+	browsers *node.BrowserHost,
+) (*Runtime, *activeJob) {
 	r := newRuntime(config, controlplane.NewJobClient(config.BaseURL, jobToken, config.RequestTimeout))
 	r.browsers = browsers
 	r.bootID = bootID
@@ -252,13 +269,19 @@ func RunOne(
 	}
 	active := &activeJob{job: job, startedAt: time.Now().UTC()}
 	r.storeActiveJob(active)
+	return r, active
+}
+
+// startHeartbeats renews the leases until ctx ends or the returned function is
+// called, which waits for the last heartbeat.
+func (r *Runtime) startHeartbeats(ctx context.Context) func() {
 	heartbeatCtx, stop := context.WithCancel(ctx)
-	heartbeatDone := make(chan error, 1)
-	go func() { heartbeatDone <- r.runHeartbeatLoop(heartbeatCtx) }()
-	outcome, err := r.executeClaimedJob(ctx, active)
-	stop()
-	<-heartbeatDone
-	return outcome, err
+	done := make(chan error, 1)
+	go func() { done <- r.runHeartbeatLoop(heartbeatCtx) }()
+	return func() {
+		stop()
+		<-done
+	}
 }
 
 func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Outcome, error) {
@@ -270,47 +293,15 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 	reporter := newJobEventReporter(r.client, active.job, r.config.RunnerID, r.bootID, r.config.RequestTimeout)
 	defer reporter.Close()
 
-	flowDef, err := flowpkg.ParseFromJSONWithOptions(active.job.FlowDefinition, flowpkg.ParseOptions{
-		AllowedInitialInputKeys: sortedInputKeys(active.job.Inputs),
-		AllowInputNodes:         true,
-		AllowOutputNodes:        true,
+	result, execErr := r.runFlow(ctx, active.job, reporter, jobVideos{
+		client:   r.client,
+		jobID:    active.job.JobID,
+		runnerID: r.config.RunnerID,
+		bootID:   r.bootID,
+		open:     r.videosOpen,
 	})
-	if err != nil {
-		parseErr := spi.NewUserError("FLOW_DEFINITION_INVALID", "parse flow definition", err)
-		message := parseErr.Error()
-		completeErr := r.completeWithFailure(active, reporter, parseErr, message, nil)
-		return Outcome{Status: jobStatusFailed, ErrorMessage: &message}, completeErr
-	}
-
-	result, execErr := runner.Run(*flowDef, active.job.Inputs,
-		runner.WithObserver(reporter),
-		runner.WithReferencedFlows(active.job.ReferencedFlows),
-		runner.WithDynamicVars(dynamicvars.New(active.job.ExecutionID.String())),
-		runner.WithSecretInputKeys(active.job.SecretInputKeys),
-		runner.WithContext(httpcall.WithPacer(jobContext(ctx, active.job), r.requestPacer)),
-		runner.WithHTTPCallLimit(active.job.MaxHTTPCallsPerExecution),
-		runner.WithMaxResponseBytes(r.config.MaxResponseBytes),
-		runner.WithResponseBudget(r.responseBudget),
-		runner.WithBashEnabled(r.config.BashEnabled),
-		runner.WithBrowsers(r.browsers),
-		runner.WithBrowserVideos(jobVideos{
-			client:   r.client,
-			jobID:    active.job.JobID,
-			runnerID: r.config.RunnerID,
-			bootID:   r.bootID,
-			open:     r.videosOpen,
-		}),
-		runner.WithHTTPCallObserver(callLogger(r.config.OrganizationID, active.job)),
-	)
 	if execErr != nil {
-		errorMsg := execErr.Error()
-		var errorCode *string
-		if result != nil {
-			errorCode = result.ErrorCode
-			if result.ErrorMsg != nil && *result.ErrorMsg != "" {
-				errorMsg = *result.ErrorMsg
-			}
-		}
+		errorMsg, errorCode := failureOf(result, execErr)
 		flushBeforeCompletion(active, reporter, "failed to flush runner progress before failed completion")
 		completeErr := r.completeWithFailure(active, reporter, execErr, errorMsg, errorCode)
 		return Outcome{Status: jobStatusFailed, Result: result, ErrorMessage: &errorMsg}, completeErr
@@ -352,6 +343,49 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 		Int64("duration_ms", completedAt.Sub(active.startedAt).Milliseconds()).
 		Msg("runner job completed")
 	return Outcome{Status: jobStatusCompleted, Result: result}, nil
+}
+
+// runFlow parses the definition of the job and runs it. What the run reports goes
+// to observer and videos only.
+func (r *Runtime) runFlow(
+	ctx context.Context,
+	job *controlplane.ClaimedJob,
+	observer engine.ExecutionObserver,
+	videos node.BrowserVideos,
+) (*spi.FlowExecutionResult, error) {
+	flowDef, err := flowpkg.ParseFromJSONWithOptions(job.FlowDefinition, flowpkg.ParseOptions{
+		AllowedInitialInputKeys: sortedInputKeys(job.Inputs),
+		AllowInputNodes:         true,
+		AllowOutputNodes:        true,
+	})
+	if err != nil {
+		return nil, spi.NewUserError("FLOW_DEFINITION_INVALID", "parse flow definition", err)
+	}
+	return runner.Run(*flowDef, job.Inputs,
+		runner.WithObserver(observer),
+		runner.WithReferencedFlows(job.ReferencedFlows),
+		runner.WithDynamicVars(dynamicvars.New(job.ExecutionID.String())),
+		runner.WithSecretInputKeys(job.SecretInputKeys),
+		runner.WithContext(httpcall.WithPacer(jobContext(ctx, job), r.requestPacer)),
+		runner.WithHTTPCallLimit(job.MaxHTTPCallsPerExecution),
+		runner.WithMaxResponseBytes(r.config.MaxResponseBytes),
+		runner.WithResponseBudget(r.responseBudget),
+		runner.WithBashEnabled(r.config.BashEnabled),
+		runner.WithBrowsers(r.browsers),
+		runner.WithBrowserVideos(videos),
+		runner.WithHTTPCallObserver(callLogger(r.config.OrganizationID, job)),
+	)
+}
+
+// failureOf is the message and the code to report for a run that failed with err.
+func failureOf(result *spi.FlowExecutionResult, err error) (string, *string) {
+	if result == nil {
+		return err.Error(), nil
+	}
+	if result.ErrorMsg != nil && *result.ErrorMsg != "" {
+		return *result.ErrorMsg, result.ErrorCode
+	}
+	return err.Error(), result.ErrorCode
 }
 
 // jobContext carries the job token and trace context to nodes that call the
