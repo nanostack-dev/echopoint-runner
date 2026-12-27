@@ -2,10 +2,13 @@ package node_test
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/httpcall"
+	"github.com/nanostack-dev/echopoint-runner/pkg/netdial"
 	"github.com/nanostack-dev/echopoint-runner/pkg/node"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -29,6 +33,8 @@ const (
 	cutShort
 	// cutReset closes the connection with a TCP RST: "connection reset by peer".
 	cutReset
+	// cutStream resets the HTTP/2 stream: "INTERNAL_ERROR; received from peer".
+	cutStream
 )
 
 type sseConn struct {
@@ -42,7 +48,7 @@ func scriptedSseServer(t *testing.T, conns ...sseConn) (*httptest.Server, func()
 	t.Helper()
 	var mu sync.Mutex
 	var seen []http.Header
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		hit := len(seen)
 		seen = append(seen, r.Header.Clone())
@@ -58,10 +64,13 @@ func scriptedSseServer(t *testing.T, conns ...sseConn) (*httptest.Server, func()
 			_, _ = fmt.Fprint(w, frame)
 		}
 		_ = http.NewResponseController(w).Flush()
-		if conn.cut != cutReset {
+		if conn.cut != cutReset && conn.cut != cutStream {
 			return
 		}
 		time.Sleep(50 * time.Millisecond) // let the client read the frames first
+		if conn.cut == cutStream {
+			panic(http.ErrAbortHandler)
+		}
 		raw, _, err := http.NewResponseController(w).Hijack()
 		if !assert.NoError(t, err) {
 			return
@@ -71,12 +80,29 @@ func scriptedSseServer(t *testing.T, conns ...sseConn) (*httptest.Server, func()
 		}
 		_ = raw.Close()
 	}))
+	if slices.ContainsFunc(conns, func(c sseConn) bool { return c.cut == cutStream }) {
+		startHTTP2(t, srv)
+	} else {
+		srv.Start()
+	}
 	t.Cleanup(srv.Close)
 	return srv, func() []http.Header {
 		mu.Lock()
 		defer mu.Unlock()
 		return append([]http.Header(nil), seen...)
 	}
+}
+
+// startHTTP2 serves srv over HTTP/2 and lets the nodes of this test trust it.
+func startHTTP2(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	netdial.Set((&net.Dialer{}).DialContext)
+	t.Cleanup(func() { netdial.Set(nil) })
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	netdial.Transport().TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 }
 
 func idFrame(id string, payload any) string {
@@ -104,7 +130,9 @@ func seqs(ns ...int) []any {
 // Echopoint's execution stream sends no ids and replays every event on each
 // connect: the reconnect restarts collection instead of counting them twice.
 func TestSseNode_RestartsAStreamWithoutIDsAfterACut(t *testing.T) {
-	for name, kind := range map[string]cut{"unexpected EOF": cutShort, "connection reset": cutReset} {
+	for name, kind := range map[string]cut{
+		"unexpected EOF": cutShort, "connection reset": cutReset, "HTTP/2 stream reset": cutStream,
+	} {
 		t.Run(name, func(t *testing.T) {
 			srv, headers := scriptedSseServer(t,
 				sseConn{frames: []string{dataFrame(seq(1)), dataFrame(seq(2))}, cut: kind},
