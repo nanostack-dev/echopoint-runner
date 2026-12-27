@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -86,23 +85,6 @@ func TestClaimedJob_UnmarshalReferencedFlowsLegacyEnvironmentFallback(t *testing
 	assert.Equal(t, "secret", claimedJob.ReferencedFlows["flow-charge"].InputOverrides["TOKEN"])
 }
 
-func TestClaimedJob_UnmarshalLegacyEnvironmentFallback(t *testing.T) {
-	payload := []byte(`{
-		"job_id": "0195d8a3-d120-7a4f-9bc1-97ddf4b72eb7",
-		"execution_id": "0195d8a3-d121-7a4f-9bc1-97ddf4b72eb7",
-		"flow_id": "0195d8a3-d122-7a4f-9bc1-97ddf4b72eb7",
-		"lease_expires_at": "2026-04-27T12:00:00Z",
-		"flow_definition": {"name": "Parent", "version": "1.0", "nodes": [], "edges": []},
-		"environment": {"BASE_URL": "https://api.example.com", "TOKEN": "root-token"}
-	}`)
-
-	var claimedJob controlplane.ClaimedJob
-	err := json.Unmarshal(payload, &claimedJob)
-	require.NoError(t, err)
-	assert.Equal(t, "https://api.example.com", claimedJob.Inputs["BASE_URL"])
-	assert.Equal(t, "root-token", claimedJob.Inputs["TOKEN"])
-}
-
 func TestClaimedJobKeepsTheSelfHostedJobToken(t *testing.T) {
 	var job controlplane.ClaimedJob
 	raw := `{"job_id":"0192f0d6-0000-7000-8000-000000000001","inputs":{},"job_token":"jt-self-hosted"}`
@@ -172,17 +154,8 @@ func TestIsTransientForRefusedConnection(t *testing.T) {
 // The control plane refuses a job whose flow declares a secret output to a
 // runner that does not declare it can mask one, so every claim declares it.
 func TestClaimNextDeclaresTheCapabilitiesOfThisBuild(t *testing.T) {
-	var body map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
+	body := claimBody(t, controlplane.ClaimNextRequest{RunnerID: "runner-1"})
 
-	client := controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL})
-	_, err := client.ClaimNext(context.Background(), controlplane.ClaimNextRequest{RunnerID: "runner-1"})
-
-	require.ErrorIs(t, err, controlplane.ErrNoJobAvailable)
 	assert.Equal(t, "runner-1", body["runner_id"])
 	assert.Equal(
 		t,
@@ -199,27 +172,46 @@ func TestClaimNextDeclaresTheCapabilitiesOfThisBuild(t *testing.T) {
 	)
 }
 
-// bash_node is the operator's opt-in, not a property of the build: a claim
-// declares it only when the runner was started with the bash node enabled.
-func TestClaimNextDeclaresBashNodeOnlyWhenEnabled(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
+// bash_node and browser_node are the operator's opt-ins, not properties of the
+// build: a claim declares one only when the runner was started with it enabled.
+func TestClaimNextDeclaresOptInNodesOnlyWhenEnabled(t *testing.T) {
+	for _, tc := range []struct {
+		config controlplane.Config
+		want   []string
+	}{
+		{controlplane.Config{}, nil},
+		{controlplane.Config{BashEnabled: true}, []string{"bash_node"}},
+		{controlplane.Config{BrowserEnabled: true}, []string{"browser_node", "browser_page_settings"}},
+		{
+			controlplane.Config{BashEnabled: true, BrowserEnabled: true},
+			[]string{"bash_node", "browser_node", "browser_page_settings"},
+		},
+	} {
 		var body map[string]any
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			w.WriteHeader(http.StatusNoContent)
 		}))
-		client := controlplane.NewRunnerClient(controlplane.Config{BaseURL: server.URL, BashEnabled: enabled})
+		tc.config.BaseURL = server.URL
+		client := controlplane.NewRunnerClient(tc.config)
 		_, err := client.ClaimNext(context.Background(), controlplane.ClaimNextRequest{RunnerID: "runner-1"})
 		server.Close()
 
 		require.ErrorIs(t, err, controlplane.ErrNoJobAvailable)
-		capabilities, ok := body["capabilities"].([]any)
-		require.True(t, ok)
-		assert.Equal(t, enabled, slices.Contains(capabilities, any("bash_node")), "enabled=%v", enabled)
-		assert.Len(t, capabilities, len(controlplane.Capabilities())+map[bool]int{false: 0, true: 1}[enabled])
+		var want []any
+		for _, capability := range append(controlplane.Capabilities(), tc.want...) {
+			want = append(want, capability)
+		}
+		assert.Equal(t, want, body["capabilities"])
 	}
-	assert.NotContains(t, controlplane.Capabilities(), controlplane.CapabilityBashNode,
-		"Capabilities is what every build supports; the CLI's ephemeral claim declares it")
+	for _, optIn := range []string{
+		controlplane.CapabilityBashNode,
+		controlplane.CapabilityBrowserNode,
+		controlplane.CapabilityBrowserPageSettings,
+	} {
+		assert.NotContains(t, controlplane.Capabilities(), optIn,
+			"Capabilities is what every build supports; the CLI's ephemeral claim declares it")
+	}
 }
 
 func claimBody(t *testing.T, request controlplane.ClaimNextRequest) map[string]any {

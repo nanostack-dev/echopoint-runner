@@ -39,6 +39,8 @@ func (g *graph) parseKind(node *dslNode, key string, body *yaml.Node) {
 		g.parseDatabase(node, body)
 	case kindBash:
 		g.parseBash(node, body)
+	case kindBrowser:
+		g.parseBrowser(node, body)
 	case kindInput:
 		g.parseInput(node, body)
 	case kindOutput:
@@ -232,7 +234,7 @@ func (g *graph) parseCases(node *dslNode, body *yaml.Node) []branchCase {
 			g.add(Error, m.keyLine("target"), "node %q case needs a target", node.id)
 		}
 		g.rejectNodeFields(node.id, m)
-		cases = append(cases, branchCase{when: check, target: target, line: item.Line})
+		cases = append(cases, branchCase{when: check, target: target})
 	}
 	return cases
 }
@@ -308,7 +310,7 @@ func (g *graph) takeNonNegative(node *dslNode, m ymap, key string) *int {
 
 func (g *graph) takeInline(node *dslNode, m ymap) *graph {
 	if body, ok := m.take("body"); ok {
-		return parseGraph(g.path, body, true)
+		return parseGraph(g.path, g.source, body, true)
 	}
 	_, hasNodes := m.val["nodes"]
 	_, hasSteps := m.val["steps"]
@@ -316,7 +318,7 @@ func (g *graph) takeInline(node *dslNode, m ymap) *graph {
 		g.add(Error, node.line, "node %q needs a body", node.id)
 		return nil
 	}
-	child := &graph{path: g.path, inline: true, version: defaultFlowVersion, line: m.line}
+	child := &graph{path: g.path, source: g.source, inline: true, version: defaultFlowVersion, line: m.line}
 	child.readTopology(m)
 	if len(child.nodes) == 0 {
 		child.add(Error, m.line, "flow has no nodes")
@@ -414,7 +416,7 @@ func (g *graph) parseSSE(node *dslNode, body *yaml.Node) {
 	if !ok {
 		return
 	}
-	method := g.optionalMethod(m)
+	method := strings.TrimSpace(g.takeString(m, "method"))
 	g.checkMethod(node, method, m.keyLine("method"))
 	spec := &sseSpec{
 		url:     requireString(g, node, m, "url"),
@@ -442,13 +444,6 @@ func (g *graph) parseSSE(node *dslNode, body *yaml.Node) {
 	node.sse = spec
 }
 
-func (g *graph) optionalMethod(m ymap) string {
-	if _, ok := m.val["method"]; !ok {
-		return ""
-	}
-	return strings.TrimSpace(g.takeString(m, "method"))
-}
-
 func (g *graph) checkMethod(node *dslNode, method string, line int) {
 	if method == "" {
 		return
@@ -471,7 +466,7 @@ func countTrue(flags ...bool) int {
 func outputsAllowed(kind string) bool {
 	switch kind {
 	case kindRequest, kindModule, kindAssert, kindWebhook, kindEmail, kindSSE, kindIntegration,
-		kindPostgres, kindRedis, kindBash:
+		kindPostgres, kindRedis, kindBash, kindBrowser:
 		return true
 	default:
 		return false

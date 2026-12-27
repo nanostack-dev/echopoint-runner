@@ -26,6 +26,10 @@ type BaseNode struct {
 	Outputs     []Output             `json:"outputs"`
 }
 
+func (bn *BaseNode) base() *BaseNode {
+	return bn
+}
+
 // GetID returns the unique identifier for this node.
 func (bn *BaseNode) GetID() string {
 	return bn.ID
@@ -46,22 +50,6 @@ func (bn *BaseNode) GetRunWhen() spi.RunWhen {
 		return spi.RunWhenOnSuccess
 	}
 	return bn.RunWhen
-}
-
-// InputSchema returns the list of required inputs for this node
-// This method must be overridden by concrete node types to provide computed schemas
-// Format: "nodeId.outputKey" (e.g., "create-user.userId") or plain variable name.
-func (bn *BaseNode) InputSchema() []string {
-	// Default implementation - should be overridden by concrete types
-	return []string{}
-}
-
-// OutputSchema returns the list of outputs this node produces
-// This method must be overridden by concrete node types to provide computed schemas
-// Examples: []string{"statusCode", "userId", "responseBody"}.
-func (bn *BaseNode) OutputSchema() []string {
-	// Default implementation - should be overridden by concrete types
-	return []string{}
 }
 
 // GetAssertions returns the list of assertions to validate during execution
