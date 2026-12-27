@@ -8,7 +8,7 @@ A `browser` node (`spi.KindBrowser`, [`pkg/node/browser_node.go`](../../pkg/node
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ECHOPOINT_BROWSER_ENABLED` | `false` | Runs browser nodes and declares the capabilities `browser_node`, `browser_page_settings` and `browser_video` on every claim. |
+| `ECHOPOINT_BROWSER_ENABLED` | `false` | Runs browser nodes and declares the capabilities `browser_node`, `browser_page_settings`, `browser_video` and `browser_page_errors` on every claim. |
 | `ECHOPOINT_BROWSER_PATH` | empty | The Chromium to start. Empty takes `SALTIMBANQUE_CHROMIUM`, then the build that `saltimbanque install` downloaded, then an installed Chromium or Chrome. |
 | `ECHOPOINT_BROWSER_MAX_CONCURRENT` | `2` | Browsers at once. More browser nodes wait for a free place. |
 | `ECHOPOINT_BROWSER_NETWORK` | `private` | `private`: pages may open private and loopback addresses, as request nodes do. `public`: only the public internet. |
@@ -23,7 +23,7 @@ At startup the runner starts a browser and closes it ([`node.NewBrowserHost`](..
 
 Without its own sandbox, which is the default, Chromium runs as the user of the runner with nothing between them. A page that uses a hole in Chromium can then read what that user can read: the runner's API key in its `.env` file, and other open browsers. Turn on `ECHOPOINT_BROWSER_SANDBOX` where the host allows it, keep the runner up to date, since it brings the Chromium build, and open pages that you trust.
 
-Two gates keep a browser off every other runner, as for the [bash node](bash-node.md#bash-opt-in): Echopoint hands a job with a browser node only to a claim that declares `browser_node`, and a runner without the option fails the node with `BROWSER_NOT_ENABLED`. `controlplane.Capabilities()` never lists it. A library caller passes `runner.WithBrowsers(host)`, or sets `jobrunner.Config.Browsers` and adds `jobrunner.CapabilityBrowserNode`, `jobrunner.CapabilityBrowserPageSettings` and `jobrunner.CapabilityBrowserVideo` to its claim. On a Cloud job the node always fails with `BROWSER_NEEDS_SELF_HOSTED_RUNNER`.
+Two gates keep a browser off every other runner, as for the [bash node](bash-node.md#bash-opt-in): Echopoint hands a job with a browser node only to a claim that declares `browser_node`, and a runner without the option fails the node with `BROWSER_NOT_ENABLED`. `controlplane.Capabilities()` never lists it. A library caller passes `runner.WithBrowsers(host)`, or sets `jobrunner.Config.Browsers` and adds `jobrunner.CapabilityBrowserNode`, `jobrunner.CapabilityBrowserPageSettings`, `jobrunner.CapabilityBrowserVideo` and `jobrunner.CapabilityBrowserPageErrors` to its claim. On a Cloud job the node always fails with `BROWSER_NEEDS_SELF_HOSTED_RUNNER`.
 
 ## Data
 
@@ -40,17 +40,18 @@ Two gates keep a browser off every other runner, as for the [bash node](bash-nod
 | `http_credentials` | `{username, password, origin}` for a site that asks for a login before it shows a page. `password` is one template, such as `{{site_password}}`: a password in the flow is refused. Only `origin`, or else the site of `base_url` or of the first `goto`, gets it. |
 | `mocks` | Answers in place of the server, from the first step on, for requests of all pages. With the `mock` steps at most 50, and each at most 256 KiB once its names have values. |
 | `video` | Records the page: `true`, or `{format, size, quality, fps, show_actions, with_secrets}`. Off by default. See [Video](#video). |
+| `fail_on_page_errors` | Fails a step when a page has an error that no script has caught: `true`, or `{allow: [...]}` with at most 100 errors that are expected. Off by default. See [Errors of the page](#errors-of-the-page). |
 | `overlays` | What can come over the page at any time, such as a cookie banner, and what to click then. At most 20. |
 | `files` | Files for `upload` steps, at most 10, each `{filename, content, content_type, encoding}` with at most 1 MiB of `content`. `encoding` is `text` (default, a template) or `base64`. |
 | `timeout_ms` | Limit of all steps. Default 120000, allowed 1 to 600000. |
 
 Except `files`, the fields have the names, the forms and the rules of the keys at the [top of a step file](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md#top-of-the-file). A step file has three more, which the node does not take: `name` (the node has a display name), `inputs` (the flow declares them) and `browser` (there is only Chromium).
 
-Texts of steps, mocks, overlays and `http_credentials` are templates. `{{name}}` is a value of the flow, resolved once before the first step; `{{steps.name}}` is a value that an earlier `read` step saved, so a node with the ID `steps` cannot be referenced here. A name without a value fails the node before the first step.
+Texts of steps, mocks, overlays, `http_credentials` and the errors to allow are templates. `{{name}}` is a value of the flow, resolved once before the first step; `{{steps.name}}` is a value that an earlier `read` step saved, so a node with the ID `steps` cannot be referenced here. A name without a value fails the node before the first step.
 
 An upload never reads a file of the runner's host: `files` in a step names an entry of the node's `files`, and a path is refused. A mock has its content in the flow, never in a file.
 
-`base_url`, `http_credentials`, `overlays` and all mocks have at most 4 MiB together once their names have values. In the `json` of a mock a value counts as JSON writes it, so a quote takes two bytes. A value that a step saves counts for nothing here, because nobody knows it before; saltimbanque limits each `mock` step to 4 MiB. The limits are there because the runner holds one copy of an answer for each request that waits for it: a page that asks 20,000 times at once for a mock of 256 KiB makes it take about 2 GB for some seconds.
+`base_url`, `http_credentials`, `overlays`, `fail_on_page_errors` and all mocks have at most 4 MiB together once their names have values. In the `json` of a mock a value counts as JSON writes it, so a quote takes two bytes. A value that a step saves counts for nothing here, because nobody knows it before; saltimbanque limits each `mock` step to 4 MiB. The limits are there because the runner holds one copy of an answer for each request that waits for it: a page that asks 20,000 times at once for a mock of 256 KiB makes it take about 2 GB for some seconds.
 
 saltimbanque knows more permissions. The node refuses those that give a page something of the runner's machine: `camera`, `microphone`, `midi`, `midi-sysex`, `local-fonts`, `local-network-access` and the sensors.
 
@@ -81,11 +82,37 @@ The result also has:
 - `steps`: each step with its target, status (`passed`, `failed`, `skipped`, `not_run`), time, error and warnings. It names what was filled, never the value.
 - `screenshots`: at most 8, from at most 7 `screenshot` steps and one named `failure` when a step fails. They are JPEG, at most 256 KiB each and 1 MiB together. One that stays larger is reported with `omitted: "too_large"` and no data, never cut. The picture of the failure is never left out for its size: it may take the whole 1 MiB, and is made smaller until it fits. With `device`, a picture that is too large gets half its size first, because a phone has up to nine pixels where a page without `device` has one. `omitted: "may_show_secret"` is explained under [Secrecy](#secrecy).
 - `video`: the size and length of the [video](#video), or why there is none.
+- `page_errors`: the [errors of the pages](#errors-of-the-page) that failed a step.
 - `pages` that opened, `dialogs` that no step expected, `downloads` (name, address and size; the content is not kept, and a file over 64 MiB fails the step), and `browser_version`.
 
 A failed node keeps its outputs, so an always-run node can read them.
 
 Only a browser node at the top of a flow has steps and pictures in the report. The result of a loop, a poll or a module holds iterations, attempts or outputs, not the results of the nodes inside, so a browser node there leaves no picture, also not of its failure. To see the page of a failure, run the node at the top of a flow.
+
+## Errors of the page
+
+A page can look right while one of its scripts has failed. With `fail_on_page_errors`, a step fails when a page has an error during it that no script has caught, or a promise that is rejected and that nobody handles. [saltimbanque](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md#errors-of-the-page) says what counts and which step fails.
+
+```yaml
+fail_on_page_errors:
+  allow:
+    - "TypeError: x is null"        # the whole error, with its kind in front
+    - {contains: was not hydrated}
+    - {matches: '^ChunkLoadError: Loading chunk \d+ failed'}
+```
+
+`true` is stored as `{}`, and `false` like no key. A wrong key, such as `alow`, is refused.
+
+The node fails with `BROWSER_PAGE_ERROR`, and the result lists the errors. `step` counts from 0, `page` is only there for a page that opened during the run, and `times` says how often the same error came from the same place:
+
+```json
+{"page_errors": [{"step": 1, "message": "TypeError: x is null", "times": 1, "url": "https://shop.example/app.js", "line": 12, "column": 7, "stack": "TypeError: x is null\n    at ..."}]}
+```
+
+- **A step that fails for a reason of its own** has both in its message. The code is that of its own reason for a check that fails, an address that is refused, a crash and the end of `timeout_ms`. Otherwise, such as for a click that finds no element, it is `BROWSER_PAGE_ERROR`: the error of the page is often the cause.
+- **Limits.** The list has at most 50 errors, each text with at most 2 KiB. Only the first 10 have a `stack`. When there are more than 50, the step that failed has a warning with the number of the others.
+- **In a loop, a poll or a module** the setting works too, but only the message of the failure tells of the error: their results have no place for the list, as for pictures.
+- Errors that `allow` names, and errors without the setting, are nowhere in the result.
 
 ## Video
 
@@ -137,6 +164,7 @@ All are `spi.UserError`s.
 | `BROWSER_NOT_ENABLED` | The operator did not enable browser nodes, or a library caller did not pass `runner.WithBrowsers`. |
 | `BROWSER_NEEDS_SELF_HOSTED_RUNNER` | The node ran on a Cloud job. |
 | `BROWSER_EXPECTATION_FAILED` | An `expect` step did not see what it wants. The message has what the page showed. |
+| `BROWSER_PAGE_ERROR` | A page had an error that no script has caught, and `fail_on_page_errors` does not allow it. See [Errors of the page](#errors-of-the-page). |
 | `BROWSER_STEP_FAILED` | Another step failed: no such element, several matches, covered, a page that did not load. |
 | `BROWSER_TIMEOUT` | `timeout_ms` of the node ended. |
 | `BROWSER_ADDRESS_REFUSED` | A step led to an address that the policy refuses. |
@@ -158,6 +186,8 @@ The page gets every value that the run's [redaction](secret-redaction.md) masks 
 - **A secret too short to mask by value** is masked by name only. When a step or a file names one (`{{mint.pin}}`), or when the node reads one itself, the report is [sealed](secret-redaction.md#learned-values) like that of the node that produced it: no steps, no pictures, and `values`, `title`, `final_url` and the outputs that the node declares masked by name. If a step also failed, the error has the code and the step, not the reason, which could quote the page. For a `read` with `secret: true` the reason stays, because saltimbanque masks the value there. The message of a failed assertion leaves out the values it compared.
 
 - **A [video](#video)** covers nothing. Without `with_secrets` there is none as soon as the run knows any secret, also one that this node does not use, and also one that a parallel node learns while the page is recorded: the recording ends and is deleted. A secret output of this node counts from the start. A video that was sent before a parallel node learned a secret can show it.
+
+- **An [error of a page](#errors-of-the-page)** can quote any value of the run. Its text, its stack and the addresses are masked like the other texts, also when saltimbanque writes a secret of several lines on one line. A sealed report has no `page_errors`.
 
 A text that is cut loses the first part of a secret at the cut too ([`redact.HideCut`](../../pkg/redact/context.go)), because masking by value would not find it.
 
@@ -194,10 +224,14 @@ In the other direction nothing warns: a runner with v0.1.0 refuses the new verbs
 
 It brings `video`. A runner before it ignores the setting without a word, so Echopoint hands a job with a video only to a claim that declares `browser_video` too.
 
+## What changed with saltimbanque v0.4.0
+
+It brings `fail_on_page_errors` and the step `go`, with `back` and `forward`. A runner before it refuses `go`, but ignores the setting without a word, so a test would pass that has to fail. Echopoint therefore hands a job with the setting only to a claim that declares `browser_page_errors` too. A flow without them runs as before.
+
 ## Flow files
 
 The flow file writes the node as `browser:` ([flow files](flow-files.md#browser-steps)).
 
 ## Tests
 
-[`browser_host_test.go`](../../pkg/node/browser_host_test.go) covers the address policy, the tailnet and the limits of screenshots; [`browser_node_test.go`](../../pkg/node/browser_node_test.go) validation, a full run, failures, the limits of texts and values, the time limit and a cancel; [`browser_data_test.go`](../../pkg/node/browser_data_test.go) the page settings, a web app with mocks on a phone, and that a mock opens no way around the address policy; [`pkg/runner/browser_test.go`](../../pkg/runner/browser_test.go) that no secret is reported; [`browser_secrecy_test.go`](../../pkg/runner/browser_secrecy_test.go) and [`browser_settings_secrecy_test.go`](../../pkg/runner/browser_settings_secrecy_test.go) the rules under Secrecy, by the colors in the pictures; [`browser_video_test.go`](../../pkg/node/browser_video_test.go) the video and each reason for none, [that of the runner package](../../pkg/runner/browser_video_test.go) parallel nodes, loops and masking, [`video_test.go`](../../internal/controlplane/video_test.go) the upload, and [that of the runtime](../../internal/runtime/browser_video_test.go) its order, a stop and a rejected lease; [`pkg/flowdsl/browser_test.go`](../../pkg/flowdsl/browser_test.go) the flow file.
+[`browser_host_test.go`](../../pkg/node/browser_host_test.go) covers the address policy, the tailnet and the limits of screenshots; [`browser_node_test.go`](../../pkg/node/browser_node_test.go) validation, a full run, failures, the limits of texts and values, the time limit and a cancel; [`browser_data_test.go`](../../pkg/node/browser_data_test.go) the page settings, a web app with mocks on a phone, and that a mock opens no way around the address policy; [`pkg/runner/browser_test.go`](../../pkg/runner/browser_test.go) that no secret is reported; [`browser_secrecy_test.go`](../../pkg/runner/browser_secrecy_test.go) and [`browser_settings_secrecy_test.go`](../../pkg/runner/browser_settings_secrecy_test.go) the rules under Secrecy, by the colors in the pictures; [`browser_page_errors_test.go`](../../pkg/node/browser_page_errors_test.go) the errors of pages, and `go`; [`browser_video_test.go`](../../pkg/node/browser_video_test.go) the video and each reason for none, [that of the runner package](../../pkg/runner/browser_video_test.go) parallel nodes, loops and masking, [`video_test.go`](../../internal/controlplane/video_test.go) the upload, and [that of the runtime](../../internal/runtime/browser_video_test.go) its order, a stop and a rejected lease; [`pkg/flowdsl/browser_test.go`](../../pkg/flowdsl/browser_test.go) the flow file.

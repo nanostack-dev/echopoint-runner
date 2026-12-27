@@ -32,6 +32,7 @@ const (
 	browserStartFailedCode       = "BROWSER_START_FAILED"
 	browserStepFailedCode        = "BROWSER_STEP_FAILED"
 	browserExpectationFailedCode = "BROWSER_EXPECTATION_FAILED"
+	browserPageErrorCode         = "BROWSER_PAGE_ERROR"
 	browserTimeoutCode           = "BROWSER_TIMEOUT"
 	browserCrashedCode           = "BROWSER_CRASHED"
 	browserAddressRefusedCode    = "BROWSER_ADDRESS_REFUSED"
@@ -53,6 +54,9 @@ const (
 	// What read steps saved is reported whole, because the next node reads it. The
 	// limit is what a request node reports of a response body.
 	maxBrowserValuesBytes = ReportedResponseBodyBytes
+	// The errors of pages after these have no stack: 50 stacks would take 100 KiB of the event
+	// that also has the pictures.
+	maxBrowserErrorStacks = 10
 	// The page writes its title and its address. This many characters of the title
 	// and bytes of the address are reported, as saltimbanque does for its texts.
 	maxBrowserText    = 2 << 10
@@ -211,6 +215,8 @@ type BrowserExecutionResult struct {
 	Pages          []steps.OpenedPage  `json:"pages,omitempty"`
 	Dialogs        []steps.Dialog      `json:"dialogs,omitempty"`
 	Downloads      []steps.Download    `json:"downloads,omitempty"`
+	// PageErrors are those that failed a step, with fail_on_page_errors.
+	PageErrors []steps.PageError `json:"page_errors,omitempty"`
 	// Video is nil when the node asks for none, and when no step ran.
 	Video *BrowserVideo `json:"video,omitempty"`
 
@@ -357,6 +363,9 @@ func (n *BrowserNode) result(
 	findable := n.learnSecretOutputs(ctx.Context(), map[string]any{
 		browserOutputValues: saved, browserOutputFinalURL: address, browserOutputTitle: title,
 	})
+	for i := maxBrowserErrorStacks; i < len(report.PageErrors); i++ {
+		report.PageErrors[i].Stack = ""
+	}
 	hideCutTexts(ctx.Context(), report)
 	title, address = redact.HideCut(ctx.Context(), title), redact.HideCut(ctx.Context(), address)
 	failure := runFailure(ctx.Context(), runErr)
@@ -386,6 +395,7 @@ func (n *BrowserNode) result(
 		},
 		FinalURL: address, Title: title, BrowserVersion: version, Steps: report.Steps,
 		Screenshots: pictures, Pages: report.Pages, Dialogs: report.Dialogs, Downloads: report.Downloads,
+		PageErrors: report.PageErrors,
 	}, failure
 }
 
@@ -478,6 +488,12 @@ func hideCutTexts(ctx context.Context, report *steps.Result) {
 		hide(&report.Downloads[i].URL)
 		hide(&report.Downloads[i].File)
 	}
+	for i := range report.PageErrors {
+		hide(&report.PageErrors[i].Page)
+		hide(&report.PageErrors[i].Message)
+		hide(&report.PageErrors[i].URL)
+		hide(&report.PageErrors[i].Stack)
+	}
 }
 
 // withoutPageText keeps the code of a failure and the step, not the reason, which
@@ -498,6 +514,10 @@ func runFailure(ctx context.Context, err error) *spi.UserError {
 		return nil
 	case errors.Is(err, saltimbanque.ErrExpectation):
 		return browserError(ctx, err, browserExpectationFailedCode)
+	case errors.Is(err, steps.ErrPageError):
+		// Also when a click failed for a reason of its own: the message has both, and the error
+		// of the page is often the cause.
+		return browserError(ctx, err, browserPageErrorCode)
 	}
 	if _, failed := errors.AsType[*steps.StepError](err); failed {
 		return browserError(ctx, err, browserStepFailedCode)

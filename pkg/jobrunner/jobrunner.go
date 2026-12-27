@@ -45,7 +45,8 @@ type Config struct {
 	BashEnabled bool
 	// Browsers runs the Job's browser nodes in Chromium on this host. Nil by
 	// default; a caller that sets it declares CapabilityBrowserNode,
-	// CapabilityBrowserPageSettings and CapabilityBrowserVideo on its claim.
+	// CapabilityBrowserPageSettings, CapabilityBrowserVideo and
+	// CapabilityBrowserPageErrors on its claim.
 	Browsers *node.BrowserHost
 }
 

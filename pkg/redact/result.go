@@ -199,6 +199,7 @@ var browserLists = map[string][]string{
 	"pages":       {stepField},
 	"dialogs":     {stepField, "type", "answer"},
 	"downloads":   {stepField, "bytes"},
+	"page_errors": {stepField, "times", "line", "column"},
 }
 
 // detachBrowserFields removes the fields of browserLists from a browser node's result, and

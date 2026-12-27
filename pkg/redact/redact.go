@@ -416,6 +416,8 @@ func longestFirst(a, b string) int { return len(b) - len(a) }
 //   - the forms a URL writes it in (urlForms): a request node percent-encodes its
 //     query_params into request_url, and Go escapes the URL it repeats in a
 //     transport error;
+//   - the value on one line, as a page shows a key file, and as saltimbanque writes
+//     the text of a page error;
 //   - each of these as a JSON encoder writes it: json.Marshal escapes &, < and >
 //     as \u00XX, an encoder with SetEscapeHTML(false) leaves them alone, and
 //     both escape " and \.
@@ -424,6 +426,10 @@ func bodyForms(secrets []string) []string {
 	seen := make(map[string]struct{}, len(secrets))
 	for _, secret := range secrets {
 		literals := append([]string{secret, html.EscapeString(secret)}, urlForms(secret)...)
+		// Two letters between line breaks would mask every word that has them.
+		if line := strings.Join(strings.Fields(secret), " "); utf8.RuneCountInString(line) >= MinLearnedLength {
+			literals = append(literals, line)
+		}
 		for _, literal := range literals {
 			for _, form := range []string{literal, jsonEscape(literal, true), jsonEscape(literal, false)} {
 				if _, dup := seen[form]; !dup {

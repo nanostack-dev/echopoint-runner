@@ -88,6 +88,8 @@ nodes:
         - clock: {fast_forward: 1h30m}
         - clock: {pause_at: 2026-12-24T12:00:00Z}
         - clock: {resume: true}
+        - go: back
+        - go: forward
         - drag: {text: Card}
           to: {role: region, name: Archive}
           within: row "Ada"
@@ -245,6 +247,11 @@ func TestBrowserNodeErrors(t *testing.T) {
 		{"a video of another format", "browser:\n      video: {format: webm}" + goTo, "use one of mp4, gif"},
 		{"a video with an unknown key", "browser:\n      video: {bitrate: 5}" + goTo, "quality"},
 		{"a video of too many pictures", "browser:\n      video: {format: gif, fps: 60}" + goTo, "at most 50"},
+		{"a wrong key for the errors to allow", "browser:\n      fail_on_page_errors: {ignore: [x]}" + goTo, "allow"},
+		{"a text for the errors of a page", "browser:\n      fail_on_page_errors: \"yes\"" + goTo, "write true"},
+		{"an error to allow that nothing gives",
+			"browser:\n      fail_on_page_errors: {allow: [\"{{nobody.id}}\"]}" + goTo, "nobody"},
+		{"another way than back and forward", "browser:" + goTo + "\n        - go: home", "back, forward"},
 		{"status check", "browser:" + goTo + "\n    expect:\n      status: 200", "a browser step has no status"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -277,9 +284,15 @@ func TestBrowserStepsTakeComments(t *testing.T) {
 	}
 }
 
-// The setting of a video has one spelling in the flow file, and the stored flow keeps it.
-func TestBrowserVideoKeepsItsSettings(t *testing.T) {
+// Each of these settings has one spelling in the flow file, and the stored flow keeps it.
+func TestBrowserSettingsThatCanBeTrue(t *testing.T) {
 	for _, tt := range []struct{ written, stored, again string }{
+		{"fail_on_page_errors: true", `"fail_on_page_errors":{}`, "fail_on_page_errors: true"},
+		{"fail_on_page_errors: {}", `"fail_on_page_errors":{}`, "fail_on_page_errors: true"},
+		{"fail_on_page_errors: false", "", ""},
+		{`fail_on_page_errors: {allow: ["TypeError: x is null", {contains: hydrated}, {matches: ^Chunk}]}`,
+			`"fail_on_page_errors":{"allow":["TypeError: x is null",{"contains":"hydrated"},{"matches":"^Chunk"}]}`,
+			`{contains: hydrated}`},
 		{"video: true", `"video":{}`, "video: true"},
 		{"video: {}", `"video":{}`, "video: true"},
 		{"video: false", "", ""},
@@ -297,7 +310,8 @@ func TestBrowserVideoKeepsItsSettings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tt.stored == "" && strings.Contains(string(raw), "video") || !strings.Contains(string(raw), tt.stored) {
+			setting, _, _ := strings.Cut(tt.written, ":")
+			if tt.stored == "" && strings.Contains(string(raw), setting) || !strings.Contains(string(raw), tt.stored) {
 				t.Errorf("the stored flow has not %q:\n%s", tt.stored, raw)
 			}
 			assertRoundTrip(t, storedJSON(t, raw))
@@ -309,7 +323,7 @@ func TestBrowserVideoKeepsItsSettings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tt.again == "" && strings.Contains(string(file), "video") || !strings.Contains(string(file), tt.again) {
+			if tt.again == "" && strings.Contains(string(file), setting) || !strings.Contains(string(file), tt.again) {
 				t.Errorf("the written file has not %q:\n%s", tt.again, file)
 			}
 		})
@@ -317,26 +331,30 @@ func TestBrowserVideoKeepsItsSettings(t *testing.T) {
 }
 
 // The API takes true and false too. The file is the same as for the settings they stand for.
-func TestBrowserVideoStoredAsATruthValue(t *testing.T) {
-	for stored, want := range map[string]string{"true": "video: true", "false": ""} {
-		out := compileOne(
-			t,
-			"name: x\nnodes:\n  ui:\n    browser:\n      video: true\n      steps:\n        - goto: https://example.com\n",
-		)
-		raw, err := json.Marshal(out.Flows[0].Request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		flow, err := storedFlow(storedJSON(t, []byte(strings.Replace(string(raw), `"video":{}`, `"video":`+stored, 1))))
-		if err != nil {
-			t.Fatal(err)
-		}
-		file, err := flowdsl.Decompile(flow)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want == "" && strings.Contains(string(file), "video") || !strings.Contains(string(file), want) {
-			t.Errorf("video %s is written as:\n%s", stored, file)
+func TestBrowserSettingsStoredAsATruthValue(t *testing.T) {
+	for _, setting := range []string{"video", "fail_on_page_errors"} {
+		for stored, want := range map[string]string{"true": setting + ": true", "false": ""} {
+			out := compileOne(t, "name: x\nnodes:\n  ui:\n    browser:\n      "+setting+
+				": true\n      steps:\n        - goto: https://example.com\n")
+			if errs := out.Errors(); len(errs) > 0 {
+				t.Fatalf("compile: %s", joinDiags(errs))
+			}
+			raw, err := json.Marshal(out.Flows[0].Request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw = []byte(strings.Replace(string(raw), `"`+setting+`":{}`, `"`+setting+`":`+stored, 1))
+			flow, err := storedFlow(storedJSON(t, raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := flowdsl.Decompile(flow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want == "" && strings.Contains(string(file), setting) || !strings.Contains(string(file), want) {
+				t.Errorf("%s %s is written as:\n%s", setting, stored, file)
+			}
 		}
 	}
 }
