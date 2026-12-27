@@ -33,7 +33,7 @@ type Client struct {
 	backoff    Backoff
 	// bashEnabled adds CapabilityBashNode to every claim.
 	bashEnabled bool
-	// browserEnabled adds CapabilityBrowserNode to every claim.
+	// browserEnabled adds CapabilityBrowserNode and CapabilityBrowserPageSettings to every claim.
 	browserEnabled bool
 }
 
@@ -99,6 +99,12 @@ const CapabilityBashNode = "bash_node"
 // CapabilityBashNode it is an opt-in (ECHOPOINT_BROWSER_ENABLED), and
 // Capabilities never lists it.
 const CapabilityBrowserNode = "browser_node"
+
+// CapabilityBrowserPageSettings declares that this build applies the page
+// settings of a `browser` node, such as `device` and `mocks`. An older build
+// ignores them, so a request that a mock answers would reach the real server.
+// It goes with CapabilityBrowserNode, and Capabilities never lists it.
+const CapabilityBrowserPageSettings = "browser_page_settings"
 
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
@@ -287,7 +293,7 @@ func (c *Client) claimCapabilities() []string {
 		capabilities = append(capabilities, CapabilityBashNode)
 	}
 	if c.browserEnabled {
-		capabilities = append(capabilities, CapabilityBrowserNode)
+		capabilities = append(capabilities, CapabilityBrowserNode, CapabilityBrowserPageSettings)
 	}
 	return capabilities
 }

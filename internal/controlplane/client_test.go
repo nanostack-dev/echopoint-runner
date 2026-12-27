@@ -181,8 +181,11 @@ func TestClaimNextDeclaresOptInNodesOnlyWhenEnabled(t *testing.T) {
 	}{
 		{controlplane.Config{}, nil},
 		{controlplane.Config{BashEnabled: true}, []string{"bash_node"}},
-		{controlplane.Config{BrowserEnabled: true}, []string{"browser_node"}},
-		{controlplane.Config{BashEnabled: true, BrowserEnabled: true}, []string{"bash_node", "browser_node"}},
+		{controlplane.Config{BrowserEnabled: true}, []string{"browser_node", "browser_page_settings"}},
+		{
+			controlplane.Config{BashEnabled: true, BrowserEnabled: true},
+			[]string{"bash_node", "browser_node", "browser_page_settings"},
+		},
 	} {
 		var body map[string]any
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -201,7 +204,11 @@ func TestClaimNextDeclaresOptInNodesOnlyWhenEnabled(t *testing.T) {
 		}
 		assert.Equal(t, want, body["capabilities"])
 	}
-	for _, optIn := range []string{controlplane.CapabilityBashNode, controlplane.CapabilityBrowserNode} {
+	for _, optIn := range []string{
+		controlplane.CapabilityBashNode,
+		controlplane.CapabilityBrowserNode,
+		controlplane.CapabilityBrowserPageSettings,
+	} {
 		assert.NotContains(t, controlplane.Capabilities(), optIn,
 			"Capabilities is what every build supports; the CLI's ephemeral claim declares it")
 	}
