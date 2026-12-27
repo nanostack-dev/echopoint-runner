@@ -52,6 +52,8 @@ type BrowserHost struct {
 	options BrowserOptions
 	slots   chan struct{}
 	version string
+	// maxVideoBytes is maxBrowserVideoBytes, except in a test.
+	maxVideoBytes int64
 }
 
 // NewBrowserHost starts a browser once and closes it. A runner that cannot run
@@ -60,7 +62,11 @@ func NewBrowserHost(ctx context.Context, options BrowserOptions) (*BrowserHost, 
 	if options.Network != BrowserNetworkPrivate && options.Network != BrowserNetworkPublic {
 		return nil, fmt.Errorf("browser network %q is neither private nor public", options.Network)
 	}
-	host := &BrowserHost{options: options, slots: make(chan struct{}, max(options.MaxConcurrent, 1))}
+	host := &BrowserHost{
+		options:       options,
+		slots:         make(chan struct{}, max(options.MaxConcurrent, 1)),
+		maxVideoBytes: maxBrowserVideoBytes,
+	}
 	browser, err := host.launch(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("start the browser: %w", err)

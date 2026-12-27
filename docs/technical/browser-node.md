@@ -8,13 +8,14 @@ A `browser` node (`spi.KindBrowser`, [`pkg/node/browser_node.go`](../../pkg/node
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ECHOPOINT_BROWSER_ENABLED` | `false` | Runs browser nodes and declares the capabilities `browser_node` and `browser_page_settings` on every claim. |
+| `ECHOPOINT_BROWSER_ENABLED` | `false` | Runs browser nodes and declares the capabilities `browser_node`, `browser_page_settings` and `browser_video` on every claim. |
 | `ECHOPOINT_BROWSER_PATH` | empty | The Chromium to start. Empty takes `SALTIMBANQUE_CHROMIUM`, then the build that `saltimbanque install` downloaded, then an installed Chromium or Chrome. |
 | `ECHOPOINT_BROWSER_MAX_CONCURRENT` | `2` | Browsers at once. More browser nodes wait for a free place. |
 | `ECHOPOINT_BROWSER_NETWORK` | `private` | `private`: pages may open private and loopback addresses, as request nodes do. `public`: only the public internet. |
 | `ECHOPOINT_BROWSER_SANDBOX` | `false` | Chromium's own sandbox. Docker's default seccomp profile refuses it. |
+| `SALTIMBANQUE_FFMPEG` | empty | The ffmpeg that converts a [video](#video). Empty takes the one in `PATH`. |
 
-[`Dockerfile.browser`](../../Dockerfile.browser) is the runner with the Chromium build that this version of saltimbanque was tested with, pushed as `main-<sha>-browser` beside the plain image. It enables browser nodes itself.
+[`Dockerfile.browser`](../../Dockerfile.browser) is the runner with the Chromium build that this version of saltimbanque was tested with, pushed as `main-<sha>-browser` beside the plain image. It enables browser nodes itself, and has a small ffmpeg for videos.
 
 Run it as its own service with a runner label, not in place of the runner that takes every flow: a heavy page needs about 1 GB, and a browser that uses up the memory of a container must not end unrelated runs. Give it an init process (`docker run --init`, `init: true`), which reaps the processes that Chromium leaves behind.
 
@@ -22,7 +23,7 @@ At startup the runner starts a browser and closes it ([`node.NewBrowserHost`](..
 
 Without its own sandbox, which is the default, Chromium runs as the user of the runner with nothing between them. A page that uses a hole in Chromium can then read what that user can read: the runner's API key in its `.env` file, and other open browsers. Turn on `ECHOPOINT_BROWSER_SANDBOX` where the host allows it, keep the runner up to date, since it brings the Chromium build, and open pages that you trust.
 
-Two gates keep a browser off every other runner, as for the [bash node](bash-node.md#bash-opt-in): Echopoint hands a job with a browser node only to a claim that declares `browser_node`, and a runner without the option fails the node with `BROWSER_NOT_ENABLED`. `controlplane.Capabilities()` never lists it. A library caller passes `runner.WithBrowsers(host)`, or sets `jobrunner.Config.Browsers` and adds `jobrunner.CapabilityBrowserNode` and `jobrunner.CapabilityBrowserPageSettings` to its claim. On a Cloud job the node always fails with `BROWSER_NEEDS_SELF_HOSTED_RUNNER`.
+Two gates keep a browser off every other runner, as for the [bash node](bash-node.md#bash-opt-in): Echopoint hands a job with a browser node only to a claim that declares `browser_node`, and a runner without the option fails the node with `BROWSER_NOT_ENABLED`. `controlplane.Capabilities()` never lists it. A library caller passes `runner.WithBrowsers(host)`, or sets `jobrunner.Config.Browsers` and adds `jobrunner.CapabilityBrowserNode`, `jobrunner.CapabilityBrowserPageSettings` and `jobrunner.CapabilityBrowserVideo` to its claim. On a Cloud job the node always fails with `BROWSER_NEEDS_SELF_HOSTED_RUNNER`.
 
 ## Data
 
@@ -38,6 +39,7 @@ Two gates keep a browser off every other runner, as for the [bash node](bash-nod
 | `clock` | The time that the pages see at the first step, such as `2026-12-24T09:00:00Z`. |
 | `http_credentials` | `{username, password, origin}` for a site that asks for a login before it shows a page. `password` is one template, such as `{{site_password}}`: a password in the flow is refused. Only `origin`, or else the site of `base_url` or of the first `goto`, gets it. |
 | `mocks` | Answers in place of the server, from the first step on, for requests of all pages. With the `mock` steps at most 50, and each at most 256 KiB once its names have values. |
+| `video` | Records the page: `true`, or `{format, size, quality, fps, show_actions, with_secrets}`. Off by default. See [Video](#video). |
 | `overlays` | What can come over the page at any time, such as a cookie banner, and what to click then. At most 20. |
 | `files` | Files for `upload` steps, at most 10, each `{filename, content, content_type, encoding}` with at most 1 MiB of `content`. `encoding` is `text` (default, a template) or `base64`. |
 | `timeout_ms` | Limit of all steps. Default 120000, allowed 1 to 600000. |
@@ -78,11 +80,53 @@ The result also has:
 
 - `steps`: each step with its target, status (`passed`, `failed`, `skipped`, `not_run`), time, error and warnings. It names what was filled, never the value.
 - `screenshots`: at most 8, from at most 7 `screenshot` steps and one named `failure` when a step fails. They are JPEG, at most 256 KiB each and 1 MiB together. One that stays larger is reported with `omitted: "too_large"` and no data, never cut. The picture of the failure is never left out for its size: it may take the whole 1 MiB, and is made smaller until it fits. With `device`, a picture that is too large gets half its size first, because a phone has up to nine pixels where a page without `device` has one. `omitted: "may_show_secret"` is explained under [Secrecy](#secrecy).
+- `video`: the size and length of the [video](#video), or why there is none.
 - `pages` that opened, `dialogs` that no step expected, `downloads` (name, address and size; the content is not kept, and a file over 64 MiB fails the step), and `browser_version`.
 
 A failed node keeps its outputs, so an always-run node can read them.
 
 Only a browser node at the top of a flow has steps and pictures in the report. The result of a loop, a poll or a module holds iterations, attempts or outputs, not the results of the nodes inside, so a browser node there leaves no picture, also not of its failure. To see the page of a failure, run the node at the top of a flow.
+
+## Video
+
+With `video`, the runner records the page from the first step to the last one, also when a step fails, and uploads the file to Echopoint. The settings are those of a [step file](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md#a-video-of-the-run):
+
+| Setting | Meaning |
+| --- | --- |
+| `format` | `mp4` (default), as Chromium records it, with AV1. Safari plays it only on a machine with a decoder for AV1. Or `gif`, which plays everywhere and is much larger: a page that scrolls all the time fills 10 MiB in about 13 seconds. |
+| `size` | The picture fits in it, in the shape of the page. The default is the size of the page. Half the width and height take about half the bytes. |
+| `quality` | `high` (default), `medium` or `low`, which takes a fifth to a half of the bytes. In `low`, small text that moves can be misread, digits too. For a gif, 256, 64 or 16 colors. |
+| `fps` | 1 to 60 pictures a second, for a gif to 50. The default is 25, for a gif 10. |
+| `show_actions` | Shows the pointer, an outline and a label before each action. Each action takes about 0.6 seconds longer, which counts in `duration_ms`, and not for `timeout_ms`. |
+| `with_secrets` | Records a run with secrets too. Everybody who can open the run then sees what the page shows of them. |
+
+In the result:
+
+```json
+{"video": {"content_type": "video/mp4", "width": 1280, "height": 720, "duration_ms": 13700, "size": 240000}}
+```
+
+The bytes are never in the result, which travels in an event with a limit near 1 MiB. Without a file, `video` has only `omitted`, and for `no_converter` a `message` that says what to install:
+
+| `omitted` | When |
+| --- | --- |
+| `may_show_secret` | The run knows a secret, or this node can still learn one, and `with_secrets` is not set. Nothing can cover a secret in a video. |
+| `too_large` | The file has more than 50 MiB. The recording stops there. |
+| `over_limit` | Echopoint answered 413: the file is larger than the license allows. |
+| `no_converter` | A gif or a quality below `high` needs ffmpeg, and there is none, or for the quality one without `libaom-av1` and `libsvtav1`. |
+| `unavailable` | The run has no place for videos, the runner stops, or the upload did not work: no store, a server that is down or silent, an Echopoint that does not know videos. |
+| `failed` | Anything else, such as a full disk or a run that was cancelled. The log of the runner has the cause. |
+
+A node that ran no step because it failed before, such as without a value for a name, has no `video`.
+
+**A video never changes the step**: not its status, not its error, and not `duration_ms`, which leaves out the end of the recording, the conversion and the upload.
+
+- **Where it goes.** The engine knows only an interface, [`node.BrowserVideos`](../../pkg/node/browser_video.go). A library caller gives one with `runner.WithBrowserVideos`; without it nothing is recorded. The self-hosted runtime and `jobrunner` upload with [`SaveNodeVideo`](../../internal/controlplane/video.go): `PUT /runner/jobs/{id}/nodes/{nodeId}/video?runner_id=...&boot_id=...`, with the credentials of the other calls of the job, before the event of the node.
+- **How long that takes.** The browser is gone by then, and its place is free for the next one. All attempts have 2 minutes together. A server that has the file may be silent for 30 seconds, and is not asked again then. A failure that a redeploy explains is tried 4 times. The upload has connections of its own, so that a slow line does not hold up the heartbeats. A rejected lease or a cancel ends it. A stopping runner gives videos a quarter of `ECHOPOINT_SHUTDOWN_GRACE_PERIOD`, because the report of the run is worth more: then uploads and conversions end, nothing more is recorded, and the results say `unavailable`. A library caller gets the same with `node.ClosingBrowserVideos`.
+- **Conversion.** A gif, and an mp4 below `high`, are made by ffmpeg after the last step, for 2 minutes at most, with one processor, and one at a time in the whole runner. A quality below `high` takes about 0.7 seconds for each second in which the page moves, a gif about 0.15. On a machine with one processor, a browser beside it is about 15 % slower meanwhile, and with two it is not. The browser and its place stay until the conversion ends, so another browser node can wait for them. `title` and `final_url` are those of the end of the steps, whatever the page does meanwhile. When a quality cannot be made, the video stays as recorded and the last step has a warning.
+- **Disk.** The file is in the temporary folder without a name, so it is gone with the runner. Beside it, the profile of the browser holds the recording: up to 50 MiB, and 150 MiB when it is converted.
+- **Several runs of a node.** A repeat, such as with `runner.Retry`, replaces the video, and the result describes the last one. **In a loop, a poll or a module nothing is recorded**, because their results have no place for the results of the nodes inside, as for [pictures](#result). The compiler of the flow file warns about it.
+- The video shows the page that the node starts with, not one that a click opens.
 
 ## Errors
 
@@ -112,6 +156,8 @@ The page gets every value that the run's [redaction](secret-redaction.md) masks 
 - **`read` with `secret: true`** makes its value a secret output of the run: masked from then on, while later nodes still read it. A picture from before that step can show the value, so it has no data and `omitted: "may_show_secret"`. Read a secret as soon as the page shows it: when an earlier step fails, nobody knows the secret yet, and the picture and the error can show it.
 - **A declared output with `secret: true`** can come from any part of the page, so its node keeps no picture. Its value is masked in all texts, also when the node fails after the read. When a step fails before the value was read, the report is sealed (below). To keep the steps and the covered pictures, use `secret: true` on the `read` step and `{{node_id.values.name}}` in the next node instead.
 - **A secret too short to mask by value** is masked by name only. When a step or a file names one (`{{mint.pin}}`), or when the node reads one itself, the report is [sealed](secret-redaction.md#learned-values) like that of the node that produced it: no steps, no pictures, and `values`, `title`, `final_url` and the outputs that the node declares masked by name. If a step also failed, the error has the code and the step, not the reason, which could quote the page. For a `read` with `secret: true` the reason stays, because saltimbanque masks the value there. The message of a failed assertion leaves out the values it compared.
+
+- **A [video](#video)** covers nothing. Without `with_secrets` there is none as soon as the run knows any secret, also one that this node does not use, and also one that a parallel node learns while the page is recorded: the recording ends and is deleted. A secret output of this node counts from the start. A video that was sent before a parallel node learned a secret can show it.
 
 A text that is cut loses the first part of a secret at the cut too ([`redact.HideCut`](../../pkg/redact/context.go)), because masking by value would not find it.
 
@@ -144,10 +190,14 @@ In the other direction nothing warns: a runner with v0.1.0 refuses the new verbs
 | A mock with only a `delay`, after another mock that fits the same request | Waited, then gave the answer of the other mock | Waits, then sends the request to the server |
 | `http_credentials.origin` with a name or a password in it | Accepted | Refused. The message does not repeat the address |
 
+## What changed with saltimbanque v0.3.0
+
+It brings `video`. A runner before it ignores the setting without a word, so Echopoint hands a job with a video only to a claim that declares `browser_video` too.
+
 ## Flow files
 
 The flow file writes the node as `browser:` ([flow files](flow-files.md#browser-steps)).
 
 ## Tests
 
-[`browser_host_test.go`](../../pkg/node/browser_host_test.go) covers the address policy, the tailnet and the limits of screenshots; [`browser_node_test.go`](../../pkg/node/browser_node_test.go) validation, a full run, failures, the limits of texts and values, the time limit and a cancel; [`browser_data_test.go`](../../pkg/node/browser_data_test.go) the page settings, a web app with mocks on a phone, and that a mock opens no way around the address policy; [`pkg/runner/browser_test.go`](../../pkg/runner/browser_test.go) that no secret is reported; [`browser_secrecy_test.go`](../../pkg/runner/browser_secrecy_test.go) and [`browser_settings_secrecy_test.go`](../../pkg/runner/browser_settings_secrecy_test.go) the rules under Secrecy, by the colors in the pictures; [`pkg/flowdsl/browser_test.go`](../../pkg/flowdsl/browser_test.go) the flow file.
+[`browser_host_test.go`](../../pkg/node/browser_host_test.go) covers the address policy, the tailnet and the limits of screenshots; [`browser_node_test.go`](../../pkg/node/browser_node_test.go) validation, a full run, failures, the limits of texts and values, the time limit and a cancel; [`browser_data_test.go`](../../pkg/node/browser_data_test.go) the page settings, a web app with mocks on a phone, and that a mock opens no way around the address policy; [`pkg/runner/browser_test.go`](../../pkg/runner/browser_test.go) that no secret is reported; [`browser_secrecy_test.go`](../../pkg/runner/browser_secrecy_test.go) and [`browser_settings_secrecy_test.go`](../../pkg/runner/browser_settings_secrecy_test.go) the rules under Secrecy, by the colors in the pictures; [`browser_video_test.go`](../../pkg/node/browser_video_test.go) the video and each reason for none, [that of the runner package](../../pkg/runner/browser_video_test.go) parallel nodes, loops and masking, [`video_test.go`](../../internal/controlplane/video_test.go) the upload, and [that of the runtime](../../internal/runtime/browser_video_test.go) its order, a stop and a rejected lease; [`pkg/flowdsl/browser_test.go`](../../pkg/flowdsl/browser_test.go) the flow file.

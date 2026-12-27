@@ -174,6 +174,10 @@ func (g *graph) checkBrowserSettings(node *dslNode, m ymap) {
 		g.add(Error, m.keyLine("permissions"), "browser node %q: the permission geolocation needs the position: "+
 			"write geolocation with latitude and longitude, which also grants it", node.id)
 	}
+	if g.inline && script.Video != nil {
+		g.add(Warning, m.keyLine("video"), "browser node %q records no video here: the result of a loop or a poll "+
+			"has no place for it. Run the node at the top of the flow to see it", node.id)
+	}
 }
 
 func (g *graph) browserFiles(node *dslNode, raw *yaml.Node) []browserFile {

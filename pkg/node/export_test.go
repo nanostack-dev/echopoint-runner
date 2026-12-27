@@ -96,3 +96,10 @@ func ControlPlaneHTTPClientForTest() *http.Client { return nodeHTTPClient() }
 func DatabaseDialForTest(ctx context.Context, timeout time.Duration, network, addr string) (net.Conn, error) {
 	return databaseDialer(timeout)(ctx, network, addr)
 }
+
+// BrowserHostWithMaxVideoForTest is host with another limit for a video.
+func BrowserHostWithMaxVideoForTest(host *BrowserHost, limit int64) *BrowserHost {
+	limited := *host
+	limited.maxVideoBytes = limit
+	return &limited
+}

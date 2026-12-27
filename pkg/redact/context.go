@@ -81,6 +81,17 @@ func Withheld(ctx context.Context, ref string) bool {
 	return ok && r.Withheld(ref)
 }
 
+// HasSecrets reports whether the Redactor ctx carries knows any secret of the run, also one
+// that it can mask by name only. It is for what cannot be masked at all, such as a video.
+func HasSecrets(ctx context.Context) bool {
+	r, ok := ctx.Value(learnerKey{}).(*Redactor)
+	if !ok {
+		return false
+	}
+	set := r.load()
+	return set != nil && len(set.secrets)+len(set.withheld)+len(set.sealed) > 0
+}
+
 // ErrorMessage returns spi.SafeErrorMessage(err) masked by the Redactor ctx
 // carries, for a log line. A UserError message can quote a value a node
 // compared, such as an assertion's actual value, and logs are written outside

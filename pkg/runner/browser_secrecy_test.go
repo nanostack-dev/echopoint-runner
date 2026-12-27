@@ -49,7 +49,9 @@ func runBrowserFlow(
 	logs := captureLogs(t)
 	definition := `{"name":"ui","nodes":[` + strings.ReplaceAll(nodes, "SERVER", server.URL) + `],
 		"edges":[` + edges + `]}`
-	inputs := map[string]any{"API_KEY": pageToken, "EMOJI_KEY": "tok-FROM\U0001F600PAGE"}
+	inputs := map[string]any{
+		"API_KEY": pageToken, "EMOJI_KEY": "tok-FROM\U0001F600PAGE", "WORD": "video", "NUMBER": "80",
+	}
 	result, err := runner.Run(browserFlow(t, definition), inputs,
 		opts...)
 	reported := []string{logs.String()}

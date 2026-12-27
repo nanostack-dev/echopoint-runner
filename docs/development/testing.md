@@ -53,7 +53,16 @@ go run github.com/nanostack-dev/saltimbanque/cmd/saltimbanque install
 go test ./pkg/node ./pkg/runner -run Browser -count=1
 ```
 
-The contract test validates a claim with `browser_node` and `browser_page_settings` declared too, so it fails until the prod API serves those `RunnerCapability` values.
+The tests of a converted video need ffmpeg and skip without it. The browser image has a small one of its own, so run them inside the image after a change of [`Dockerfile.browser`](../../Dockerfile.browser) or of saltimbanque:
+
+```sh
+docker build -f Dockerfile.browser -t runner-browser .
+mkdir -p dist && CGO_ENABLED=0 GOOS=linux go test -c -o dist/node.test ./pkg/node
+docker run --rm --init -v "$PWD/dist:/dist" --entrypoint /dist/node.test \
+  -e SALTIMBANQUE_CHROMIUM=/usr/local/bin/chrome-headless-shell runner-browser -test.run BrowserVideo -test.v
+```
+
+The contract test validates a claim with `browser_node`, `browser_page_settings` and `browser_video` declared too, so it fails until the prod API serves those `RunnerCapability` values.
 
 ## Database nodes
 

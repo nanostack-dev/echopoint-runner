@@ -1267,6 +1267,10 @@ type BrowserNodeData struct {
 	// Timezone Time zone of the browser, such as Europe/Paris.
 	Timezone *string `json:"timezone,omitempty"`
 
+	// Video Recording of the page: an object with the settings format, size, quality, fps, show_actions and
+	// with_secrets, or true for the defaults. Absent and false record nothing.
+	Video any `json:"video,omitempty"`
+
 	// Viewport Page size, such as 1280x720.
 	Viewport *string `json:"viewport,omitempty"`
 }

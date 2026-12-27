@@ -31,9 +31,13 @@ type Client struct {
 	headers    http.Header
 	httpClient *http.Client
 	backoff    Backoff
+	// videoClient sends the videos of browser nodes, within videoLimits.
+	videoClient *http.Client
+	videoLimits videoLimits
 	// bashEnabled adds CapabilityBashNode to every claim.
 	bashEnabled bool
-	// browserEnabled adds CapabilityBrowserNode and CapabilityBrowserPageSettings to every claim.
+	// browserEnabled adds CapabilityBrowserNode, CapabilityBrowserPageSettings and
+	// CapabilityBrowserVideo to every claim.
 	browserEnabled bool
 }
 
@@ -105,6 +109,11 @@ const CapabilityBrowserNode = "browser_node"
 // ignores them, so a request that a mock answers would reach the real server.
 // It goes with CapabilityBrowserNode, and Capabilities never lists it.
 const CapabilityBrowserPageSettings = "browser_page_settings"
+
+// CapabilityBrowserVideo declares that this build records the `video` of a
+// `browser` node and uploads it. An older build ignores the setting without a
+// word. It goes with CapabilityBrowserNode, and Capabilities never lists it.
+const CapabilityBrowserVideo = "browser_video"
 
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
@@ -226,8 +235,10 @@ func NewJobClient(baseURL, jobToken string, timeout time.Duration) *Client {
 
 func newClient(baseURL string, timeout time.Duration, headers http.Header) *Client {
 	return &Client{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		headers: headers,
+		baseURL:     strings.TrimRight(baseURL, "/"),
+		headers:     headers,
+		videoClient: newVideoClient(defaultVideoLimits()),
+		videoLimits: defaultVideoLimits(),
 		httpClient: &http.Client{
 			Timeout:   timeout,
 			Transport: newTransport(defaultLiveness()),
@@ -293,7 +304,12 @@ func (c *Client) claimCapabilities() []string {
 		capabilities = append(capabilities, CapabilityBashNode)
 	}
 	if c.browserEnabled {
-		capabilities = append(capabilities, CapabilityBrowserNode, CapabilityBrowserPageSettings)
+		capabilities = append(
+			capabilities,
+			CapabilityBrowserNode,
+			CapabilityBrowserPageSettings,
+			CapabilityBrowserVideo,
+		)
 	}
 	return capabilities
 }

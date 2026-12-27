@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nanostack-dev/saltimbanque"
@@ -210,6 +211,8 @@ type BrowserExecutionResult struct {
 	Pages          []steps.OpenedPage  `json:"pages,omitempty"`
 	Dialogs        []steps.Dialog      `json:"dialogs,omitempty"`
 	Downloads      []steps.Download    `json:"downloads,omitempty"`
+	// Video is nil when the node asks for none, and when no step ran.
+	Video *BrowserVideo `json:"video,omitempty"`
 
 	// assertionCtx reads the outputs as a body. It is never serialized.
 	assertionCtx extractors.ResponseContext
@@ -234,14 +237,20 @@ func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			"the run was cancelled while the step waited for a browser", nil)
 		return n.errorResult(ctx.Inputs, cancelled, startedAt), cancelled
 	}
+	release = sync.OnceFunc(release)
 	defer release()
 
 	log.Debug().Str("nodeID", n.GetID()).Msg("Starting browser node execution")
-	result, failure := n.run(ctx, host, values)
+	film := n.newFilm(ctx.Context(), host)
+	defer film.remove()
+	result, failure := n.run(ctx, host, values, film)
+	// The browser is gone, and its place is free while the video is on its way.
+	release()
 	if result == nil {
 		return n.errorResult(ctx.Inputs, failure, startedAt), failure
 	}
-	result.DurationMs = time.Since(startedAt).Milliseconds()
+	result.DurationMs = (time.Since(startedAt) - film.waited()).Milliseconds()
+	result.Video = film.send(ctx.Context())
 	if result.Outputs != nil {
 		result.Outputs[browserOutputDurationMs] = result.DurationMs
 	}
@@ -291,7 +300,7 @@ func (n *BrowserNode) ready(ctx spi.ExecutionContext, values *browserValues) (*B
 // run executes the steps in a browser of its own. The result is nil when no
 // step could start.
 func (n *BrowserNode) run(
-	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues,
+	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues, film *browserFilm,
 ) (*BrowserExecutionResult, *spi.UserError) {
 	browser, err := host.launch(ctx.Context())
 	if err != nil {
@@ -316,23 +325,35 @@ func (n *BrowserNode) run(
 	// learns during a step.
 	defer redact.Watch(ctx.Context(), page.Context().AddSecrets)()
 
-	report, runErr := steps.Run(ctx.Context(), page, script, steps.Options{
+	// What the page shows when the steps end. It lives on while a video is converted, for up to two
+	// minutes, and can take on another title or address then.
+	end := sync.OnceValues(func() (string, string) {
+		return pageTitle(ctx.Context(), page), pageAddress(page)
+	})
+	report, runErr := film.run(ctx.Context(), page, script, steps.Options{
+		OnStep: func(step steps.StepResult) {
+			isLast := step.Index == len(script.Steps)-1 && step.Status != steps.Running
+			if isLast || step.Status == steps.Failed {
+				end()
+				film.stepsEnded()
+			}
+		},
 		Resolve:             values.resolve,
 		OpenFile:            func(name string) (saltimbanque.File, error) { return values.file(n.Data.Files[name]) },
 		ScreenshotOnFailure: true,
 		MaxScreenshots:      maxBrowserScreenshots,
 		MaxScreenshotBytes:  maxBrowserScreenshotsPNG,
 	})
-	return n.result(ctx, page, report, runErr)
+	title, address := end()
+	return n.result(ctx, page.Context().Browser().Version(), title, address, report, runErr)
 }
 
 // result reports what the steps did. It learns the secrets of the node first, because
 // the texts of the page are cleaned with them.
 func (n *BrowserNode) result(
-	ctx spi.ExecutionContext, page *saltimbanque.Page, report *steps.Result, runErr error,
+	ctx spi.ExecutionContext, version, title, address string, report *steps.Result, runErr error,
 ) (*BrowserExecutionResult, *spi.UserError) {
 	saved, tooLarge := n.savedValues(ctx.Context(), report.Values)
-	title, address := pageTitle(ctx.Context(), page), pageAddress(page)
 	findable := n.learnSecretOutputs(ctx.Context(), map[string]any{
 		browserOutputValues: saved, browserOutputFinalURL: address, browserOutputTitle: title,
 	})
@@ -363,7 +384,7 @@ func (n *BrowserNode) result(
 		Outputs: map[string]any{
 			browserOutputValues: saved, browserOutputFinalURL: address, browserOutputTitle: title,
 		},
-		FinalURL: address, Title: title, BrowserVersion: page.Context().Browser().Version(), Steps: report.Steps,
+		FinalURL: address, Title: title, BrowserVersion: version, Steps: report.Steps,
 		Screenshots: pictures, Pages: report.Pages, Dialogs: report.Dialogs, Downloads: report.Downloads,
 	}, failure
 }

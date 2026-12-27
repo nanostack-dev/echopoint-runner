@@ -242,6 +242,9 @@ func TestBrowserNodeErrors(t *testing.T) {
 		{"a file without content", "browser:\n      files: {a: {filename: a}}" + goTo, "needs content"},
 		{"broken base64",
 			"browser:\n      files: {a: {filename: a, content: \"?\", encoding: base64}}" + goTo, "not valid base64"},
+		{"a video of another format", "browser:\n      video: {format: webm}" + goTo, "use one of mp4, gif"},
+		{"a video with an unknown key", "browser:\n      video: {bitrate: 5}" + goTo, "quality"},
+		{"a video of too many pictures", "browser:\n      video: {format: gif, fps: 60}" + goTo, "at most 50"},
 		{"status check", "browser:" + goTo + "\n    expect:\n      status: 200", "a browser step has no status"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -271,5 +274,86 @@ func TestBrowserStepsTakeComments(t *testing.T) {
 	out := compileOne(t, source)
 	if errs := out.Errors(); len(errs) > 0 || len(out.Flows) != 1 {
 		t.Fatalf("got %d flows: %s", len(out.Flows), joinDiags(errs))
+	}
+}
+
+// The setting of a video has one spelling in the flow file, and the stored flow keeps it.
+func TestBrowserVideoKeepsItsSettings(t *testing.T) {
+	for _, tt := range []struct{ written, stored, again string }{
+		{"video: true", `"video":{}`, "video: true"},
+		{"video: {}", `"video":{}`, "video: true"},
+		{"video: false", "", ""},
+		{"video: {format: gif, size: 960x540, quality: low, fps: 5, show_actions: true, with_secrets: true}",
+			`"video":{"format":"gif","fps":5,"quality":"low","show_actions":true,"size":"960x540","with_secrets":true}`,
+			"video: {format: gif, size: 960x540, quality: low, fps: 5, show_actions: true, with_secrets: true}"},
+	} {
+		t.Run(tt.written, func(t *testing.T) {
+			out := compileOne(t, "name: x\nnodes:\n  ui:\n    browser:\n      "+tt.written+
+				"\n      steps:\n        - goto: https://example.com\n")
+			if diags := out.Diagnostics; len(diags) > 0 {
+				t.Fatalf("compile: %s", joinDiags(diags))
+			}
+			raw, err := json.Marshal(out.Flows[0].Request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.stored == "" && strings.Contains(string(raw), "video") || !strings.Contains(string(raw), tt.stored) {
+				t.Errorf("the stored flow has not %q:\n%s", tt.stored, raw)
+			}
+			assertRoundTrip(t, storedJSON(t, raw))
+			flow, err := storedFlow(storedJSON(t, raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := flowdsl.Decompile(flow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.again == "" && strings.Contains(string(file), "video") || !strings.Contains(string(file), tt.again) {
+				t.Errorf("the written file has not %q:\n%s", tt.again, file)
+			}
+		})
+	}
+}
+
+// The API takes true and false too. The file is the same as for the settings they stand for.
+func TestBrowserVideoStoredAsATruthValue(t *testing.T) {
+	for stored, want := range map[string]string{"true": "video: true", "false": ""} {
+		out := compileOne(
+			t,
+			"name: x\nnodes:\n  ui:\n    browser:\n      video: true\n      steps:\n        - goto: https://example.com\n",
+		)
+		raw, err := json.Marshal(out.Flows[0].Request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		flow, err := storedFlow(storedJSON(t, []byte(strings.Replace(string(raw), `"video":{}`, `"video":`+stored, 1))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := flowdsl.Decompile(flow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want == "" && strings.Contains(string(file), "video") || !strings.Contains(string(file), want) {
+			t.Errorf("video %s is written as:\n%s", stored, file)
+		}
+	}
+}
+
+// A loop and a poll have no place for the video of a step, and the file is the last chance to say so.
+func TestBrowserVideoInABodyIsAWarning(t *testing.T) {
+	for _, kind := range []string{"loop:\n      items: [1, 2]", "poll:\n      max_attempts: 2"} {
+		out := compileOne(
+			t,
+			"name: x\nnodes:\n  rounds:\n    "+kind+"\n      nodes:\n        ui:\n          browser:\n"+
+				"            video: true\n            steps:\n              - goto: https://example.com\n",
+		)
+		if errs := out.Errors(); len(errs) > 0 {
+			t.Fatalf("compile: %s", joinDiags(errs))
+		}
+		if text := joinDiags(out.Diagnostics); !strings.Contains(text, `browser node "ui" records no video here`) {
+			t.Errorf("got %q", text)
+		}
 	}
 }

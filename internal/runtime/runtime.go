@@ -32,6 +32,9 @@ type Runtime struct {
 	// browsers runs browser nodes; nil when the operator did not enable them.
 	browsers     *node.BrowserHost
 	requestPacer *httpcall.Pacer
+	// videosOpen ends when closeVideos is called: a stopping runner has no more time for uploads.
+	videosOpen  context.Context //nolint:containedctx // it is the life of the runner, not of a call
+	closeVideos context.CancelFunc
 
 	activeMu   sync.RWMutex
 	active     map[uuid.UUID]*activeJob
@@ -66,6 +69,7 @@ func New(config configpkg.Config, browsers *node.BrowserHost) *Runtime {
 }
 
 func newRuntime(config configpkg.Config, client *controlplane.Client) *Runtime {
+	videosOpen, closeVideos := context.WithCancel(context.Background())
 	return &Runtime{
 		config: config,
 		client: client,
@@ -76,6 +80,8 @@ func newRuntime(config configpkg.Config, client *controlplane.Client) *Runtime {
 		requestPacer:   httpcall.NewPacer(time.Duration(config.MsBetweenRequests) * time.Millisecond),
 		active:         make(map[uuid.UUID]*activeJob),
 		rejected:       make(map[uuid.UUID]struct{}),
+		videosOpen:     videosOpen,
+		closeVideos:    closeVideos,
 	}
 }
 
@@ -103,6 +109,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 		heartbeatDone <- r.runHeartbeatLoop(heartbeatCtx)
 	}()
 
+	r.closeVideosAfter(ctx)
 	claimErr := r.runClaimLoop(ctx)
 	r.waitForWorkers()
 	stopHeartbeats()
@@ -286,6 +293,13 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 		runner.WithResponseBudget(r.responseBudget),
 		runner.WithBashEnabled(r.config.BashEnabled),
 		runner.WithBrowsers(r.browsers),
+		runner.WithBrowserVideos(jobVideos{
+			client:   r.client,
+			jobID:    active.job.JobID,
+			runnerID: r.config.RunnerID,
+			bootID:   r.bootID,
+			open:     r.videosOpen,
+		}),
 		runner.WithHTTPCallObserver(callLogger(r.config.OrganizationID, active.job)),
 	)
 	if execErr != nil {
