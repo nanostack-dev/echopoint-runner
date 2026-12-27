@@ -30,6 +30,10 @@ type Job struct {
 	MaxHTTPCallsPerExecution int `json:"max_http_calls_per_execution,omitempty"`
 	// TraceContext is the claim's W3C trace context, sent on the Job's control-plane calls.
 	TraceContext spi.TraceContext `json:"trace_context"`
+
+	// replacedSecrets are the secrets of the claim that ReplaceInputs took out. The
+	// result can still hold them, for example in an address that contains one.
+	replacedSecrets []string
 }
 
 type Config struct {
@@ -115,6 +119,7 @@ func (c *Client) Run(ctx context.Context, job Job) (Result, error) {
 		FlowDefinition:  job.FlowDefinition,
 		Inputs:          job.Inputs,
 		SecretInputKeys: job.SecretInputKeys,
+		ReplacedSecrets: job.replacedSecrets,
 		ReferencedFlows: job.ReferencedFlows,
 
 		MaxHTTPCallsPerExecution: job.MaxHTTPCallsPerExecution,

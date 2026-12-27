@@ -159,6 +159,9 @@ type ClaimedJob struct {
 	// TraceContext is the claim's W3C trace context; old control planes omit it.
 	// The runner sends it on events, complete and webhook-requests calls for this job.
 	TraceContext spi.TraceContext `json:"trace_context"`
+	// ReplacedSecrets are secrets of the claim that the caller gave other values for.
+	// They are masked like the others.
+	ReplacedSecrets []string `json:"-"`
 }
 
 func (j *ClaimedJob) UnmarshalJSON(data []byte) error {

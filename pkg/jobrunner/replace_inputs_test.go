@@ -37,6 +37,21 @@ func TestReplaceInputsReachesEveryFlowThatHasTheName(t *testing.T) {
 	assert.Equal(t, []string{"password"}, referenced["own"].SecretInputKeys)
 }
 
+func TestReplaceInputsGivesASecretAsText(t *testing.T) {
+	referenced := flow.ReferencedFlowRegistry{"own": {
+		InputOverrides: map[string]any{"pin": "1"}, SecretInputKeys: []string{"pin"},
+	}}
+	job := jobrunner.Job{ReferencedFlows: referenced}
+	values := map[string]any{"pin": int64(48291734), "big": 1234567890123456.0, "on": true, "plain": int64(3)}
+	job.ReplaceInputs(values, []string{"big", "on"})
+
+	assert.Equal(t, map[string]any{
+		"pin": "48291734", "big": "1234567890123456", "on": "true", "plain": int64(3),
+	}, job.Inputs)
+	assert.Equal(t, "48291734", job.ReferencedFlows["own"].InputOverrides["pin"])
+	assert.Equal(t, int64(48291734), values["pin"], "the map of the caller stays")
+}
+
 func TestReplaceInputsWithoutAValueChangesNothing(t *testing.T) {
 	job := jobrunner.Job{Inputs: map[string]any{"appUrl": "https://dev"}}
 	job.ReplaceInputs(nil, nil)

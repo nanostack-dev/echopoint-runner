@@ -272,6 +272,41 @@ func TestAReplacedInputReachesAFunctionAndStaysMasked(t *testing.T) {
 	assert.Contains(t, string(encoded), "***")
 }
 
+// The environment gives a secret as text and keeps its own secret in other values
+// too, for example in the address of the database.
+func TestAReplacedSecretIsMaskedInEveryForm(t *testing.T) {
+	const function = "0190b9f0-0000-7000-8000-000000000001"
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"db":"` + r.Header.Get("X-Db") + `","other":"function-dev-pass"}`))
+	}))
+	defer target.Close()
+	job := jobrunner.Job{
+		FlowDefinition: json.RawMessage(`{"version":"1.0","name":"t","edges":[],"nodes":[` +
+			`{"id":"call","type":"request","data":{"method":"POST","url":"` + target.URL + `",` +
+			`"headers":{"X-Db":"{{dbUrl}}"},"body":{"pin":"{{pin}}","password":"{{dbPassword}}"}}}]}`),
+		Inputs: map[string]any{
+			"dbUrl": "postgres://u:dev-real-pass@db/x", "dbPassword": "dev-real-pass", "pin": "1111",
+		},
+		SecretInputKeys: []string{"pin", "dbPassword"},
+		ReferencedFlows: flow.ReferencedFlowRegistry{function: {
+			FlowDefinition: json.RawMessage(`{"version":"1.0","name":"f","nodes":[],"edges":[]}`),
+			InputOverrides: map[string]any{"dbPassword": "function-dev-pass"},
+		}},
+	}
+	job.ReplaceInputs(map[string]any{"pin": int64(48291734), "dbPassword": "mine-local"}, nil)
+	assert.Equal(t, "48291734", job.Inputs["pin"])
+
+	result, err := (&discardServer{}).run(t.Context(), t, job)
+	require.NoError(t, err)
+	require.Equal(t, "completed", result.Status, "%v", result.ErrorMessage)
+	encoded, err := json.Marshal(result.Execution)
+	require.NoError(t, err)
+	for _, secret := range []string{"48291734", "mine-local", "dev-real-pass", "function-dev-pass"} {
+		assert.NotContains(t, string(encoded), secret)
+	}
+	assert.Contains(t, string(encoded), "postgres://u:***@db/x")
+}
+
 func TestDiscardEndsAJobThatDoesNotRun(t *testing.T) {
 	server := &discardServer{jobID: uuid.New()}
 	httpServer := httptest.NewServer(server)
