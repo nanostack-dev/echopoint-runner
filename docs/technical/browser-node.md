@@ -136,6 +136,14 @@ The runner used v0.1.0 before. A flow that was saved then runs as it did, with t
 
 In the other direction nothing warns: a runner with v0.1.0 refuses the new verbs and keys of a step, but **ignores the new page settings without a word**. A request that a mock should answer then goes to the real server. Echopoint therefore hands a job with page settings only to a claim that declares `browser_page_settings` too, which this build does beside `browser_node`.
 
+## What changed with saltimbanque v0.2.1
+
+| Where | v0.2.0 | v0.2.1 |
+| --- | --- | --- |
+| A `mock` step while the page still loads something | A request that was already open could wait for ever, and the page never finished loading | It goes on to the server |
+| A mock with only a `delay`, after another mock that fits the same request | Waited, then gave the answer of the other mock | Waits, then sends the request to the server |
+| `http_credentials.origin` with a name or a password in it | Accepted | Refused. The message does not repeat the address |
+
 ## Flow files
 
 The flow file writes the node as `browser:` ([flow files](flow-files.md#browser-steps)).

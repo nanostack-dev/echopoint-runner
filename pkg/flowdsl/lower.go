@@ -413,6 +413,7 @@ func lowerSSE(n *dslNode) (wire.FlowNode, error) {
 		MaxEvents:              n.sse.maxEvents,
 		CompletionEvent:        n.sse.completion,
 		StopOnAssertionFailure: n.sse.stop,
+		AllowNoEvents:          n.sse.allowNone,
 	}
 	if n.sse.method != "" {
 		method := wire.HttpMethod(strings.ToUpper(n.sse.method))
