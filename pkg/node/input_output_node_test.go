@@ -394,3 +394,201 @@ func wireErrorCode(t *testing.T, res spi.AnyResult) string {
 	require.NoError(t, json.Unmarshal(encoded, &wire))
 	return wire.ErrorCode
 }
+
+func TestContractNodes_ReportAnInvalidValueOnce(t *testing.T) {
+	const want = `property "email" must be a valid email address`
+	input := &node.InputNode{Data: node.InputData{Properties: map[string]node.InputProperty{
+		"email": {Type: "string", Format: "email"},
+	}}}
+	output := &node.OutputNode{Data: node.OutputData{Properties: map[string]node.OutputProperty{
+		"email": {Type: "string", Format: "email", Value: "nope"},
+	}}}
+
+	_, inputErr := input.Execute(spi.ExecutionContext{FlowInputs: map[string]any{"email": "nope"}})
+	_, outputErr := output.Execute(spi.ExecutionContext{})
+
+	require.EqualError(t, inputErr, want)
+	require.EqualError(t, outputErr, want)
+}
+
+func TestContractNodes_ReadAPropertyWhoseNameHasSurroundingSpaces(t *testing.T) {
+	output := &node.OutputNode{Data: node.OutputData{Properties: map[string]node.OutputProperty{
+		" total ": {Value: "x"},
+	}}}
+	result, err := output.Execute(spi.ExecutionContext{})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"total": "x"}, result.GetOutputs())
+
+	input := &node.InputNode{Data: node.InputData{Properties: map[string]node.InputProperty{
+		" plan ": {Type: "string", Default: "pro"},
+	}}}
+	result, err = input.Execute(spi.ExecutionContext{})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"plan": "pro"}, result.GetOutputs())
+}
+
+const optionalInputFunction = `{
+	"name": "greet",
+	"nodes": [
+		{"id": "input", "type": "input", "data": {
+			"required": ["email"],
+			"properties": {
+				"email": {"type": "string"},
+				"nickname": {"type": "string"},
+				"seats": {"type": "integer"},
+				"tone": {"type": "string", "default": "calm"}
+			}
+		}},
+		{"id": "typed", "type": "set_variable", "data": {"variables": {
+			"body": {"nickname": "{{{input.nickname}}}", "seats": "{{{input.seats}}}"},
+			"text": "Hello {{input.nickname}}!"
+		}}},
+		{"id": "named", "type": "branch", "data": {
+			"target": "{{input.nickname}}",
+			"cases": [{"when": {"extractor_type": "body", "operator_type": "empty"}, "target": "without_name"}],
+			"default": "with_name"
+		}},
+		{"id": "with_name", "type": "delay", "data": {"duration": 0}},
+		{"id": "without_name", "type": "delay", "data": {"duration": 0}},
+		{"id": "output", "type": "output", "data": {"properties": {
+			"text": {"type": "string", "value": "{{typed.text}}"},
+			"tone": {"type": "string", "value": "{{input.tone}}"}
+		}}}
+	],
+	"edges": [
+		{"id": "e1", "source": "input", "target": "typed", "type": "success"},
+		{"id": "e2", "source": "typed", "target": "named", "type": "success"},
+		{"id": "e3", "source": "named", "target": "without_name", "type": "success"},
+		{"id": "e4", "source": "named", "target": "with_name", "type": "success"},
+		{"id": "e5", "source": "typed", "target": "output", "type": "success"}
+	]
+}`
+
+func TestInputNode_AnOptionalInputLeftEmptyIsNull(t *testing.T) {
+	parsed, err := flow.ParseFromJSONWithOptions([]byte(optionalInputFunction), flow.ParseOptions{
+		AllowInputNodes: true, AllowOutputNodes: true,
+	})
+	require.NoError(t, err)
+
+	for name, inputs := range map[string]map[string]any{
+		"left out": {"email": "a@nanostack.dev"},
+		"null":     {"email": "a@nanostack.dev", "nickname": nil, "seats": nil, "tone": nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, runErr := runner.Run(*parsed, inputs)
+			require.NoError(t, runErr)
+
+			assert.Equal(t, map[string]any{
+				"email": "a@nanostack.dev", "nickname": nil, "seats": nil, "tone": "calm",
+			}, res.ExecutionResults["input"].GetOutputs())
+			assert.Equal(t, map[string]any{"nickname": nil, "seats": nil}, res.FinalOutputs["typed.body"])
+			assert.Equal(t, "Hello !", res.FinalOutputs["output.text"])
+			assert.Equal(t, "calm", res.FinalOutputs["output.tone"])
+			assert.Equal(t, "without_name", res.FinalOutputs["named.matched"], "a condition sees an empty value")
+		})
+	}
+
+	res, err := runner.Run(*parsed, map[string]any{"email": "a@nanostack.dev", "nickname": "Al", "seats": 2})
+	require.NoError(t, err)
+	assert.Equal(t, "Hello Al!", res.FinalOutputs["typed.text"])
+	assert.Equal(t, "with_name", res.FinalOutputs["named.matched"])
+
+	missing, err := runner.Run(*parsed, map[string]any{"nickname": "Al"})
+	require.ErrorContains(t, err, `input "email" is required`)
+	assert.Equal(t, "INPUT_REQUIRED", wireErrorCode(t, missing.ExecutionResults["input"]))
+}
+
+func TestModuleNode_PassesAnOptionalInputOn(t *testing.T) {
+	const outer = `{
+		"name": "outer",
+		"nodes": [
+			{"id": "input", "type": "input", "data": {"properties": {
+				"email": {"type": "string"}, "nickname": {"type": "string"},
+				"seats": {"type": "integer"}, "tone": {"type": "string"}
+			}}},
+			{"id": "greet", "type": "module", "data": {"flow_id": "greet", "input_bindings": {
+				"email": "{{input.email}}", "nickname": "{{ input.nickname }}",
+				"seats": "{{{input.seats}}}", "tone": "{{input.tone}}"
+			}}},
+			{"id": "output", "type": "output", "data": {"properties": {
+				"text": {"type": "string", "value": "{{greet.text}}"},
+				"tone": {"type": "string", "value": "{{greet.tone}}"}
+			}}}
+		],
+		"edges": [
+			{"id": "e1", "source": "input", "target": "greet", "type": "success"},
+			{"id": "e2", "source": "greet", "target": "output", "type": "success"}
+		]
+	}`
+	call := func(t *testing.T, flowID, bindings string) (*spi.FlowExecutionResult, error) {
+		t.Helper()
+		parent, err := flow.ParseFromJSON([]byte(`{"name": "caller", "nodes": [
+			{"id": "call", "type": "module", "data": {"flow_id": "` + flowID + `", "input_bindings": ` + bindings + `}}
+		], "edges": []}`))
+		require.NoError(t, err)
+		return engine.ExecuteFlowDefinition(*parent, map[string]any{}, &engine.Options{
+			ModuleResolver: staticResolver{
+				"greet": spi.ResolvedModuleFlow{FlowDefinition: []byte(optionalInputFunction)},
+				"outer": spi.ResolvedModuleFlow{FlowDefinition: []byte(outer)},
+			},
+		})
+	}
+
+	for _, flowID := range []string{"greet", "outer"} {
+		t.Run(flowID+" without its optional inputs", func(t *testing.T) {
+			res, err := call(t, flowID, `{"email": "a@nanostack.dev"}`)
+			require.NoError(t, err)
+			assert.Equal(t, "Hello !", res.FinalOutputs["call.text"])
+			assert.Equal(t, "calm", res.FinalOutputs["call.tone"], "the default of the called function applies")
+		})
+		t.Run(flowID+" with its optional inputs", func(t *testing.T) {
+			res, err := call(t, flowID,
+				`{"email": "a@nanostack.dev", "nickname": "Al", "seats": 2, "tone": "loud"}`)
+			require.NoError(t, err)
+			assert.Equal(t, "Hello Al!", res.FinalOutputs["call.text"])
+			assert.Equal(t, "loud", res.FinalOutputs["call.tone"])
+		})
+		t.Run(flowID+" without its required input", func(t *testing.T) {
+			_, err := call(t, flowID, `{"nickname": "Al"}`)
+			require.ErrorContains(t, err, `input "email" is required`)
+		})
+	}
+}
+
+func TestInputNode_ALoopOverAnEmptyDefaultListRunsNoItem(t *testing.T) {
+	parsed, err := flow.ParseFromJSONWithOptions([]byte(`{"name": "each", "nodes": [
+		{"id": "input", "type": "input", "data": {"properties": {
+			"shops": {"type": "array", "default": []}
+		}}},
+		{"id": "loop", "type": "loop", "data": {"items": "{{input.shops}}", "body": {"nodes": [
+			{"id": "wait", "type": "delay", "data": {"duration": 0}}
+		], "edges": []}}}
+	], "edges": [{"id": "e1", "source": "input", "target": "loop", "type": "success"}]}`),
+		flow.ParseOptions{AllowInputNodes: true})
+	require.NoError(t, err)
+
+	res, err := runner.Run(*parsed, map[string]any{})
+	require.NoError(t, err)
+	assert.Equal(t, 0, res.FinalOutputs["loop.count"])
+}
+
+func TestInputNode_AFieldOfAnObjectLeftEmptyIsNotFound(t *testing.T) {
+	parsed, err := flow.ParseFromJSONWithOptions([]byte(`{"name": "ship", "nodes": [
+		{"id": "input", "type": "input", "data": {"properties": {
+			"address": {"type": "object"}, "token": {"type": "string", "secret": true}
+		}}},
+		{"id": "label", "type": "set_variable", "data": {"variables": {
+			"city": "{{input.address.city}}", "token": "[{{input.token}}]"
+		}}}
+	], "edges": [{"id": "e1", "source": "input", "target": "label", "type": "success"}]}`),
+		flow.ParseOptions{AllowInputNodes: true})
+	require.NoError(t, err)
+
+	_, err = runner.Run(*parsed, map[string]any{})
+	require.ErrorContains(t, err, `step "input" gave no output "address.city"`)
+
+	res, err := runner.Run(*parsed, map[string]any{"address": map[string]any{"city": "Lyon"}})
+	require.NoError(t, err)
+	assert.Equal(t, "Lyon", res.FinalOutputs["label.city"])
+	assert.Equal(t, "[]", res.FinalOutputs["label.token"], "a secret left empty is no text either")
+}

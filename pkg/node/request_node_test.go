@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nanostack-dev/echopoint-runner/pkg/extractors"
 	node "github.com/nanostack-dev/echopoint-runner/pkg/node"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 	"github.com/stretchr/testify/assert"
@@ -114,53 +113,6 @@ func TestPrepareRequest_LeavesUnknownRawTemplateLiteral(t *testing.T) {
 	_, _, body, err := node.PrepareRequestForTest(reqNode, map[string]any{})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"permissions": "{{{missing.permissions}}}"}, body)
-}
-
-func TestCreateResponseBackedErrorResultPreservesHTTPContext(t *testing.T) {
-	reqNode := &node.RequestNode{
-		BaseNode: node.BaseNode{
-			ID:          "step1",
-			DisplayName: "Step 1",
-			NodeType:    spi.KindRequest,
-		},
-		Data: node.RequestData{Method: http.MethodPost},
-	}
-
-	resp := &http.Response{
-		StatusCode: http.StatusUnauthorized,
-		Header: http.Header{
-			"Content-Type": []string{"application/json"},
-		},
-	}
-	respBody := []byte(`{"error":"invalid credentials"}`)
-	parsedBody := map[string]any{"error": "invalid credentials"}
-	_, err := extractors.JSONPathExtractor{Path: "$.id"}.Extract(
-		extractors.NewResponseContext(resp, respBody, parsedBody),
-	)
-	require.Error(t, err)
-
-	result, ok := node.CreateResponseBackedErrorResultForTest(
-		reqNode,
-		map[string]any{"email": "alice@example.com"},
-		"https://example.com/login",
-		map[string]string{"Authorization": "Bearer token"},
-		map[string]any{"email": "alice@example.com"},
-		resp,
-		respBody,
-		parsedBody,
-		err,
-		0,
-	).(*node.RequestExecutionResult)
-	require.True(t, ok)
-
-	assert.Equal(t, "REQUEST_FAILED", *result.ErrorCode)
-	assert.Equal(t, err.Error(), *result.ErrorMsg)
-	assert.Equal(t, http.StatusUnauthorized, result.ResponseStatusCode)
-	assert.Equal(t, map[string][]string(resp.Header), result.ResponseHeaders)
-	assert.Equal(t, respBody, result.ResponseBody)
-	assert.Equal(t, parsedBody, result.ResponseBodyParsed)
-	assert.Equal(t, "https://example.com/login", result.RequestURL)
-	assert.Equal(t, http.MethodPost, result.RequestMethod)
 }
 
 func TestRequestNode_SendsTheQueryParamsOfTheContract(t *testing.T) {

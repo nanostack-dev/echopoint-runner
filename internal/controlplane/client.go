@@ -33,6 +33,8 @@ type Client struct {
 	backoff    Backoff
 	// bashEnabled adds CapabilityBashNode to every claim.
 	bashEnabled bool
+	// browserEnabled adds CapabilityBrowserNode to every claim.
+	browserEnabled bool
 }
 
 type Config struct {
@@ -43,6 +45,9 @@ type Config struct {
 	// BashEnabled declares CapabilityBashNode on every claim: the runner's
 	// operator enabled the bash node (ECHOPOINT_BASH_ENABLED).
 	BashEnabled bool
+	// BrowserEnabled declares CapabilityBrowserNode on every claim: the runner's
+	// operator enabled the browser node (ECHOPOINT_BROWSER_ENABLED).
+	BrowserEnabled bool
 }
 
 type ClaimNextRequest struct {
@@ -89,6 +94,12 @@ const CapabilityPostgresRollback = "postgres_rollback"
 // was started with ECHOPOINT_BASH_ENABLED, and Capabilities never lists it.
 const CapabilityBashNode = "bash_node"
 
+// CapabilityBrowserNode declares that this runner's operator enabled the
+// `browser` node, which drives Chromium on the runner's host. Like
+// CapabilityBashNode it is an opt-in (ECHOPOINT_BROWSER_ENABLED), and
+// Capabilities never lists it.
+const CapabilityBrowserNode = "browser_node"
+
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
 	return []string{
@@ -130,48 +141,13 @@ type ClaimedJob struct {
 }
 
 func (j *ClaimedJob) UnmarshalJSON(data []byte) error {
-	type claimedJobAlias struct {
-		JobID           uuid.UUID                      `json:"job_id"`
-		ExecutionID     uuid.UUID                      `json:"execution_id"`
-		FlowID          uuid.UUID                      `json:"flow_id"`
-		LeaseExpiresAt  time.Time                      `json:"lease_expires_at"`
-		FlowDefinition  json.RawMessage                `json:"flow_definition"`
-		Inputs          map[string]any                 `json:"inputs"`
-		Environment     map[string]string              `json:"environment"`
-		SecretInputKeys []string                       `json:"secret_input_keys,omitempty"`
-		ReferencedFlows flowpkg.ReferencedFlowRegistry `json:"referenced_flows,omitempty"`
-		JobToken        string                         `json:"job_token,omitempty"`
-		MaxHTTPCalls    int                            `json:"max_http_calls_per_execution,omitempty"`
-		TraceContext    *spi.TraceContext              `json:"trace_context,omitempty"`
-	}
-
-	var raw claimedJobAlias
+	type fields ClaimedJob
+	var raw fields
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return fmt.Errorf("decode claimed job: %w", err)
 	}
-
-	inputs := raw.Inputs
-	if len(inputs) == 0 && len(raw.Environment) > 0 {
-		inputs = make(map[string]any, len(raw.Environment))
-		for key, value := range raw.Environment {
-			inputs[key] = value
-		}
-	}
-
-	j.JobID = raw.JobID
-	j.ExecutionID = raw.ExecutionID
-	j.FlowID = raw.FlowID
-	j.LeaseExpiresAt = raw.LeaseExpiresAt
-	j.FlowDefinition = raw.FlowDefinition
-	j.Inputs = inputs
-	j.SecretInputKeys = raw.SecretInputKeys
-	j.JobToken = raw.JobToken
-	j.ReferencedFlows = raw.ReferencedFlows
-	j.MaxHTTPCallsPerExecution = raw.MaxHTTPCalls
-	j.TraceContext = spi.TraceContext{}
-	if raw.TraceContext != nil {
-		j.TraceContext = raw.TraceContext.Sanitized()
-	}
+	raw.TraceContext = raw.TraceContext.Sanitized()
+	*j = ClaimedJob(raw)
 	return nil
 }
 
@@ -232,6 +208,7 @@ func NewRunnerClient(config Config) *Client {
 	headers.Set("X-Organization-Id", config.OrganizationID)
 	client := newClient(config.BaseURL, config.RequestTimeout, headers)
 	client.bashEnabled = config.BashEnabled
+	client.browserEnabled = config.BrowserEnabled
 	return client
 }
 
@@ -246,17 +223,71 @@ func newClient(baseURL string, timeout time.Duration, headers http.Header) *Clie
 		baseURL: strings.TrimRight(baseURL, "/"),
 		headers: headers,
 		httpClient: &http.Client{
-			Timeout: timeout,
+			Timeout:   timeout,
+			Transport: newTransport(defaultLiveness()),
 		},
 	}
 }
 
-// claimCapabilities is Capabilities plus CapabilityBashNode when the operator
-// enabled the bash node.
+// Liveness bounds how long a control-plane connection may go silent before the
+// client gives up on it. Every request to the control plane shares one HTTP/2
+// connection, so a connection that stops carrying packets (a stalled path to
+// the edge) would otherwise hold every in-flight claim, heartbeat and event
+// until the request timeout.
+type Liveness struct {
+	// DialTimeout bounds a new TCP connection.
+	DialTimeout time.Duration
+	// TLSHandshakeTimeout bounds the TLS handshake of a new connection.
+	TLSHandshakeTimeout time.Duration
+	// SendPingTimeout is how long an HTTP/2 connection may receive no frame
+	// before the client sends a PING to check it.
+	SendPingTimeout time.Duration
+	// PingTimeout is how long the client waits for the PING answer before it
+	// closes the connection and fails the requests on it.
+	PingTimeout time.Duration
+}
+
+const (
+	defaultDialTimeout     = 10 * time.Second
+	defaultTLSTimeout      = 10 * time.Second
+	defaultSendPingTimeout = 10 * time.Second
+	defaultPingTimeout     = 5 * time.Second
+	tcpKeepAlive           = 15 * time.Second
+)
+
+func defaultLiveness() Liveness {
+	return Liveness{
+		DialTimeout:         defaultDialTimeout,
+		TLSHandshakeTimeout: defaultTLSTimeout,
+		SendPingTimeout:     defaultSendPingTimeout,
+		PingTimeout:         defaultPingTimeout,
+	}
+}
+
+func newTransport(liveness Liveness) *http.Transport {
+	transport := &http.Transport{}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	}
+	dialer := &net.Dialer{Timeout: liveness.DialTimeout, KeepAlive: tcpKeepAlive}
+	transport.DialContext = dialer.DialContext
+	transport.TLSHandshakeTimeout = liveness.TLSHandshakeTimeout
+	transport.ForceAttemptHTTP2 = true
+	transport.HTTP2 = &http.HTTP2Config{
+		SendPingTimeout: liveness.SendPingTimeout,
+		PingTimeout:     liveness.PingTimeout,
+	}
+	return transport
+}
+
+// claimCapabilities is Capabilities plus the nodes that the operator enabled.
 func (c *Client) claimCapabilities() []string {
 	capabilities := Capabilities()
 	if c.bashEnabled {
 		capabilities = append(capabilities, CapabilityBashNode)
+	}
+	if c.browserEnabled {
+		capabilities = append(capabilities, CapabilityBrowserNode)
 	}
 	return capabilities
 }

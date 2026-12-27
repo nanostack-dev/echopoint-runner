@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,19 +60,12 @@ func tokenNodes(secret bool) string {
 	return `[
 		{"id":"mint","type":"request","data":{"method":"POST","url":"{{baseURL}}/token"},
 		 "outputs":[
-			{"name":"jwt","secret":` + jsonBool(secret) + `,"extractor":{"type":"json_path","path":"$.jwt"}},
+			{"name":"jwt","secret":` + strconv.FormatBool(secret) + `,"extractor":{"type":"json_path","path":"$.jwt"}},
 			{"name":"session","extractor":{"type":"json_path","path":"$.session"}}
 		 ]},
 		{"id":"me","type":"request","data":{"method":"GET","url":"{{baseURL}}/me",
 		 "headers":{"Authorization":"Bearer {{mint.jwt}}"}}}
 	]`
-}
-
-func jsonBool(value bool) string {
-	if value {
-		return "true"
-	}
-	return "false"
 }
 
 func TestRun_MasksASecretOutputInEveryReportAfterItsExtraction(t *testing.T) {
@@ -229,6 +223,8 @@ func pinServer(t *testing.T) *httptest.Server {
 	return server
 }
 
+// nodeResult decodes a reported node result: the redactor reports a masked
+// result as a JSON tree, not as its typed struct.
 func nodeResult(t *testing.T, result *spi.FlowExecutionResult, nodeID string) map[string]any {
 	t.Helper()
 	var decoded map[string]any
@@ -266,6 +262,29 @@ func TestRun_MasksASecretOutputTooShortToMaskByValueByName(t *testing.T) {
 	}
 	if inputs, _ := nodeResult(t, result, "me")["inputs"].(map[string]any); inputs["mint.pin"] != redact.Mask {
 		t.Errorf("the consumer's input should mask the pin by name: %v", inputs)
+	}
+}
+
+// The message of a failed assertion quotes what it compared. A short secret output cannot
+// be masked there by value.
+func TestRun_LeavesAShortSecretOutputOutOfTheMessageOfAnAssertion(t *testing.T) {
+	server := pinServer(t)
+	flowDef := parseFlow(t, `{"name":"pin","nodes":[
+		{"id":"mint","type":"request","data":{"method":"POST","url":"{{baseURL}}/token"},
+		 "assertions":[{"extractor_type":"json_path","extractor_data":{"path":"$.pin"},
+			"operator_type":"equals","operator_data":{"value":"other"}}],
+		 "outputs":[{"name":"pin","secret":true,"extractor":{"type":"json_path","path":"$.pin"}}]}
+	],"edges":[]}`, "baseURL")
+	logs := captureLogs(t)
+
+	result, err := runner.Run(flowDef, map[string]any{"baseURL": server.URL})
+	if spi.ErrorCode(err) != "ASSERTION_FAILED" || !strings.Contains(err.Error(), "assertion 1 failed: ") {
+		t.Fatalf("the assertion should fail with its position, got %v", err)
+	}
+	for _, reported := range []string{err.Error(), encodeJSON(t, result), logs.String()} {
+		if strings.Contains(reported, shortPin) {
+			t.Errorf("the pin leaked: %s", reported)
+		}
 	}
 }
 
@@ -373,5 +392,36 @@ func TestRun_MasksANumericSecretOutputInEveryReport(t *testing.T) {
 	}
 	if got, _ := received.Load().(string); got != `{"typed":123456}` {
 		t.Errorf("the consumer should send the real number, server received %q", got)
+	}
+}
+
+// The code of an email is too short to mask by value, so every output that
+// carries the message is masked in final_outputs too.
+func TestRun_MasksTheMessageOfAnEmailWaitWithAShortSecretInFinalOutputs(t *testing.T) {
+	inbox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"items":[{"id":"msg-1","subject":"PIN 4829","text":"Your PIN is 4829",` +
+			`"html":"<p>Your PIN is 4829</p>","received_at":"2026-11-08T12:00:00Z"}],"count":1,"total":1}`))
+	}))
+	t.Cleanup(inbox.Close)
+	flowDef := parseFlow(t, `{"name":"pin mail","nodes":[
+		{"id":"verify","type":"email_wait","data":{"timeout_ms":2000,"code_pattern":"\\b\\d{4}\\b"},
+		 "outputs":[{"name":"code","secret":true,"extractor":{"type":"json_path","path":"$.code"}}]}
+	],"edges":[]}`)
+
+	result, err := runner.Run(flowDef, map[string]any{"inbox.messages_url": inbox.URL},
+		runner.WithContext(spi.WithJobToken(t.Context(), "tok")))
+	if err != nil || !result.Success {
+		t.Fatalf("flow should succeed, err=%v", err)
+	}
+
+	if encoded := encodeJSON(t, result); strings.Contains(encoded, "4829") {
+		t.Errorf("the report leaked the code: %s", encoded)
+	}
+	if got := result.FinalOutputs["verify.text"]; got != redact.Mask {
+		t.Errorf("final_outputs should mask the message text, got %v", got)
+	}
+	if got := result.FinalOutputs["verify.id"]; got != "msg-1" {
+		t.Errorf("final_outputs should keep the message id, got %v", got)
 	}
 }

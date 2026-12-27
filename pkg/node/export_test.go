@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/nanostack-dev/echopoint-runner/pkg/extractors"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
@@ -16,36 +15,11 @@ func ClassifyRequestErrorForTest(rawURL string, err error) *spi.UserError {
 	return classifyRequestError(rawURL, err)
 }
 
-// RunAssertionsForTest exposes the unexported runAssertions so tests can verify
-// that every assertion outcome is recorded.
-func RunAssertionsForTest(
-	n *RequestNode, ctx extractors.ResponseContext,
-) ([]spi.AssertionResult, error) {
-	return n.runAssertions(ctx)
-}
-
-// ProcessResponseForTest exposes the unexported processResponse so tests can
-// exercise the assert -> extract -> validate -> build path without HTTP.
-func ProcessResponseForTest(
-	n *RequestNode,
-	inputs map[string]any,
-	url string,
-	headers map[string]string,
-	body any,
-	resp *http.Response,
-	respBody []byte,
-	startTime time.Time,
-) (spi.AnyResult, error) {
-	return n.processResponse(inputs, requestExchange{
-		URL: url, Headers: headers, Body: body, Response: resp, ResponseBody: respBody,
-	}, startTime)
-}
-
 func PrepareRequestForTest(
 	n *RequestNode,
 	inputs map[string]any,
 ) (string, map[string]string, any, error) {
-	exchange, err := n.prepareRequest(inputs)
+	exchange, err := n.prepareRequest(spi.ExecutionContext{Inputs: inputs})
 	return exchange.URL, exchange.Headers, exchange.Body, err
 }
 
@@ -55,25 +29,6 @@ func WebhookWaitTimeoutMsForTest(n *WebhookWaitNode) int {
 
 func EmailWaitTimeoutMsForTest(n *EmailWaitNode) int {
 	return n.timeoutMs()
-}
-
-func CreateResponseBackedErrorResultForTest(
-	n *RequestNode,
-	inputs map[string]any,
-	url string,
-	headers map[string]string,
-	body any,
-	resp *http.Response,
-	respBody []byte,
-	parsedBody any,
-	err error,
-	duration time.Duration,
-) spi.AnyResult {
-	return n.createResponseBackedErrorResult(
-		inputs, requestExchange{
-			URL: url, Headers: headers, Body: body, Response: resp, ResponseBody: respBody, ParsedBody: parsedBody,
-		}, nil, err, duration,
-	)
 }
 
 // RecordingClientForTest exposes the HTTP call recording client.
@@ -129,11 +84,6 @@ func PostgresParamForTest(value any) any {
 // RedisReplyForTest exposes the conversion of a reply.
 func RedisReplyForTest(reply any) any {
 	return redisReply(reply)
-}
-
-// TargetHTTPClientForTest exposes the client a request step uses for its target.
-func TargetHTTPClientForTest(nodeID, urlTemplate string) *http.Client {
-	return recordingClient(nodeID, urlTemplate, false)
 }
 
 // BareTargetHTTPClientForTest exposes targetHTTPClient without call recording.

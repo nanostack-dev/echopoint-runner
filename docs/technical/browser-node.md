@@ -1,0 +1,145 @@
+# Browser node
+
+A `browser` node (`spi.KindBrowser`, [`pkg/node/browser_node.go`](../../pkg/node/browser_node.go)) runs steps in Chromium on a self-hosted runner: open a page, fill a form, click, check what a person sees, read a value for the next node. It runs only where the runner's operator opted in.
+
+[saltimbanque](https://github.com/nanostack-dev/saltimbanque) drives the browser and owns the step format: how a target is found, how long a step waits, what each verb accepts ([steps](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md)). This page covers what the runner adds.
+
+## Turn it on
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ECHOPOINT_BROWSER_ENABLED` | `false` | Runs browser nodes and declares the capability `browser_node` on every claim. |
+| `ECHOPOINT_BROWSER_PATH` | empty | The Chromium to start. Empty takes `SALTIMBANQUE_CHROMIUM`, then the build that `saltimbanque install` downloaded, then an installed Chromium or Chrome. |
+| `ECHOPOINT_BROWSER_MAX_CONCURRENT` | `2` | Browsers at once. More browser nodes wait for a free place. |
+| `ECHOPOINT_BROWSER_NETWORK` | `private` | `private`: pages may open private and loopback addresses, as request nodes do. `public`: only the public internet. |
+| `ECHOPOINT_BROWSER_SANDBOX` | `false` | Chromium's own sandbox. Docker's default seccomp profile refuses it. |
+
+[`Dockerfile.browser`](../../Dockerfile.browser) is the runner with the Chromium build that this version of saltimbanque was tested with, pushed as `main-<sha>-browser` beside the plain image. It enables browser nodes itself.
+
+Run it as its own service with a runner label, not in place of the runner that takes every flow: a heavy page needs about 1 GB, and a browser that uses up the memory of a container must not end unrelated runs. Give it an init process (`docker run --init`, `init: true`), which reaps the processes that Chromium leaves behind.
+
+At startup the runner starts a browser and closes it ([`node.NewBrowserHost`](../../pkg/node/browser_host.go)). If that fails, the runner exits instead of declaring a capability it does not have: every job routed to it would fail.
+
+Without its own sandbox, which is the default, Chromium runs as the user of the runner with nothing between them. A page that uses a hole in Chromium can then read what that user can read: the runner's API key in its `.env` file, and other open browsers. Turn on `ECHOPOINT_BROWSER_SANDBOX` where the host allows it, keep the runner up to date, since it brings the Chromium build, and open pages that you trust.
+
+Two gates keep a browser off every other runner, as for the [bash node](bash-node.md#bash-opt-in): Echopoint hands a job with a browser node only to a claim that declares `browser_node`, and a runner without the option fails the node with `BROWSER_NOT_ENABLED`. `controlplane.Capabilities()` never lists it. A library caller passes `runner.WithBrowsers(host)`, or sets `jobrunner.Config.Browsers` and adds `jobrunner.CapabilityBrowserNode` to its claim. On a Cloud job the node always fails with `BROWSER_NEEDS_SELF_HOSTED_RUNNER`.
+
+## Data
+
+| Field | Meaning |
+| --- | --- |
+| `steps` | Required, 1 to 200 [steps](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md). A key that no step has is refused, never ignored. At most 7 of them are `screenshot` steps, and all together take at most 1 MiB as YAML, the limit of a flow file. |
+| `base_url` | Where relative addresses start. A template. |
+| `device` | A phone, a tablet or a desktop, such as `Pixel 7`: its size, touch and user agent. The browser stays Chromium. |
+| `viewport`, `locale`, `timezone` | For example `1280x720`, `fr-CA`, `Europe/Paris`. `viewport` wins over the size of `device`. |
+| `color_scheme` | `light`, `dark` or `no-preference`. |
+| `geolocation` | `{latitude, longitude}` in degrees. Pages may read it without asking. |
+| `permissions` | What pages may do without asking: `background-sync`, `clipboard-read`, `clipboard-write`, `geolocation` (needs the field `geolocation`), `notifications`, `payment-handler`, `screen-wake-lock`, `storage-access`. |
+| `clock` | The time that the pages see at the first step, such as `2026-12-24T09:00:00Z`. |
+| `http_credentials` | `{username, password, origin}` for a site that asks for a login before it shows a page. `password` is one template, such as `{{site_password}}`: a password in the flow is refused. Only `origin`, or else the site of `base_url` or of the first `goto`, gets it. |
+| `mocks` | Answers in place of the server, from the first step on, for requests of all pages. With the `mock` steps at most 50, and each at most 256 KiB once its names have values. |
+| `overlays` | What can come over the page at any time, such as a cookie banner, and what to click then. At most 20. |
+| `files` | Files for `upload` steps, at most 10, each `{filename, content, content_type, encoding}` with at most 1 MiB of `content`. `encoding` is `text` (default, a template) or `base64`. |
+| `timeout_ms` | Limit of all steps. Default 120000, allowed 1 to 600000. |
+
+Except `files`, the fields have the names, the forms and the rules of the keys at the [top of a step file](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md#top-of-the-file). A step file has three more, which the node does not take: `name` (the node has a display name), `inputs` (the flow declares them) and `browser` (there is only Chromium).
+
+Texts of steps, mocks, overlays and `http_credentials` are templates. `{{name}}` is a value of the flow, resolved once before the first step; `{{steps.name}}` is a value that an earlier `read` step saved, so a node with the ID `steps` cannot be referenced here. A name without a value fails the node before the first step.
+
+An upload never reads a file of the runner's host: `files` in a step names an entry of the node's `files`, and a path is refused. A mock has its content in the flow, never in a file.
+
+`base_url`, `http_credentials`, `overlays` and all mocks have at most 4 MiB together once their names have values. In the `json` of a mock a value counts as JSON writes it, so a quote takes two bytes. A value that a step saves counts for nothing here, because nobody knows it before; saltimbanque limits each `mock` step to 4 MiB. The limits are there because the runner holds one copy of an answer for each request that waits for it: a page that asks 20,000 times at once for a mock of 256 KiB makes it take about 2 GB for some seconds.
+
+saltimbanque knows more permissions. The node refuses those that give a page something of the runner's machine: `camera`, `microphone`, `midi`, `midi-sysex`, `local-fonts`, `local-network-access` and the sensors.
+
+## Execution
+
+- Each node starts its own Chromium with a new profile and ends it, so nothing passes from one run to the next. Chromium gets none of the runner's environment, which holds `ECHOPOINT_RUNNER_API_KEY`.
+- Steps run in order and the first failure ends the node. A step is never retried: a click may have changed something. saltimbanque waits for elements by itself.
+- Every connection goes through [`BrowserHost.dial`](../../pkg/node/browser_host.go): pages, redirects, iframes, scripts and WebSockets. The address is checked after name resolution, so a public name that leads to a refused address is refused too. Link-local addresses and cloud metadata services are refused under both policies. On a [tailnet](tailnet.md), pages reach the same hosts as request nodes.
+- A mock opens no other way: a request that it lets through (`delay` alone, `times` used up, a method that does not fit) and the target of a redirect that it answers with go through the same dialer.
+- A mock with an answer never takes a request for a page, an iframe, a script or a worker. That one goes to the server, and the step has a warning.
+- `file:`, `chrome:` and other local addresses are refused.
+- Page traffic does not count against the HTTP call limit, is not paced and is not in `http_calls`: one page can send a hundred requests. Connections are in the debug log.
+
+## Result
+
+The outputs, published for `{{node_id.title}}`-style references, and the body that assertions read:
+
+```json
+{"values": {"order": "A-1042"}, "final_url": "https://shop.example/paid", "title": "Paid", "duration_ms": 3120}
+```
+
+`values` holds what `read` steps saved, by `save_as`: `{{node_id.values.order}}`. They have at most 1 MiB together. A request node reports as much of a response body ([response size](http-calls.md#response-size)), and the values travel like it: in the event of the node and in the completion of the run. A body is cut there, but the next node reads the values, and half a value would be a wrong one. So over the limit the node fails with `BROWSER_VALUES_TOO_LARGE` and keeps none.
+
+The page writes `title` and `final_url`, so they are cut: the title to 2048 characters, before it leaves the page, and the address to 2 KiB. A cut text ends with `…`, and assertions see the cut text too.
+
+The result also has:
+
+- `steps`: each step with its target, status (`passed`, `failed`, `skipped`, `not_run`), time, error and warnings. It names what was filled, never the value.
+- `screenshots`: at most 8, from at most 7 `screenshot` steps and one named `failure` when a step fails. They are JPEG, at most 256 KiB each and 1 MiB together. One that stays larger is reported with `omitted: "too_large"` and no data, never cut. The picture of the failure is never left out for its size: it may take the whole 1 MiB, and is made smaller until it fits. With `device`, a picture that is too large gets half its size first, because a phone has up to nine pixels where a page without `device` has one. `omitted: "may_show_secret"` is explained under [Secrecy](#secrecy).
+- `pages` that opened, `dialogs` that no step expected, `downloads` (name, address and size; the content is not kept, and a file over 64 MiB fails the step), and `browser_version`.
+
+A failed node keeps its outputs, so an always-run node can read them.
+
+Only a browser node at the top of a flow has steps and pictures in the report. The result of a loop, a poll or a module holds iterations, attempts or outputs, not the results of the nodes inside, so a browser node there leaves no picture, also not of its failure. To see the page of a failure, run the node at the top of a flow.
+
+## Errors
+
+All are `spi.UserError`s.
+
+| Code | When |
+| --- | --- |
+| `BROWSER_NOT_ENABLED` | The operator did not enable browser nodes, or a library caller did not pass `runner.WithBrowsers`. |
+| `BROWSER_NEEDS_SELF_HOSTED_RUNNER` | The node ran on a Cloud job. |
+| `BROWSER_EXPECTATION_FAILED` | An `expect` step did not see what it wants. The message has what the page showed. |
+| `BROWSER_STEP_FAILED` | Another step failed: no such element, several matches, covered, a page that did not load. |
+| `BROWSER_TIMEOUT` | `timeout_ms` of the node ended. |
+| `BROWSER_ADDRESS_REFUSED` | A step led to an address that the policy refuses. |
+| `BROWSER_CRASHED` | The page or the browser crashed, most often for lack of memory. |
+| `BROWSER_START_FAILED` | Chromium did not start. |
+| `BROWSER_CANCELLED` | The run was cancelled. |
+| `BROWSER_VALUES_TOO_LARGE` | The `read` steps saved more than 1 MiB together. |
+| `BROWSER_INPUT_INVALID` | A value made a step or a page setting invalid, such as an address that is not http or https, an empty password, or a mock that is too large with it. |
+| `NODE_INPUT_VALIDATION_FAILED` | A template names an input or output that has no value. |
+
+## Secrecy
+
+The page gets every value that the run's [redaction](secret-redaction.md) masks before the first step, and each one that a parallel node learns later, at once ([`redact.Watch`](../../pkg/redact/context.go)). Pictures cover each text of the page that shows one, whether or not a step names it, and the field it was typed into. A picture that was taken before a parallel node learned a secret can show it.
+
+- **The password of `http_credentials`** is a secret of the run from this node on, also when the flow does not declare it as one, and so is the header that carries it (`base64(username:password)`). Both are masked by value whatever their length ([`redact.LearnSecret`](../../pkg/redact/context.go)), so a password such as `demo` masks that text everywhere in the report, except in what the runner itself writes there, such as `status: passed`. This also holds when the node fails before a browser starts. Declare it as a secret input all the same: what an earlier node reported is not masked afterwards.
+- **A secret in a mock** is masked where the report quotes the mock, and covered in the pictures of the page that shows it. The report never has the content of a mock.
+- **`read` with `secret: true`** makes its value a secret output of the run: masked from then on, while later nodes still read it. A picture from before that step can show the value, so it has no data and `omitted: "may_show_secret"`. Read a secret as soon as the page shows it: when an earlier step fails, nobody knows the secret yet, and the picture and the error can show it.
+- **A declared output with `secret: true`** can come from any part of the page, so its node keeps no picture. Its value is masked in all texts, also when the node fails after the read. When a step fails before the value was read, the report is sealed (below). To keep the steps and the covered pictures, use `secret: true` on the `read` step and `{{node_id.values.name}}` in the next node instead.
+- **A secret too short to mask by value** is masked by name only. When a step or a file names one (`{{mint.pin}}`), or when the node reads one itself, the report is [sealed](secret-redaction.md#learned-values) like that of the node that produced it: no steps, no pictures, and `values`, `title`, `final_url` and the outputs that the node declares masked by name. If a step also failed, the error has the code and the step, not the reason, which could quote the page. For a `read` with `secret: true` the reason stays, because saltimbanque masks the value there. The message of a failed assertion leaves out the values it compared.
+
+A text that is cut loses the first part of a secret at the cut too ([`redact.HideCut`](../../pkg/redact/context.go)), because masking by value would not find it.
+
+Pixels are not searched: a secret that a page draws in a canvas, an image or a video shows in a screenshot, and so does one of fewer than four characters outside a field. A short secret output that the page shows although no step names it is not found either. Pictures cover up to about 4 MiB of secrets; a run with more fails its `screenshot` steps.
+
+## What changed with saltimbanque v0.2.0
+
+The runner used v0.1.0 before. A flow that was saved then runs as it did, with these differences:
+
+| Where | v0.1.0 | v0.2.0 |
+| --- | --- | --- |
+| `upload` of a file without `content_type` | The page saw `text/plain; charset=utf-8` for a `.txt`, and the same for other text files | `text/plain`, as in a browser that a person uses |
+| `upload` on a button that opens the file chooser | Failed: not a file field | Works |
+| `click` with `dialog` when the page asks "Leave this page?" | The question was accepted and did not count, so the step failed with "opened no dialog" | It counts. `dismiss` stays on the page, `accept` leaves |
+| `click` with `optional: true` while the page computes | Failed with "the page did not answer" | Waits for the page, longer than `timeout_ms` if it must, and is skipped |
+| A check that fails while the page computes | "the page did not answer" | Waits for the page a moment longer, and says what it showed |
+| Two matches of which the page is about to remove one | Could fail as ambiguous on a slow machine | Waits a moment longer |
+| A second click on the same link within three seconds | Chromium could ignore it | Is followed |
+| Pictures | Covered every password field | Cover only one that is visible and has a value |
+| Texts of errors and warnings | | Some say more. Do not assert on them |
+| Flow file: a value with ` #` behind it and spaces at the end of the line | Compiled, with the text before `#` | Refused, like one without the spaces: use quotes |
+
+In the other direction nothing warns: a runner with v0.1.0 refuses the new verbs and keys of a step, but **ignores the new page settings without a word**. A request that a mock should answer then goes to the real server. Upgrade every runner that declares `browser_node` before a flow uses them.
+
+## Flow files
+
+The flow file writes the node as `browser:` ([flow files](flow-files.md#browser-steps)).
+
+## Tests
+
+[`browser_host_test.go`](../../pkg/node/browser_host_test.go) covers the address policy, the tailnet and the limits of screenshots; [`browser_node_test.go`](../../pkg/node/browser_node_test.go) validation, a full run, failures, the limits of texts and values, the time limit and a cancel; [`browser_data_test.go`](../../pkg/node/browser_data_test.go) the page settings, a web app with mocks on a phone, and that a mock opens no way around the address policy; [`pkg/runner/browser_test.go`](../../pkg/runner/browser_test.go) that no secret is reported; [`browser_secrecy_test.go`](../../pkg/runner/browser_secrecy_test.go) and [`browser_settings_secrecy_test.go`](../../pkg/runner/browser_settings_secrecy_test.go) the rules under Secrecy, by the colors in the pictures; [`pkg/flowdsl/browser_test.go`](../../pkg/flowdsl/browser_test.go) the flow file.

@@ -13,10 +13,9 @@ import (
 // (e.g. an int statusCode vs the string "200").
 type Comparator func(actual, expected any) (bool, error)
 
-// comparators is the operator dispatch registry. Built-ins are registered below;
-// additional operators register via Register without editing this core.
+// comparators is the operator dispatch registry.
 //
-//nolint:gochecknoglobals // immutable-after-init operator dispatch registry
+//nolint:gochecknoglobals // immutable operator dispatch registry
 var comparators = map[OperatorType]Comparator{
 	OperatorTypeEquals: func(a, e any) (bool, error) {
 		return toString(a) == toString(e), nil
@@ -58,12 +57,6 @@ var comparators = map[OperatorType]Comparator{
 	OperatorTypeNotEmpty: func(a, _ any) (bool, error) {
 		return !isEmpty(a), nil
 	},
-}
-
-// Register adds (or overrides) the comparator for an operator type. Call from an
-// init() so a new operator becomes available without editing the dispatch core.
-func Register(operatorType OperatorType, comparator Comparator) {
-	comparators[operatorType] = comparator
 }
 
 // Compare applies the registered comparator for operatorType, returning an error
