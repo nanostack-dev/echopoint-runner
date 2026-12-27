@@ -26,13 +26,11 @@ type AnyNode interface {
 type RequestExecutionResult struct {
 	spi.BaseExecutionResult
 
-	// HTTP Request fields
 	RequestMethod  string            `json:"request_method"`
 	RequestURL     string            `json:"request_url"`
 	RequestHeaders map[string]string `json:"request_headers"`
 	RequestBody    any               `json:"request_body,omitempty"`
 
-	// HTTP Response fields
 	ResponseStatusCode int                 `json:"response_status_code"`
 	ResponseHeaders    map[string][]string `json:"response_headers"`
 	ResponseBody       []byte              `json:"response_body,omitempty"`
@@ -41,10 +39,6 @@ type RequestExecutionResult struct {
 	// sent without its parsed form.
 	ResponseBodyTruncated bool `json:"response_body_truncated,omitempty"`
 
-	// AssertionResults now lives on the embedded BaseExecutionResult so the
-	// engine-level assertion pass fills it uniformly; the wire shape (the
-	// "assertion_results" tag) is unchanged.
-
 	// assertionCtx is the ResponseContext the engine's assertion/output pass
 	// evaluates against. It is built during Execute (on a successful HTTP
 	// exchange) and exposed via AssertionContext(); it is never serialized.
@@ -52,7 +46,6 @@ type RequestExecutionResult struct {
 	// bodyHold is the response budget reservation for the body assertionCtx holds.
 	bodyHold *bodyReservation
 
-	// Timing
 	DurationMs int64 `json:"duration_ms"`
 }
 
@@ -186,10 +179,6 @@ type PollExecutionResult struct {
 type AssertExecutionResult struct {
 	spi.BaseExecutionResult
 
-	// AssertionResults now lives on the embedded BaseExecutionResult so the
-	// engine-level assertion pass fills it uniformly (wire tag "assertion_results"
-	// unchanged).
-	//
 	// assertionCtx is the ResponseContext the engine's assertion/output pass
 	// evaluates against. It is built during Execute from the resolved target
 	// value and exposed via AssertionContext(); it is never serialized.
@@ -249,7 +238,6 @@ type SseExecutionResult struct {
 	// timeout, eof, assertion_failure).
 	StopReason string `json:"stop_reason,omitempty"`
 
-	// Timing
 	DurationMs int64 `json:"duration_ms"`
 }
 

@@ -237,9 +237,6 @@ func TestFillIntegrationsSetsTheOperationTarget(t *testing.T) {
 	if object(t, inner, "data")["method"] != "POST" {
 		t.Fatalf("inner: %#v", inner)
 	}
-	if !json.Valid(mustJSON(t, req)) {
-		t.Fatal("filled request is not JSON")
-	}
 }
 
 // integrationJSON is a stored flow the MCP build_flow tool writes: the

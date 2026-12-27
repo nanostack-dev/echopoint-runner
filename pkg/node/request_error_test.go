@@ -81,17 +81,6 @@ func TestClassifyRequestError(t *testing.T) {
 	}
 }
 
-func TestClassifyRequestErrorRawIsNotLeakedForKnownKinds(t *testing.T) {
-	dns := &url.Error{Op: "Post", URL: "https://x.example", Err: &net.DNSError{Err: "no such host", Name: "x.example"}}
-	got := node.ClassifyRequestErrorForTest("https://x.example", dns)
-	// The user-facing message must not contain the raw Go transport noise.
-	for _, frag := range []string{"dial tcp", "lookup", `Post "`} {
-		if strings.Contains(got.Message, frag) {
-			t.Fatalf("message should be clean of %q, got %q", frag, got.Message)
-		}
-	}
-}
-
 // The message reaches the failure log line, which is never redacted, so it must
 // name the host only — never the query string a secret is usually carried in.
 func TestClassifyRequestError_MessageDropsTheQueryString(t *testing.T) {

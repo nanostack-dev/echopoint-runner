@@ -1,9 +1,6 @@
 package runner
 
 import (
-	"context"
-	"time"
-
 	"github.com/nanostack-dev/echopoint-runner/pkg/engine"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -30,20 +27,6 @@ func Retry(attempts int) engine.Middleware {
 				}
 			}
 			return result, err
-		}
-	}
-}
-
-// Timeout bounds each node execution to d, layered on top of the caller's
-// context. A node that respects its context (HTTP request, delay) aborts when
-// the deadline elapses.
-func Timeout(d time.Duration) engine.Middleware {
-	return func(next engine.NodeExecutor) engine.NodeExecutor {
-		return func(ec spi.ExecutionContext) (spi.AnyResult, error) {
-			ctx, cancel := context.WithTimeout(ec.Context(), d)
-			defer cancel()
-			ec.Ctx = ctx
-			return next(ec)
 		}
 	}
 }
