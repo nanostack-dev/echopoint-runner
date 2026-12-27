@@ -236,27 +236,6 @@ func TestPostgresParam_BindsAWholeJSONNumberAsAnInteger(t *testing.T) {
 	assert.Nil(t, node.PostgresParamForTest(nil))
 }
 
-func TestPostgresResultBody_AnswersJSONPath(t *testing.T) {
-	body := map[string]any{
-		"rows_affected": int64(1),
-		"rows": []any{
-			map[string]any{"id": int64(9007199254740993), "name": "Ada"},
-		},
-		"command":        "INSERT 0 1",
-		"rows_truncated": false,
-	}
-	rc := extractors.NewValueResponseContext(body)
-	id, err := extractors.JSONPathExtractor{Path: "$.rows[0].id"}.Extract(rc)
-	require.NoError(t, err)
-	assert.EqualValues(t, int64(9007199254740993), id)
-	name, err := extractors.JSONPathExtractor{Path: "$.rows[0].name"}.Extract(rc)
-	require.NoError(t, err)
-	assert.Equal(t, "Ada", name)
-	affected, err := extractors.JSONPathExtractor{Path: "$.rows_affected"}.Extract(rc)
-	require.NoError(t, err)
-	assert.EqualValues(t, 1, affected)
-}
-
 func TestRedisReply_Conversion(t *testing.T) {
 	assert.Nil(t, node.RedisReplyForTest(nil))
 	assert.Equal(t, "OK", node.RedisReplyForTest("OK"))

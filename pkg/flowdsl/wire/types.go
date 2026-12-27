@@ -3,6 +3,7 @@
 package wire
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"time"
@@ -37,6 +38,7 @@ const (
 	PostgresFlowNodeTypePostgres   PostgresFlowNodeType  = "postgres"
 	RedisFlowNodeTypeRedis         RedisFlowNodeType     = "redis"
 	BashFlowNodeTypeBash           BashFlowNodeType      = "bash"
+	BrowserFlowNodeTypeBrowser     BrowserFlowNodeType   = "browser"
 	EmailWaitFlowNodeTypeEmailWait EmailWaitFlowNodeType = "email_wait"
 	InputFlowNodeTypeInput         InputFlowNodeType     = "input"
 	OutputFlowNodeTypeOutput       OutputFlowNodeType    = "output"
@@ -325,8 +327,7 @@ type FlowMetadata struct {
 	// TargetEnvironmentKey Optional default organization environment key to use when launching this flow.
 	//
 	// Examples: staging
-	TargetEnvironmentKey *string                `json:"target_environment_key,omitempty"`
-	AdditionalProperties map[string]interface{} `json:"-"`
+	TargetEnvironmentKey *string `json:"target_environment_key,omitempty"`
 }
 
 // FlowNode A node in a flow definition, discriminated by `type`. Every variant here is a
@@ -1028,269 +1029,115 @@ type WebhookWaitNodeData struct {
 }
 
 func (t *FlowNode) FromRequestFlowNode(v RequestFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"request"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "request")
 }
 
 func (t FlowNode) AsRequestFlowNode() (RequestFlowNode, error) {
-	var body RequestFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[RequestFlowNode](t)
 }
 
 func (t *FlowNode) FromDelayFlowNode(v DelayFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"delay"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "delay")
 }
 
 func (t FlowNode) AsDelayFlowNode() (DelayFlowNode, error) {
-	var body DelayFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[DelayFlowNode](t)
 }
 
 func (t *FlowNode) FromModuleFlowNode(v ModuleFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"module"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "module")
 }
 
 func (t FlowNode) AsModuleFlowNode() (ModuleFlowNode, error) {
-	var body ModuleFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[ModuleFlowNode](t)
 }
 
 func (t *FlowNode) FromSetVariableFlowNode(v SetVariableFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"set_variable"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "set_variable")
 }
 
 func (t FlowNode) AsSetVariableFlowNode() (SetVariableFlowNode, error) {
-	var body SetVariableFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[SetVariableFlowNode](t)
 }
 
 func (t *FlowNode) FromAssertFlowNode(v AssertFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"assert"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "assert")
 }
 
 func (t FlowNode) AsAssertFlowNode() (AssertFlowNode, error) {
-	var body AssertFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[AssertFlowNode](t)
 }
 
 func (t *FlowNode) FromBranchFlowNode(v BranchFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"branch"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "branch")
 }
 
 func (t FlowNode) AsBranchFlowNode() (BranchFlowNode, error) {
-	var body BranchFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[BranchFlowNode](t)
 }
 
 func (t *FlowNode) FromLoopFlowNode(v LoopFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"loop"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "loop")
 }
 
 func (t FlowNode) AsLoopFlowNode() (LoopFlowNode, error) {
-	var body LoopFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[LoopFlowNode](t)
 }
 
 func (t *FlowNode) FromPollFlowNode(v PollFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"poll"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "poll")
 }
 
 func (t FlowNode) AsPollFlowNode() (PollFlowNode, error) {
-	var body PollFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[PollFlowNode](t)
 }
 
 func (t *FlowNode) FromSseFlowNode(v SseFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"sse"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "sse")
 }
 
 func (t FlowNode) AsSseFlowNode() (SseFlowNode, error) {
-	var body SseFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[SseFlowNode](t)
 }
 
 func (t *FlowNode) FromWebhookWaitFlowNode(v WebhookWaitFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"webhook_wait"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "webhook_wait")
 }
 
 func (t FlowNode) AsWebhookWaitFlowNode() (WebhookWaitFlowNode, error) {
-	var body WebhookWaitFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[WebhookWaitFlowNode](t)
 }
 
 func (t *FlowNode) FromEmailWaitFlowNode(v EmailWaitFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"email_wait"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "email_wait")
 }
 
 func (t FlowNode) AsEmailWaitFlowNode() (EmailWaitFlowNode, error) {
-	var body EmailWaitFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[EmailWaitFlowNode](t)
 }
 
 func (t *FlowNode) FromPostgresFlowNode(v PostgresFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"postgres"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "postgres")
 }
 
 func (t FlowNode) AsPostgresFlowNode() (PostgresFlowNode, error) {
-	var body PostgresFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[PostgresFlowNode](t)
 }
 
 func (t *FlowNode) FromRedisFlowNode(v RedisFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"redis"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "redis")
 }
 
 func (t FlowNode) AsRedisFlowNode() (RedisFlowNode, error) {
-	var body RedisFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[RedisFlowNode](t)
 }
 
 func (t *FlowNode) FromBashFlowNode(v BashFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"bash"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "bash")
 }
 
 func (t FlowNode) AsBashFlowNode() (BashFlowNode, error) {
-	var body BashFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[BashFlowNode](t)
 }
 
 // BashFlowNode defines model for BashFlowNode. The Echopoint contract has no
@@ -1332,6 +1179,130 @@ type BashNodeData struct {
 	// TimeoutMs Budget for the command, in milliseconds.
 	TimeoutMs *int `json:"timeout_ms,omitempty"`
 }
+
+func (t *FlowNode) FromBrowserFlowNode(v BrowserFlowNode) error {
+	return t.from(v, "browser")
+}
+
+// AsBrowserFlowNode keeps the digits of a number: the answer of a mock can hold an ID that a
+// float64 would round.
+func (t FlowNode) AsBrowserFlowNode() (BrowserFlowNode, error) {
+	var body BrowserFlowNode
+	decoder := json.NewDecoder(bytes.NewReader(t.union))
+	decoder.UseNumber()
+	err := decoder.Decode(&body)
+	return body, err
+}
+
+// BrowserFlowNode defines model for BrowserFlowNode.
+type BrowserFlowNode struct {
+	// Assertions Validation assertions, evaluated against the node's result body.
+	Assertions *[]CompositeAssertion `json:"assertions,omitempty"`
+
+	// Data Steps in a browser on a self-hosted runner whose operator enabled it.
+	Data BrowserNodeData `json:"data"`
+
+	// DisplayName Human-readable name for the node
+	DisplayName string `json:"display_name"`
+
+	// Id Unique identifier for the node
+	Id string `json:"id"`
+
+	// Outputs Named outputs extracted from the result body
+	Outputs *[]Output `json:"outputs,omitempty"`
+
+	// RunWhen Controls whether a node runs only in the normal success path or also after the main flow has already failed.
+	RunWhen *FlowNodeRunWhen    `json:"run_when,omitempty"`
+	Type    BrowserFlowNodeType `json:"type"`
+}
+
+// BrowserFlowNodeType defines model for BrowserFlowNode.Type.
+type BrowserFlowNodeType string
+
+// BrowserNodeData Steps in one browser page, in the format of saltimbanque. The result body is
+// values, final_url, title and duration_ms. Default timeout is 120 seconds, at most 600.
+type BrowserNodeData struct {
+	// BaseUrl Address that relative addresses start from. Supports template variables.
+	BaseUrl *string `json:"base_url,omitempty"`
+
+	// Clock Time that the pages see at the first step, such as 2026-12-24T09:00:00Z.
+	Clock *string `json:"clock,omitempty"`
+
+	// ColorScheme What prefers-color-scheme says: light, dark or no-preference.
+	ColorScheme *string `json:"color_scheme,omitempty"`
+
+	// Device Phone, tablet or desktop whose size, touch and user agent the browser takes, such as Pixel 7.
+	Device *string `json:"device,omitempty"`
+
+	// Files Files that upload steps send, by the name the steps use, at most 10.
+	Files *map[string]BrowserFile `json:"files,omitempty"`
+
+	// Geolocation Where the device is. Pages may read it without asking.
+	Geolocation *BrowserGeolocation `json:"geolocation,omitempty"`
+
+	// HttpCredentials Login for a site that asks for one before it shows a page.
+	HttpCredentials *BrowserHttpCredentials `json:"http_credentials,omitempty"`
+
+	// Locale Language of the browser, such as fr-CA.
+	Locale *string `json:"locale,omitempty"`
+
+	// Mocks Answers for requests in place of the server, at most 50 with those of the steps.
+	Mocks *[]map[string]interface{} `json:"mocks,omitempty"`
+
+	// Overlays What can come over the page at any time, and what to click then, at most 20.
+	Overlays *[]map[string]interface{} `json:"overlays,omitempty"`
+
+	// Permissions What pages may do without asking, such as clipboard-write.
+	Permissions *[]string `json:"permissions,omitempty"`
+
+	// Steps The steps, in order, at most 200. Each has one verb, such as goto, click, fill or expect.
+	Steps []map[string]interface{} `json:"steps"`
+
+	// TimeoutMs Budget for all steps, in milliseconds.
+	TimeoutMs *int `json:"timeout_ms,omitempty"`
+
+	// Timezone Time zone of the browser, such as Europe/Paris.
+	Timezone *string `json:"timezone,omitempty"`
+
+	// Viewport Page size, such as 1280x720.
+	Viewport *string `json:"viewport,omitempty"`
+}
+
+// BrowserGeolocation A position on earth, in degrees.
+type BrowserGeolocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
+// BrowserHttpCredentials A login that a site asks for before it shows a page.
+type BrowserHttpCredentials struct {
+	// Origin Scheme and host of the site. The default is that of base_url, or of the first goto.
+	Origin *string `json:"origin,omitempty"`
+
+	// Password One template reference, such as {{site_password}}, never the password itself.
+	Password string `json:"password"`
+
+	// Username Name of the user. Supports template variables.
+	Username string `json:"username"`
+}
+
+// BrowserFile A file that an upload step sends.
+type BrowserFile struct {
+	// Content The content. Text supports template variables.
+	Content string `json:"content"`
+
+	// ContentType Media type, such as text/csv.
+	ContentType *string `json:"content_type,omitempty"`
+
+	// Encoding How content is written, text by default.
+	Encoding *BrowserFileEncoding `json:"encoding,omitempty"`
+
+	// Filename Name that the page sees, without a path.
+	Filename string `json:"filename"`
+}
+
+// BrowserFileEncoding defines model for BrowserFile.Encoding.
+type BrowserFileEncoding string
 
 // PostgresFlowNode defines model for PostgresFlowNode.
 type PostgresFlowNode struct {
@@ -1478,41 +1449,19 @@ type OutputProperty struct {
 }
 
 func (t *FlowNode) FromInputFlowNode(v InputFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"input"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "input")
 }
 
 func (t FlowNode) AsInputFlowNode() (InputFlowNode, error) {
-	var body InputFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[InputFlowNode](t)
 }
 
 func (t *FlowNode) FromOutputFlowNode(v OutputFlowNode) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = jsonMerge(b, []byte(`{"type":"output"}`))
-	if err != nil {
-		return err
-	}
-	t.union = b
-	return nil
+	return t.from(v, "output")
 }
 
 func (t FlowNode) AsOutputFlowNode() (OutputFlowNode, error) {
-	var body OutputFlowNode
-	err := json.Unmarshal(t.union, &body)
-	return body, err
+	return as[OutputFlowNode](t)
 }
 
 func (t FlowNode) MarshalJSON() ([]byte, error) {
@@ -1529,17 +1478,23 @@ func (t *FlowNode) UnmarshalJSON(b []byte) error {
 	return t.union.UnmarshalJSON(b)
 }
 
-func jsonMerge(dst, patch []byte) ([]byte, error) {
-	var base map[string]json.RawMessage
-	if err := json.Unmarshal(dst, &base); err != nil {
-		return nil, err
+// from stores v as the node, with its type set to kind.
+func (t *FlowNode) from(v any, kind string) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
 	}
-	var over map[string]json.RawMessage
-	if err := json.Unmarshal(patch, &over); err != nil {
-		return nil, err
+	var fields map[string]json.RawMessage
+	if err = json.Unmarshal(b, &fields); err != nil {
+		return err
 	}
-	for key, value := range over {
-		base[key] = value
-	}
-	return json.Marshal(base)
+	fields["type"] = json.RawMessage(`"` + kind + `"`)
+	t.union, err = json.Marshal(fields)
+	return err
+}
+
+func as[T any](t FlowNode) (T, error) {
+	var body T
+	err := json.Unmarshal(t.union, &body)
+	return body, err
 }

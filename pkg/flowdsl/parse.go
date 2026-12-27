@@ -27,7 +27,7 @@ func parseSource(path string, src []byte) *graph {
 		g.add(Error, 1, "file is empty")
 		return g
 	}
-	parsed := parseGraph(path, doc.Content[0], false)
+	parsed := parseGraph(path, src, doc.Content[0], false)
 	parsed.rejectMoreDocuments(dec)
 	return parsed
 }
@@ -62,8 +62,8 @@ func emptyDocument(doc *yaml.Node) bool {
 	return isNull(body) && body.Value == ""
 }
 
-func parseGraph(path string, n *yaml.Node, inline bool) *graph {
-	g := &graph{path: path, inline: inline, version: defaultFlowVersion, line: lineOf(n)}
+func parseGraph(path string, src []byte, n *yaml.Node, inline bool) *graph {
+	g := &graph{path: path, source: src, inline: inline, version: defaultFlowVersion, line: lineOf(n)}
 	m, err := mappingOf(n)
 	if err != nil {
 		g.add(Error, lineOf(n), "%s", err.Error())
@@ -103,7 +103,7 @@ func (g *graph) readFile(m ymap) {
 	g.inputs = g.takeStringList(m, "inputs")
 	g.public = g.takeStringList(m, "outputs")
 	if g.name == "" {
-		g.add(Error, orLine(m, "name"), "name is required")
+		g.add(Error, m.keyLine("name"), "name is required")
 	}
 	if g.role != "" && g.role != string(wire.FlowRoleTest) && g.role != string(wire.FlowRoleFunction) {
 		g.add(Error, m.keyLine("role"), "role must be test or function")
@@ -224,6 +224,7 @@ func (g *graph) parseNode(id string, m ymap) *dslNode {
 		g.checkIntegrationExpects(node, exp.Line)
 		g.checkDatabaseExpects(node, exp.Line)
 		g.checkBashExpects(node, exp.Line)
+		g.checkBrowserExpects(node, exp.Line)
 	}
 	if node.kind == kindAssert && !hadExpect {
 		g.add(Error, node.line, "node %q assert needs an expect", id)
@@ -231,10 +232,7 @@ func (g *graph) parseNode(id string, m ymap) *dslNode {
 	if in, ok := m.take("inputs"); ok {
 		g.applyInputs(node, in)
 	}
-	for _, key := range m.leftover() {
-		g.add(Error, m.keyLine(key), "node %q: unknown field %q", id, key)
-		delete(m.val, key)
-	}
+	g.rejectNodeFields(id, m)
 	return node
 }
 

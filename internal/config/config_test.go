@@ -146,3 +146,42 @@ func TestRunnerLabelsRejectsMoreThanSixteen(t *testing.T) {
 
 	require.EqualError(t, err, "ECHOPOINT_RUNNER_LABELS: at most 16 labels, got 17")
 }
+
+func TestLoadBrowserOptions(t *testing.T) {
+	t.Setenv("ECHOPOINT_ORGANIZATION_ID", "test-org")
+	t.Setenv("ECHOPOINT_RUNNER_API_KEY", "test-key")
+	t.Setenv("ECHOPOINT_RUNNER_ID", "test-runner")
+
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	assert.False(t, cfg.BrowserEnabled)
+	assert.False(t, cfg.BrowserSandbox)
+	assert.Equal(t, 2, cfg.BrowserMaxConcurrent)
+	assert.Equal(t, "private", cfg.BrowserNetwork)
+
+	for name, value := range map[string]string{
+		"ECHOPOINT_BROWSER_ENABLED":        "yes",
+		"ECHOPOINT_BROWSER_SANDBOX":        "yes",
+		"ECHOPOINT_BROWSER_MAX_CONCURRENT": "0",
+		"ECHOPOINT_BROWSER_NETWORK":        "all",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			_, loadErr := config.Load()
+			require.ErrorContains(t, loadErr, name)
+		})
+	}
+
+	t.Setenv("ECHOPOINT_BROWSER_ENABLED", "true")
+	t.Setenv("ECHOPOINT_BROWSER_SANDBOX", "true")
+	t.Setenv("ECHOPOINT_BROWSER_MAX_CONCURRENT", "5")
+	t.Setenv("ECHOPOINT_BROWSER_NETWORK", "public")
+	t.Setenv("ECHOPOINT_BROWSER_PATH", "/opt/chromium")
+	cfg, err = config.Load()
+	require.NoError(t, err)
+	assert.True(t, cfg.BrowserEnabled)
+	assert.True(t, cfg.BrowserSandbox)
+	assert.Equal(t, 5, cfg.BrowserMaxConcurrent)
+	assert.Equal(t, "public", cfg.BrowserNetwork)
+	assert.Equal(t, "/opt/chromium", cfg.BrowserPath)
+}

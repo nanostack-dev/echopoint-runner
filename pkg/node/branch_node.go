@@ -1,12 +1,14 @@
 package node
 
 import (
+	"errors"
 	"maps"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/extractors"
+	"github.com/nanostack-dev/echopoint-runner/pkg/redact"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
@@ -40,9 +42,6 @@ type BranchNode struct {
 	BaseNode
 
 	Data BranchData `json:"data"`
-
-	// dynamic resolves {{$name}} variables; set per execution, not serialized.
-	dynamic spi.DynamicResolver
 }
 
 // AsBranchNode safely casts an AnyNode to a BranchNode.
@@ -73,14 +72,13 @@ func (n *BranchNode) OutputSchema() []string {
 // outcome — that is a valid routing decision recorded in the result.
 func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
-	n.dynamic = ctx.DynamicVars
 
 	log.Debug().
 		Str("nodeID", n.GetID()).
 		Int("caseCount", len(n.Data.Cases)).
 		Msg("Starting branch node execution")
 
-	target := n.resolveTarget(ctx.Inputs)
+	target := n.resolveTarget(ctx)
 	vc := extractors.NewValueResponseContext(target)
 
 	chosen := ""
@@ -91,7 +89,7 @@ func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			log.Debug().
 				Str("nodeID", n.GetID()).
 				Int("caseIndex", i).
-				Str("error", res.Error).
+				Str("error", redact.ErrorMessage(ctx.Context(), errors.New(res.Error))).
 				Msg("Branch case condition errored; treating as non-match")
 			continue
 		}
@@ -139,13 +137,13 @@ func (n *BranchNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 // resolveTarget produces the value the branch conditions test. When no explicit
 // target template is configured it defaults to a copy of the node's resolved
 // inputs, so conditions can assert over upstream outputs directly.
-func (n *BranchNode) resolveTarget(inputs map[string]any) any {
+func (n *BranchNode) resolveTarget(ctx spi.ExecutionContext) any {
 	if n.Data.Target == nil {
-		copied := make(map[string]any, len(inputs))
-		maps.Copy(copied, inputs)
+		copied := make(map[string]any, len(ctx.Inputs))
+		maps.Copy(copied, ctx.Inputs)
 		return copied
 	}
-	resolver := NewTemplateResolverWithDynamics(inputs, n.dynamic)
+	resolver := newStepResolver(ctx)
 	resolved, err := resolver.Resolve(n.Data.Target)
 	if err != nil {
 		log.Debug().

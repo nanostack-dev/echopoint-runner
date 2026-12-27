@@ -92,13 +92,13 @@ func (n *OutputNode) OutputSchema() []string {
 
 func (n *OutputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startTime := time.Now()
-	resolver := NewTemplateResolverWithDynamics(ctx.Inputs, ctx.DynamicVars)
+	resolver := newStepResolver(ctx)
 	keys := n.OutputSchema()
 	outputs := make(map[string]any, len(keys))
 	si := &SchemaInference{}
 
 	for _, name := range keys {
-		prop := n.Data.Properties[name]
+		prop := declaredProperty(n.Data.Properties, name)
 		if prop.Value == nil {
 			userErr := spi.NewUserError(
 				"OUTPUT_VALUE_MISSING",
@@ -118,7 +118,7 @@ func (n *OutputNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		}
 		constraint := schemaConstraint{Type: prop.Type, Format: prop.Format, Enum: prop.Enum}
 		if validateErr := validateSchemaProperty(name, resolved, constraint); validateErr != nil {
-			userErr := spi.NewUserError("OUTPUT_INVALID", validateErr.Error(), validateErr)
+			userErr := spi.NewUserError("OUTPUT_INVALID", validateErr.Error(), nil)
 			return n.createErrorResult(ctx.Inputs, userErr, startTime), userErr
 		}
 		if prop.Secret {

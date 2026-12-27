@@ -85,6 +85,22 @@ including during the always phase; there is no separate non-cascading skip mode.
 Every other branch keeps starting nodes, so one run reports a verdict for each
 independent case. The flow still ends failed.
 
+An on_success node that reads a value that is absent (an input or an output without that field) fails
+before it runs. It is a failed step like any other: `node.started`, `node.failed`, a result with
+`error_code` `NODE_INPUT_VALIDATION_FAILED`, and a message that names the reference and what should
+have given it, such as `Step "Health" needs {{ghpush.ref}}, but the run input "ghpush" has no "ref"`
+([`failMissingInput`](../pkg/engine/execution.go)). Its `on_failure` target and the always nodes run.
+An always node in the same case is skipped instead, as described below.
+
+Every failed step has a result. A node that returns an error without one gets a failed result of its
+kind with code `NODE_FAILED` ([`failedResult`](../pkg/engine/execution.go)), because a transport that
+finds no result reports the step as completed. A panic in a node is a runner defect: it fails that
+step with the same code and a generic message, logs the masked panic and stack at error, and leaves
+the other steps, the cleanup and the other runs of the process going. A step the run's deadline or
+lease cuts fails too, a `delay` with `DELAY_CANCELLED` and an `sse` stream with `SSE_FAILED`; only the
+stream's own `timeout_ms` ends it cleanly. A loop with `continue_on_error` fails too: it collects the
+errors of its items, not the end of the run.
+
 A node that fails an assertion keeps the outputs its response still yields. An always node that
 cleans up, such as `DELETE /widgets/{{create-widget.widgetId}}`, therefore still has the id.
 
@@ -99,6 +115,15 @@ always node `dependency_failed` and named the failed step, so a check of `skip_r
 step must accept `dependency_skipped` once the runner is upgraded. An on_success node placed after an
 always node (for example `delete → verify-gone`) runs in this phase once its own predecessors
 succeeded.
+
+A run that reaches its deadline leaves no time for its always steps, unless the transport sets that
+deadline with [`WithTimeLimit`](../pkg/runner/runner.go) and gives them a grace. The always phase then
+keeps going until the grace ends, so the rollback of a deploy the deadline cut is still sent, and one
+under way is not cut ([`alwaysPhaseContext`](../pkg/engine/cleanup.go)). A run whose deadline cut a step
+still fails. A run stopped for another reason, such as a lost lease, sends no cleanup: another runner
+may already hold it. The bodies of loop, poll and module steps follow the same rule; a poll's own
+`timeout_ms` still ends its body, and a module reached after the deadline cleans nothing up because it
+did nothing. The self-hosted runtime sets no run deadline and does not use this option.
 
 ### Failure edges (`on_failure`)
 

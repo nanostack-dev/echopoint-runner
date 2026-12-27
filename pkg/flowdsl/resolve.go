@@ -411,6 +411,11 @@ func declaredOutputs(n *dslNode) map[string]bool {
 			out[name] = true
 		}
 		addDeclared(out, n.outputs)
+	case kindBrowser:
+		for _, name := range browserOutputs {
+			out[name] = true
+		}
+		addDeclared(out, n.outputs)
 	case kindInput:
 		if n.input != nil {
 			for _, prop := range n.input.properties {
@@ -530,7 +535,7 @@ func nodeExports(n *dslNode) map[string]string {
 	out := map[string]string{}
 	switch n.kind {
 	case kindRequest, kindSSE, kindAssert, kindWebhook, kindEmail, kindModule, kindIntegration,
-		kindPostgres, kindRedis, kindBash:
+		kindPostgres, kindRedis, kindBash, kindBrowser:
 		for _, item := range n.outputs {
 			if item.name != "" {
 				out[item.name] = n.id + "." + item.name
@@ -555,17 +560,17 @@ func nodeTexts(n *dslNode) []string {
 	add := func(value any) { collectStrings(value, &texts) }
 	if n.request != nil {
 		add(n.request.url)
-		add(pairValues(n.request.headers))
-		add(pairValues(n.request.query))
+		add(valueMap(n.request.headers))
+		add(valueMap(n.request.query))
 		if n.request.hasBody {
 			add(n.request.body)
 		}
 	}
 	if n.module != nil {
-		add(pairValues(n.module.inputs))
+		add(valueMap(n.module.inputs))
 	}
 	if n.integ != nil {
-		add(pairValues(n.integ.inputs))
+		add(valueMap(n.integ.inputs))
 		for _, group := range n.integ.groups {
 			for _, item := range group.checks {
 				add(item.OperatorData)
@@ -575,9 +580,10 @@ func nodeTexts(n *dslNode) []string {
 	}
 	texts = append(texts, databaseTexts(n)...)
 	if n.bash != nil {
-		add(pairValues(n.bash.env))
+		add(valueMap(n.bash.env))
 	}
-	add(pairValues(n.vars))
+	texts = append(texts, browserTexts(n)...)
+	add(valueMap(n.vars))
 	if n.assert != nil && n.assert.set {
 		add(n.assert.target)
 	}
@@ -595,7 +601,7 @@ func nodeTexts(n *dslNode) []string {
 	}
 	if n.sse != nil {
 		add(n.sse.url)
-		add(pairValues(n.sse.headers))
+		add(valueMap(n.sse.headers))
 	}
 	if n.output != nil {
 		for _, prop := range n.output.properties {
@@ -620,17 +626,6 @@ func nodeTexts(n *dslNode) []string {
 		}
 	}
 	return texts
-}
-
-func pairValues(pairs []pair) map[string]any {
-	if len(pairs) == 0 {
-		return nil
-	}
-	out := make(map[string]any, len(pairs))
-	for _, item := range pairs {
-		out[item.key] = item.val
-	}
-	return out
 }
 
 func collectStrings(value any, out *[]string) {

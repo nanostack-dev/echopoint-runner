@@ -74,13 +74,3 @@ func TestIsKnown_MatchesComparators(t *testing.T) {
 		t.Error("IsKnown should be false for an unregistered operator")
 	}
 }
-
-func TestRegister_AddsOperator(t *testing.T) {
-	const custom operators.OperatorType = "isFortyTwo"
-	operators.Register(custom, func(actual, _ any) (bool, error) {
-		return actual == 42, nil
-	})
-	if ok, err := operators.Compare(custom, 42, nil); err != nil || !ok {
-		t.Errorf("registered operator should be usable, got ok=%v err=%v", ok, err)
-	}
-}

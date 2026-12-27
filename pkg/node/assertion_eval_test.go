@@ -210,20 +210,18 @@ func TestEvaluateAssertions_EvalErrorIsUserError(t *testing.T) {
 	if len(results) != 1 {
 		t.Fatalf("expected the erroring assertion recorded, got %d", len(results))
 	}
+	if results[0].Passed || results[0].Actual != nil {
+		t.Errorf("an erroring assertion must not pass or report an actual value: %+v", results[0])
+	}
 }
 
-// reqNode builds a RequestNode carrying the given assertions for runAssertions tests.
-func reqNode(assertions ...node.CompositeAssertion) *node.RequestNode {
-	return &node.RequestNode{Assertions: assertions}
-}
-
-func TestRunAssertions_RecordsEveryPass(t *testing.T) {
-	n := reqNode(
+func TestEvaluateAssertions_RecordsEveryPass(t *testing.T) {
+	assertions := []node.CompositeAssertion{
 		mkAssertion(t, "status_code", "", "equals", "200"),
 		mkAssertion(t, "json_path", "$.name", "equals", "eptest"),
-	)
+	}
 	ctx := fakeCtx{status: 200, parsed: map[string]any{"name": "eptest"}}
-	results, err := node.RunAssertionsForTest(n, ctx)
+	results, err := node.EvaluateAssertions(assertions, ctx)
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
@@ -240,14 +238,14 @@ func TestRunAssertions_RecordsEveryPass(t *testing.T) {
 	}
 }
 
-func TestRunAssertions_RecordsFailureWithActual(t *testing.T) {
-	n := reqNode(
+func TestEvaluateAssertions_RecordsFailureWithActual(t *testing.T) {
+	assertions := []node.CompositeAssertion{
 		mkAssertion(t, "status_code", "", "equals", "200"),    // passes
 		mkAssertion(t, "json_path", "$.name", "equals", "no"), // fails: actual "eptest"
 		mkAssertion(t, "json_path", "$.x", "equals", "y"),     // never reached
-	)
+	}
 	ctx := fakeCtx{status: 200, parsed: map[string]any{"name": "eptest"}}
-	results, err := node.RunAssertionsForTest(n, ctx)
+	results, err := node.EvaluateAssertions(assertions, ctx)
 	if err == nil {
 		t.Fatal("expected a failure error")
 	}
@@ -268,33 +266,11 @@ func TestRunAssertions_RecordsFailureWithActual(t *testing.T) {
 	}
 }
 
-func TestRunAssertions_RecordsExtractorError(t *testing.T) {
-	// jsonPath against a non-map parsed body makes the extractor error out.
-	n := reqNode(mkAssertion(t, "json_path", "$.missing.deep", "equals", "x"))
-	results, err := node.RunAssertionsForTest(n, fakeCtx{status: 200, parsed: "not-an-object"})
-	if err == nil {
-		t.Fatal("expected an extractor evaluation error")
-	}
-	if len(results) != 1 {
-		t.Fatalf("expected the erroring assertion to be recorded, got %d results", len(results))
-	}
-	r := results[0]
-	if r.Passed {
-		t.Error("erroring assertion must not be marked passed")
-	}
-	if r.Error == "" {
-		t.Error("expected the extractor error to be recorded in Error")
-	}
-	if r.Actual != nil {
-		t.Errorf("expected nil actual on extractor error, got %v", r.Actual)
-	}
-}
-
 // TestAssertionResults_SerializeInPayload proves the recorded results survive the
 // marshal path used to build the run-output payload (interface -> concrete struct).
 func TestAssertionResults_SerializeInPayload(t *testing.T) {
-	n := reqNode(mkAssertion(t, "status_code", "", "equals", "200"))
-	results, err := node.RunAssertionsForTest(n, fakeCtx{status: 200})
+	assertions := []node.CompositeAssertion{mkAssertion(t, "status_code", "", "equals", "200")}
+	results, err := node.EvaluateAssertions(assertions, fakeCtx{status: 200})
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)
 	}
