@@ -75,6 +75,14 @@ in a message is the entry with `index` 1 (an sse node's entries carry the event
 index instead). Consumers read the structured result; a consumer that matches the
 message text must not depend on the position number.
 
+An sse node runs its assertions once per event. A stream that ends or times out
+without any event leaves them nothing to check, so the node fails with
+`SSE_FAILED` ([`noEventMessage`](../../pkg/node/sse_node.go)). Set
+`allow_no_events` where silence is a valid answer, such as "no error event in
+this window": the node then passes with `count` 0, and an event that does arrive
+is still checked. A node without assertions, or with `stop_on_assertion_failure`
+off, passes either way.
+
 ## Control-plane calls
 
 [`internal/controlplane`](../../internal/controlplane/client.go) makes these calls. A self-hosted runner authenticates with `X-Api-Key` and `X-Organization-Id`; a one-shot Job ([`pkg/jobrunner`](../../pkg/jobrunner/jobrunner.go)) uses `X-Job-Token`.
