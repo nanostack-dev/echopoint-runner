@@ -1,0 +1,213 @@
+{
+  "title": "Stream steps failed during a dev rollout: an HTTP/2 stream reset did not reconnect",
+  "short": "Stream reset not reconnected",
+  "service": "echopoint-runner",
+  "date": "2026-12-27",
+  "severity": "SEV4",
+  "status": "in review",
+  "authors": [
+    "Nanostack routine (echopoint-investigation)"
+  ],
+  "summary": "At 06:14Z on 2026-12-27 a dev rollout of Echopoint closed two event streams that flow runs were reading. Both stream steps failed with `SSE stream read error` and turned their runs red. The runner has reconnected cut streams since v0.117.0, but it knew only a TCP reset and an unexpected EOF. Cloudflare serves HTTP/2 and passed on the cut as a stream reset, which matched neither. echopoint-runner#193 treats that reset like a TCP reset, and ci-workflows#83 lets the deploy gate rerun such a flow.",
+  "tldr": {
+    "happened": "On 2026-12-27 at 06:14Z, two flow runs on dev failed when a rollout closed their event streams.",
+    "impact": "2 test runs failed on dev. 0 customer errors were seen. Both runs deleted their test data.",
+    "cause": "The API closed the streams after its 15 s drain. The runner did not know the HTTP/2 form of a cut stream.",
+    "fix": "Three new runs passed at 06:16Z, after the rollout. echopoint-runner#193 adds the HTTP/2 form.",
+    "open": "A1: routine, 2026-12-27, ships echopoint-runner#193. A2: routine, 2026-12-27, ships ci-workflows#83. A3: routine, 2026-12-30, updates the runner in the CLI and in Cloud, and checks a real cut."
+  },
+  "impact": {
+    "text": "Two runs of a new, untagged test flow failed on dev. No deploy gate and no monitor was running that flow. A customer flow that reads a stream behind an HTTP/2 proxy fails the same way when the target restarts. Whether that has happened is not known: a customer run's error text was not searched.",
+    "numbers": [
+      {
+        "value": "2",
+        "label": "failed test runs (dev)"
+      },
+      {
+        "value": "0",
+        "label": "customer errors seen"
+      },
+      {
+        "value": "0",
+        "label": "test resources left behind"
+      },
+      {
+        "value": "0",
+        "label": "stream reconnects in service logs in 14 days"
+      }
+    ]
+  },
+  "trigger": "The dev rollout of 5492fe06 reached the end of the 15 s HTTP drain while two streams were open.",
+  "detection": "The routine started both runs itself and read the failure 22 s after the second cut. In a gate the same cut would have shown as a red flow, and the gate would not have rerun it.",
+  "resolution": "The rollout ended, and the next three runs passed. The flow now waits 55 s before it opens its stream. echopoint-runner#193 is the permanent fix.",
+  "timeline": {
+    "events": [
+      {
+        "t": "2026-11-20T18:08:00Z",
+        "approx": true,
+        "kind": "change",
+        "label": "Stream steps learn to reconnect (runner v0.117.0)",
+        "detail": "echopoint-runner#132 reconnects after a TCP reset or an unexpected EOF.",
+        "link": "https://github.com/nanostack-dev/echopoint-runner/pull/132"
+      },
+      {
+        "t": "2026-12-27T06:14:28Z",
+        "kind": "change",
+        "label": "Dev rollout of 5492fe06 stops the first API replica",
+        "detail": "`nano: shutdown requested`, replica 2; replica 1 follows at 06:14:39Z."
+      },
+      {
+        "t": "2026-12-27T06:14:43Z",
+        "kind": "trigger",
+        "label": "The 15 s drain ends and the API closes the first stream",
+        "detail": "`http server drain timed out; connections closed`. The API logs the stream as 200 after 23 s."
+      },
+      {
+        "t": "2026-12-27T06:14:54Z",
+        "kind": "note",
+        "label": "The second replica closes the second stream",
+        "detail": "The runner prints `SSE stream read error: stream error: stream ID 7; INTERNAL_ERROR; received from peer`."
+      },
+      {
+        "t": "2026-12-27T06:15:16Z",
+        "kind": "detect",
+        "label": "The routine reads both failed runs"
+      },
+      {
+        "t": "2026-12-27T06:16:56Z",
+        "kind": "resolve",
+        "label": "Three new runs pass after the rollout",
+        "detail": "The flow now opens its stream only for the end of the run."
+      }
+    ]
+  },
+  "whys": {
+    "problem": "Two flow runs failed although the API only restarted",
+    "because": [
+      {
+        "text": "The stream step ended with an error in place of a second connection",
+        "evidence": "`SSE stream read error: stream error: stream ID 7; INTERNAL_ERROR; received from peer` in both runs; no `SSE node reconnecting` line",
+        "because": [
+          {
+            "text": "The retry rule did not recognise an HTTP/2 stream reset",
+            "evidence": "`retryableTransportError` in `pkg/node/request_retry.go` matched `ECONNRESET`, `EOF` and `ErrUnexpectedEOF` only",
+            "because": [
+              {
+                "text": "Every test of the rule cut an HTTP/1.1 connection",
+                "evidence": "`scriptedSseServer` and `resettingServer` used `httptest.NewServer`, which serves HTTP/1.1",
+                "because": [
+                  {
+                    "id": "R1",
+                    "root": true,
+                    "text": "The rule was proven only on a protocol that targets behind Cloudflare do not use"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "lens": "impact",
+        "text": "In a deploy gate the same cut would hold a change off prod",
+        "evidence": "The gate's transport expression did not match the message; ci-workflows#83 adds it",
+        "because": [
+          {
+            "text": "The gate recognises transport failures by their text",
+            "evidence": "`transport=` in `.github/workflows/echopoint-test.yml`",
+            "because": [
+              {
+                "id": "R2",
+                "root": true,
+                "text": "The text list holds only the forms seen before, so each new form can stop a deploy once"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "contributing": [
+    "The API ends open streams 15 s after a stop signal, so a longer stream is always cut by a rollout.",
+    "The test flow kept its stream open for the full 60 s of the run it watched."
+  ],
+  "lessons": {
+    "well": [
+      "The always steps of both runs deleted the flow and the organization."
+    ],
+    "wrong": [
+      "The reconnect was considered finished without one test over HTTP/2.",
+      "The parked item for it waited for a gate to show a reconnect, and none did for five weeks."
+    ],
+    "lucky": [
+      "The rollout overlapped an untagged test flow, not a deploy gate."
+    ]
+  },
+  "actions": [
+    {
+      "id": "A1",
+      "what": "Treat an HTTP/2 stream reset from the peer like a TCP reset, with tests over HTTP/2 for stream and request steps",
+      "type": "prevent",
+      "owner": "Nanostack routine (echopoint-investigation)",
+      "due": "2026-12-27",
+      "status": "in progress",
+      "ticket": {
+        "label": "echopoint-runner#193",
+        "url": "https://github.com/nanostack-dev/echopoint-runner/pull/193"
+      },
+      "fixes": [
+        "R1"
+      ]
+    },
+    {
+      "id": "A2",
+      "what": "Add the message to the gate's transport list and its self-test, and to the suite script",
+      "type": "mitigate",
+      "owner": "Nanostack routine (echopoint-investigation)",
+      "due": "2026-12-27",
+      "status": "in progress",
+      "ticket": {
+        "label": "ci-workflows#83",
+        "url": "https://github.com/nanostack-dev/ci-workflows/pull/83"
+      },
+      "fixes": [
+        "R2"
+      ]
+    },
+    {
+      "id": "A3",
+      "what": "Pin the new runner in the CLI and in Cloud, then find a `SSE node reconnecting` line for a stream that a dev rollout cut",
+      "type": "detect",
+      "owner": "Nanostack routine (echopoint-investigation)",
+      "due": "2026-12-30",
+      "status": "open",
+      "fixes": [
+        "R1"
+      ]
+    }
+  ],
+  "responders": [
+    {
+      "role": "Triage and fix",
+      "name": "Nanostack routine (echopoint-investigation)"
+    }
+  ],
+  "messaging": {
+    "internal": "Two test runs failed on dev at 06:14Z on 2026-12-27: a rollout cut their streams and the runner did not reconnect over HTTP/2. No customer impact seen. Fix: echopoint-runner#193.",
+    "external": "None: no customer impact was seen."
+  },
+  "links": [
+    {
+      "label": "Atelier postmortem",
+      "url": "http://nanostack-dev-1340p:4320/postmortems/01a2b64b-7cf6-7df4-8675-d7734bb2e730"
+    },
+    {
+      "label": "echopoint-runner#193",
+      "url": "https://github.com/nanostack-dev/echopoint-runner/pull/193"
+    },
+    {
+      "label": "ci-workflows#83",
+      "url": "https://github.com/nanostack-dev/ci-workflows/pull/83"
+    }
+  ]
+}
