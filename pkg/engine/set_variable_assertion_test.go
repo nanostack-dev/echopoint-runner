@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/engine"
@@ -11,19 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// jsonPathEquals builds a jsonPath-extractor equals-assertion. It is local to
-// this file so the set-variable engine tests stay self-contained.
-func jsonPathEquals(t *testing.T, path string, value any) node.CompositeAssertion {
-	t.Helper()
-	vb, err := json.Marshal(value)
-	require.NoError(t, err)
-	raw := `{"extractor_type":"json_path","extractor_data":{"path":"` + path + `"},` +
-		`"operator_type":"equals","operator_data":{"value":` + string(vb) + `}}`
-	var ca node.CompositeAssertion
-	require.NoError(t, json.Unmarshal([]byte(raw), &ca))
-	return ca
-}
 
 // newSetVariableAssertionNode builds a production SetVariableNode carrying the
 // given assertions. Its assertions are evaluated by the uniform engine pass
@@ -47,7 +33,7 @@ func newSetVariableAssertionNode(
 func TestSetVariableEnginePass_AssertionPasses(t *testing.T) {
 	n := newSetVariableAssertionNode(
 		map[string]any{"label": "{{id}}-{{name}}"},
-		[]node.CompositeAssertion{jsonPathEquals(t, "$.label", "1-a")},
+		[]node.CompositeAssertion{mkAssertionJSON(t, "json_path", "$.label", "equals", "1-a")},
 	)
 
 	flowInstance := flow.Flow{Name: "f", Nodes: []node.AnyNode{n}, Version: "1.0"}
@@ -73,7 +59,7 @@ func TestSetVariableEnginePass_AssertionPasses(t *testing.T) {
 func TestSetVariableEnginePass_AssertionFails(t *testing.T) {
 	n := newSetVariableAssertionNode(
 		map[string]any{"label": "{{id}}-{{name}}"},
-		[]node.CompositeAssertion{jsonPathEquals(t, "$.label", "WRONG")},
+		[]node.CompositeAssertion{mkAssertionJSON(t, "json_path", "$.label", "equals", "WRONG")},
 	)
 
 	flowInstance := flow.Flow{Name: "f", Nodes: []node.AnyNode{n}, Version: "1.0"}

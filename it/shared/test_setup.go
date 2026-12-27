@@ -48,10 +48,7 @@ func setup() {
 	stubsPath := filepath.Join(wd, "wiremock", "stubs")
 
 	// Start WireMock container with stubs
-	const (
-		startupTimeout = 30 * time.Second
-		fileMode       = 0644
-	)
+	const startupTimeout = 30 * time.Second
 	req := testcontainers.ContainerRequest{
 		Image:        "wiremock/wiremock:3.3.1",
 		ExposedPorts: []string{"8080/tcp"},

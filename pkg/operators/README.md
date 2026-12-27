@@ -17,8 +17,8 @@ OperatorType ("equals", "greater_than", …)
 ```
 
 - Built-in comparators are registered in `registry.go`.
-- Add an operator by registering a `Comparator` — built-ins inline, external ones
-  via `Register(type, comparator)` from an `init()`. No dispatch switch to edit.
+- Add an operator by adding its `Comparator` to `comparators`. No dispatch switch
+  to edit.
 - `IsKnown` lets the decode layer reject an unknown operator at flow-parse time
   (mirroring the extractor registry) instead of failing inside `Compare` at run.
 
@@ -40,6 +40,6 @@ making `equals` type-aware) is a behavior change visible to existing flows.
 ## Files
 
 - `types.go` — `OperatorType` + the built-in constants.
-- `registry.go` — the `comparators` registry, `Compare`, `IsKnown`, `Register`,
-  and the coercion helpers (`toString`, `toFloat`, `compareNumeric`, `between`,
+- `registry.go` — the `comparators` registry, `Compare`, `IsKnown`, and the
+  coercion helpers (`toString`, `toFloat`, `compareNumeric`, `between`,
   `isEmpty`).

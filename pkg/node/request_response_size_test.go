@@ -79,3 +79,26 @@ func TestRequestNode_ReportsABoundedBodyForALargeAllowedResponse(t *testing.T) {
 	assert.Equal(t, true, wire["response_body_truncated"])
 	assert.NotContains(t, wire, "response_body_parsed")
 }
+
+// A HEAD answer declares the length of the body a GET would send. It has none
+// itself, so checking that a large file exists must not fail on its size.
+func TestRequestNode_HeadOfALargeResourcePasses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "50000000")
+	}))
+	t.Cleanup(srv.Close)
+	parsed, err := node.UnmarshalNode([]byte(`{"id":"exists","type":"request","data":{` +
+		`"method":"HEAD","url":"` + srv.URL + `/export","timeout":10000}}`))
+	require.NoError(t, err)
+
+	// A budget smaller than the declared length: nothing is held for a body
+	// that never comes.
+	ctx := node.WithResponseBudget(context.Background(), node.NewResponseBudget(1024))
+	res, err := parsed.Execute(spi.ExecutionContext{Ctx: ctx})
+
+	require.NoError(t, err)
+	result, ok := spi.As[*node.RequestExecutionResult](res)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusOK, result.ResponseStatusCode)
+	assert.Equal(t, []string{"50000000"}, result.ResponseHeaders["Content-Length"])
+}

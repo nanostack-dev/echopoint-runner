@@ -52,6 +52,8 @@ type Redactor struct {
 	// de-duplication; learned counts the ones LearnOutput added.
 	known   map[string]struct{}
 	learned int
+	// watchers receive the values masked by value, see Watch.
+	watchers []*func(secrets ...string)
 
 	// masked caches node results already masked, by original result.
 	cacheMu sync.Mutex
@@ -158,7 +160,57 @@ func (r *Redactor) LearnOutput(nodeID, name string, value any) {
 		return
 	}
 	r.learned += len(fresh)
+	r.learn(fresh, withhold, nodeID, name)
+}
+
+// learn adds values that r.known already has. r.mu is held.
+func (r *Redactor) learn(fresh []string, withhold bool, nodeID, name string) {
 	r.current = r.current.with(fresh, withhold, nodeID, name)
+	for _, watcher := range r.watchers {
+		(*watcher)(fresh...)
+	}
+}
+
+// LearnSecret masks texts by value from now on, whatever their length, as the values of
+// secret inputs are. It is for what a node uses as a password although the flow does not
+// say that it is one.
+func (r *Redactor) LearnSecret(texts ...string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.known == nil {
+		r.known = make(map[string]struct{})
+	}
+	var fresh []string
+	for _, text := range texts {
+		if _, seen := r.known[text]; text == "" || seen {
+			continue
+		}
+		r.known[text] = struct{}{}
+		fresh = append(fresh, text)
+	}
+	if len(fresh) > 0 {
+		r.learn(fresh, false, "", "")
+	}
+}
+
+// Watch gives add every value that is masked by value: the known ones now, and each
+// other one before LearnOutput returns. It ends when the caller calls the function that
+// it returns. add must not call the Redactor.
+func (r *Redactor) Watch(add func(secrets ...string)) func() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.current != nil {
+		add(slices.Clone(r.current.secrets)...)
+	}
+	r.watchers = append(r.watchers, &add)
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.watchers = slices.DeleteFunc(r.watchers, func(w *func(...string)) bool { return w == &add })
+	}
 }
 
 // Withhold masks output name of node nodeID by name, without dropping any of
@@ -172,15 +224,38 @@ func (r *Redactor) Withhold(nodeID, name string) {
 	r.current = r.current.withWithheld(outputRef(nodeID, name))
 }
 
-// Withheld reports whether a reference such as "mint.pin" names an output
-// masked by name.
+// Withheld reports whether a reference such as "mint.pin", or a path into one
+// such as "mint.pin.0", names an output masked by name.
 func (r *Redactor) Withheld(ref string) bool {
+	set := r.load()
+	return set != nil && set.refersToWithheld(ref)
+}
+
+// Seal reduces the report of node nodeID as if it had produced a withheld value:
+// a node that shows a value it only used, or that ended before anybody knew the
+// value of its secret output.
+func (r *Redactor) Seal(nodeID string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	sealed := secretSet{}
+	if r.current != nil {
+		sealed = *r.current
+	}
+	sealed.sealed = addKey(maps.Clone(sealed.sealed), nodeID)
+	r.current = &sealed
+}
+
+// Sealed reports whether the report of node nodeID is reduced. See Seal.
+func (r *Redactor) Sealed(nodeID string) bool {
 	set := r.load()
 	if set == nil {
 		return false
 	}
-	_, withheld := set.withheld[ref]
-	return withheld
+	_, sealed := set.sealed[nodeID]
+	return sealed
 }
 
 // with returns a new snapshot adding fresh to the masked values and, when
@@ -423,6 +498,38 @@ func (set *secretSet) safeCut(s string, n int) int {
 	return n
 }
 
+// minCutLength is the fewest characters of a secret that hideCut looks for.
+// Fewer tell nothing, and would match in any text.
+const minCutLength = 3
+
+// hideCut masks each start of a secret form that ends at an Ellipsis.
+func (set *secretSet) hideCut(s string) string {
+	if set == nil {
+		return s
+	}
+	for _, form := range set.bodyForms {
+		if len(form) <= minCutLength {
+			continue
+		}
+		for from := 0; ; {
+			found := strings.Index(s[from:], form[:minCutLength])
+			if found < 0 {
+				break
+			}
+			start := from + found
+			end := start + minCutLength
+			for end < len(s) && end-start < len(form) && s[end] == form[end-start] {
+				end++
+			}
+			if strings.HasPrefix(s[end:], Ellipsis) {
+				s = s[:start] + Mask + s[end:]
+			}
+			from = start + 1
+		}
+	}
+	return s
+}
+
 func (set *secretSet) text(s string) string {
 	if set == nil {
 		return s
@@ -461,12 +568,8 @@ func (set *secretSet) value(v any) any {
 	return set.mask(tree)
 }
 
-// Map is Value for a map, keeping the map type. A value that cannot be
+// mapValues is value for a map, keeping the map type. A value that cannot be
 // normalized yields an empty map rather than the original.
-func (r *Redactor) Map(values map[string]any) map[string]any {
-	return r.load().mapValues(values)
-}
-
 func (set *secretSet) mapValues(values map[string]any) map[string]any {
 	if set == nil || values == nil {
 		return values
@@ -543,27 +646,19 @@ func keptWhenSealed(field string) bool {
 	switch field {
 	case "node_id", "display_name", "node_type", "run_when", "inputs", "outputs",
 		"error_code", "error_message", "skip_reason", "missing_inputs", "executed_at",
-		"duration_ms", "response_status_code", "http_calls", "assertion_results":
+		durationField, "response_status_code", "http_calls", "assertion_results":
 		return true
 	}
 	return false
 }
 
-// sealedEmailOutput reports the outputs of an email wait that carry the message
-// body or values read from it. A withheld value of that node came from the
-// message, so each of them can hold it.
-func sealedEmailOutput(name string) bool {
-	switch name {
-	case "subject", "text", "html", "links", "first_link", "code":
-		return true
+// sealedOutputs names the outputs of a node that carry what it read: the
+// message of an email wait, or what a statement, command, shell or page returned. A
+// withheld value of that node came from it, so each of them can hold it.
+func sealedOutputs(kind spi.Kind) []string {
+	if kind == spi.KindEmailWait {
+		return []string{"subject", "text", "html", "links", "first_link", "code"}
 	}
-	return false
-}
-
-// sealedDatabaseOutputs names the outputs of a database or bash node that carry
-// what the statement, command or shell printed: a withheld value of that node
-// came from it.
-func sealedDatabaseOutputs(kind spi.Kind) []string {
 	if kind == spi.KindPostgres {
 		return []string{"rows"}
 	}
@@ -573,27 +668,21 @@ func sealedDatabaseOutputs(kind spi.Kind) []string {
 	if kind == spi.KindBash {
 		return []string{"stdout", "stderr"}
 	}
+	if kind == spi.KindBrowser {
+		return []string{"values", "title", "final_url"}
+	}
 	return nil
 }
 
-// maskEmailOutputs masks the body-carrying outputs of a sealed email wait and
-// the returned data of a sealed database node.
-func maskEmailOutputs(fields map[string]any) {
+// maskSealedOutputs masks the outputs of a sealed node that carry what it read.
+func maskSealedOutputs(fields map[string]any) {
 	kind := spi.Kind(fmt.Sprint(fields["node_type"]))
 	outputs, ok := fields["outputs"].(map[string]any)
 	if !ok {
 		return
 	}
-	for _, name := range sealedDatabaseOutputs(kind) {
+	for _, name := range sealedOutputs(kind) {
 		if _, present := outputs[name]; present {
-			outputs[name] = Mask
-		}
-	}
-	if kind != spi.KindEmailWait {
-		return
-	}
-	for name := range outputs {
-		if sealedEmailOutput(name) {
 			outputs[name] = Mask
 		}
 	}
@@ -618,11 +707,12 @@ func (set *secretSet) seal(fields map[string]any) {
 		}
 	}
 	set.maskOutputsByName(nodeID, fields["outputs"])
-	maskEmailOutputs(fields)
+	maskSealedOutputs(fields)
 	maskComparedValues(fields["assertion_results"])
 }
 
-// maskComparedValues masks the actual and expected values of assertion results.
+// maskComparedValues masks the actual and expected values of assertion results, and
+// the error of one that could not compare them, which can quote them.
 func maskComparedValues(results any) {
 	assertions, ok := results.([]any)
 	if !ok {
@@ -633,7 +723,7 @@ func maskComparedValues(results any) {
 		if !isObject {
 			continue
 		}
-		for _, key := range []string{"actual", "expected"} {
+		for _, key := range []string{"actual", "expected", "error"} {
 			if _, present := compared[key]; present {
 				compared[key] = Mask
 			}
@@ -680,13 +770,13 @@ func (set *secretSet) refersToWithheld(key string) bool {
 func (set *secretSet) maskBase64(encoded string) string {
 	decoded, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return set.maskText(encoded)
+		return set.text(encoded)
 	}
 	masked := set.maskBody(decoded)
 	if masked != string(decoded) {
 		return base64.StdEncoding.EncodeToString([]byte(masked))
 	}
-	if set.maskText(encoded) == encoded {
+	if set.text(encoded) == encoded {
 		return encoded
 	}
 	// Masking inside the encoded text would leave a body nobody can decode, so
@@ -704,15 +794,15 @@ func (set *secretSet) maskBase64(encoded string) string {
 // JSON encoder writes a secret in.
 func (set *secretSet) maskBody(decoded []byte) string {
 	if !json.Valid(decoded) {
-		return set.maskText(string(decoded))
+		return set.text(string(decoded))
 	}
 	tree, err := decodeJSON(decoded)
 	if err != nil {
-		return set.maskText(string(decoded))
+		return set.text(string(decoded))
 	}
 	before, err := json.Marshal(tree)
 	if err != nil {
-		return set.maskText(string(decoded))
+		return set.text(string(decoded))
 	}
 	after, err := json.Marshal(set.mask(tree))
 	if err != nil {
@@ -722,14 +812,6 @@ func (set *secretSet) maskBody(decoded []byte) string {
 		return string(decoded)
 	}
 	return string(after)
-}
-
-// maskText masks every form of every secret in body text.
-func (set *secretSet) maskText(s string) string {
-	for _, form := range set.bodyForms {
-		s = strings.ReplaceAll(s, form, Mask)
-	}
-	return s
 }
 
 // jsonTree normalizes v to its wire shape: maps, slices, strings, bools, nil
