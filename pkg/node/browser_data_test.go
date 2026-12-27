@@ -36,9 +36,19 @@ func TestBrowserNode_ValidatesThePageSettings(t *testing.T) {
 			"geolocation":{"latitude":48.85,"longitude":2.35},"permissions":["clipboard-read","geolocation"],
 			"http_credentials":{"username":"ada","password":"{{password}}"},
 			"mocks":[{"url":"/api/stock","json":{"id":12345678901234567890,"left":null}}],
-			"overlays":[{"when":"dialog \"Cookies\"","click":{"role":"button"}}],"steps":[{"goto":"/"}]}`, ""},
+			"overlays":[{"when":"dialog \"Cookies\"","click":{"role":"button"}}],
+			"fail_on_page_errors":{"allow":["Error: x",{"contains":"{{known}}"},{"matches":"^Chunk"}]},
+			"steps":[{"goto":"/"},{"go":"back"}]}`, ""},
 		{"settings without a value", `{"device":"","color_scheme":"","clock":"","geolocation":null,"http_credentials":null,
-			"mocks":[],"overlays":null,"permissions":[],` + goToExample + `}`, ""},
+			"mocks":[],"overlays":null,"permissions":[],"fail_on_page_errors":null,` + goToExample + `}`, ""},
+		{"every error of a page counts", `{"fail_on_page_errors":true,` + goToExample + `}`, ""},
+		{"no error of a page counts", `{"fail_on_page_errors":false,` + goToExample + `}`, ""},
+		{"a wrong key for the errors to allow",
+			`{"fail_on_page_errors":{"alow":["x"]},` + goToExample + `}`, "fail_on_page_errors.alow"},
+		{"no errors to allow", `{"fail_on_page_errors":{"allow":[]},` + goToExample + `}`, "the list is empty"},
+		{"too many errors to allow", `{"fail_on_page_errors":{"allow":[` +
+			strings.TrimSuffix(strings.Repeat(`"x",`, 101), ",") + `]},` + goToExample + `}`, "the limit is 100"},
+		{"another way than back and forward", `{"steps":[{"goto":"https://example.com"},{"go":"home"}]}`, "back, forward"},
 		{"an unknown device", `{"device":"Pixel 700",` + goToExample + `}`, "Pixel 700"},
 		{"a screen that is too large", `{"device":"iPhone 15","viewport":"4000x4000",` + goToExample + `}`, "million pixels"},
 		{"an unknown color scheme", `{"color_scheme":"blue",` + goToExample + `}`, "color_scheme"},
@@ -82,13 +92,26 @@ func TestBrowserData_KeepsEveryFieldInJSON(t *testing.T) {
 		`"mocks":[{"url":"**/a","status":201,"headers":{"X-Total":"3"},"json":[{"id": 12345678901234567890, "b": null}]},` +
 		`{"url":"**/b","delay":"1.5s","times":2}],` +
 		`"overlays":[{"when":{"text":"Hi"},"click":{"text":"Close"},"frame":{"title":"Ads"}}],` +
-		`"steps":[{"drag":{"text":"A"},"to":{"text":"B"}},{"clock":{"run_for":"10s"}}],"timeout_ms":5000}`
+		`"fail_on_page_errors":{"allow":["Error: x",{"contains":"y"},{"matches":"^z"}]},` +
+		`"steps":[{"drag":{"text":"A"},"to":{"text":"B"}},{"clock":{"run_for":"10s"}},{"go":"back"}],"timeout_ms":5000}`
 	var decoded node.BrowserData
 	require.NoError(t, json.Unmarshal([]byte(data), &decoded))
 	encoded, err := json.Marshal(decoded)
 	require.NoError(t, err)
 	assert.JSONEq(t, data, string(encoded))
 	assert.Contains(t, string(encoded), "12345678901234567890")
+
+	for written, want := range map[string]string{"true": "{}", "{}": "{}", "false": "", "null": ""} {
+		var short node.BrowserData
+		require.NoError(t, json.Unmarshal([]byte(`{"fail_on_page_errors":`+written+`,`+goToExample+`}`), &short))
+		encoded, err = json.Marshal(short)
+		require.NoError(t, err)
+		if want == "" {
+			assert.NotContains(t, string(encoded), "fail_on_page_errors", written)
+			continue
+		}
+		assert.Contains(t, string(encoded), `"fail_on_page_errors":`+want, written)
+	}
 }
 
 func TestBrowserNode_InputsOfThePageSettings(t *testing.T) {
@@ -96,11 +119,12 @@ func TestBrowserNode_InputsOfThePageSettings(t *testing.T) {
 		"http_credentials":{"username":"{{user}}","password":"{{login.password}}"},
 		"mocks":[{"url":"**/api/{{id}}","json":{"name":"{{name}}"},"headers":{"X-Total":"{{total}}"}}],
 		"overlays":[{"when":{"text":"{{banner}}"},"click":{"text":"Close"}}],
+		"fail_on_page_errors":{"allow":["{{known}}",{"contains":"{{part}}"},{"matches":"{{pattern}}"}]},
 		"steps":[{"goto":"/"},{"mock":{"url":"**/later","body":"{{note}}"}},
 			{"click":{"role":"button"},"responds":{"url":"/pay/{{order}}"}}]}`)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"banner", "id", "login.password", "name", "note", "order", "shop", "total", "user"},
-		n.InputSchema())
+	assert.Equal(t, []string{"banner", "id", "known", "login.password", "name", "note", "order", "part", "pattern",
+		"shop", "total", "user"}, n.InputSchema())
 }
 
 // webApp is a page that shows what the browser tells it, and asks an API that does not exist.
@@ -315,6 +339,8 @@ func TestBrowserNode_LimitsItsTextsOnceTheirNamesHaveValues(t *testing.T) {
 		"all mocks": {`{"mocks":[` + repeat(`{"url":"**/api","body":"{{big}} {{big}}"}`, 21) + `],` + goToExample + `}`,
 			"larger than 4 MiB together"},
 		"overlays": {`{"overlays":[` + repeat(`{"when":{"text":"{{huge}}"},"click":{"text":"x"}}`, 5) + `],` +
+			goToExample + `}`, "larger than 4 MiB together"},
+		"errors to allow": {`{"fail_on_page_errors":{"allow":[` + repeat(`{"contains":"{{huge}}"}`, 5) + `]},` +
 			goToExample + `}`, "larger than 4 MiB together"},
 	} {
 		t.Run(name, func(t *testing.T) {

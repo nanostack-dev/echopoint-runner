@@ -62,6 +62,8 @@ func TestResultKeepsWhatTheRunnerWritesOfABrowserNode(t *testing.T) {
 	result.Pages = []steps.OpenedPage{{Step: 2, URL: "/pass"}}
 	result.Dialogs = []steps.Dialog{{Step: 2, Type: "alert", Message: "alert", Answer: "accepted"}}
 	result.Downloads = []steps.Download{{Step: 2, File: "pass", Bytes: 1280}}
+	result.PageErrors = []steps.PageError{{Step: 2, Page: "/pass", Message: "Error: pass", Times: 2, URL: "/1280",
+		Line: 1280, Column: 2, Stack: "at pass (1280)"}}
 	redactor := &redact.Redactor{}
 	redactor.LearnSecret("pass", "1280", "2", "goto", "jpeg", "alert", "accepted")
 
@@ -75,6 +77,8 @@ func TestResultKeepsWhatTheRunnerWritesOfABrowserNode(t *testing.T) {
 	assert.Equal(t, map[string]any{"step": 2.0, "url": "/***"}, entry("pages"))
 	assert.Equal(t, map[string]any{"step": 2.0, "type": "alert", "message": redact.Mask, "answer": "accepted"},
 		entry("dialogs"))
+	assert.Equal(t, map[string]any{"step": 2.0, "page": "/***", "message": "Error: ***", "times": 2.0, "url": "/***",
+		"line": 1280.0, "column": 2.0, "stack": "at *** (***)"}, entry("page_errors"))
 	assert.InDelta(t, 1280, entry("downloads")["bytes"], 0)
 	assert.Equal(t, redact.Mask, entry("downloads")["file"])
 }
@@ -84,9 +88,12 @@ func TestResultKeepsWhatTheRunnerWritesOfABrowserNode(t *testing.T) {
 func TestResultOfABrowserNodeWithAWithheldValueIsSealed(t *testing.T) {
 	redactor := &redact.Redactor{}
 	redactor.LearnOutput("ui", "values", "42")
+	result := browserResult([]byte{1})
+	result.PageErrors = []steps.PageError{{Message: "Error: 42"}}
 
-	fields := fieldsOf(t, redactor.Result(browserResult([]byte{1})))
+	fields := fieldsOf(t, redactor.Result(result))
 
+	assert.NotContains(t, fields, "page_errors")
 	assert.NotContains(t, fields, "screenshots")
 	assert.NotContains(t, fields, "steps")
 	assert.NotContains(t, fields, "title")
@@ -167,4 +174,12 @@ func TestHideCutMasksTheStartOfASecretAtACut(t *testing.T) {
 		assert.Equal(t, want, redact.HideCut(ctx, text))
 	}
 	assert.Equal(t, "token-…", redact.HideCut(context.Background(), "token-…"))
+}
+
+// A page shows a key file on one line. A short value between line breaks is left alone: it
+// would mask every word that has it.
+func TestTextMasksASecretOfSeveralLinesOnOneLine(t *testing.T) {
+	redactor := redact.New(map[string]any{"KEY": "BEGIN\nc2Vj  cmV0\nEND\n", "WORD": "\nat\n"}, []string{"KEY", "WORD"})
+	assert.Equal(t, "refused *** at the door", redactor.Text("refused BEGIN c2Vj cmV0 END at the door"))
+	assert.Equal(t, "refused *** at the door", redactor.Text("refused BEGIN\nc2Vj  cmV0\nEND\n at the door"))
 }

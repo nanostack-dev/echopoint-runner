@@ -57,8 +57,11 @@ type BrowserData struct {
 	Overlays        []steps.Overlay        `json:"overlays,omitempty"`
 	Steps           []steps.Step           `json:"steps"`
 	Video           *steps.Video           `json:"video,omitempty"`
-	Files           map[string]BrowserFile `json:"files,omitempty"`
-	TimeoutMs       int                    `json:"timeout_ms,omitempty"`
+	// FailOnPageErrors is true or its settings in a flow. Nil ignores the errors of pages.
+	FailOnPageErrors *steps.FailOnPageErrors `json:"fail_on_page_errors,omitempty"`
+
+	Files     map[string]BrowserFile `json:"files,omitempty"`
+	TimeoutMs int                    `json:"timeout_ms,omitempty"`
 }
 
 // UnmarshalJSON reads the settings that are objects or lists with the reader of
@@ -69,9 +72,12 @@ func (d *BrowserData) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	// saltimbanque knows false only as the value of a key, not as settings of a video.
-	if string(fields["video"]) == "false" {
-		delete(fields, "video")
+	// saltimbanque knows false only as the value of a key, not as settings.
+	known := len(fields)
+	maps.DeleteFunc(fields, func(name string, value json.RawMessage) bool {
+		return (name == "video" || name == "fail_on_page_errors") && string(value) == "false"
+	})
+	if len(fields) < known {
 		var err error
 		if data, err = json.Marshal(fields); err != nil {
 			return err
@@ -80,7 +86,10 @@ func (d *BrowserData) UnmarshalJSON(data []byte) error {
 	maps.DeleteFunc(fields, func(name string, value json.RawMessage) bool {
 		return string(value) == "null" || string(value) == "[]" ||
 			!slices.Contains(
-				[]string{"geolocation", "permissions", "http_credentials", "mocks", "overlays", "video"},
+				[]string{
+					"geolocation", "permissions", "http_credentials", "mocks", "overlays", "video",
+					"fail_on_page_errors",
+				},
 				name,
 			)
 	})
@@ -103,7 +112,7 @@ func (d BrowserData) Script() *steps.Script {
 		BaseURL: d.BaseURL, Device: d.Device, Viewport: d.Viewport, Locale: d.Locale, Timezone: d.Timezone,
 		ColorScheme: d.ColorScheme, Geolocation: d.Geolocation, Permissions: d.Permissions, Clock: d.Clock,
 		HTTPCredentials: d.HTTPCredentials, Mocks: d.Mocks, Overlays: d.Overlays, Video: d.Video,
-		TimeoutMS: d.TimeoutMs, Steps: d.Steps,
+		FailOnPageErrors: d.FailOnPageErrors, TimeoutMS: d.TimeoutMs, Steps: d.Steps,
 	}
 }
 
@@ -153,7 +162,9 @@ func (v *browserValues) fill(text string) (string, error) {
 // the mocks together, too large. Values that a step saves are not known yet, and count for
 // nothing.
 func (v *browserValues) checkFilledText(data BrowserData) error {
-	total, err := v.filledSize([]any{data.BaseURL, data.HTTPCredentials, data.Overlays}, false)
+	total, err := v.filledSize([]any{
+		data.BaseURL, data.HTTPCredentials, data.Overlays, data.FailOnPageErrors,
+	}, false)
 	if err != nil {
 		return err
 	}
@@ -174,8 +185,8 @@ func (v *browserValues) checkFilledText(data BrowserData) error {
 		total += size
 	}
 	if total > maxBrowserFilledText {
-		return errors.New("base_url, http_credentials, overlays and the mocks are larger than 4 MiB together " +
-			"once the names in them have values")
+		return errors.New("base_url, http_credentials, overlays, fail_on_page_errors and the mocks are larger " +
+			"than 4 MiB together once the names in them have values")
 	}
 	return nil
 }

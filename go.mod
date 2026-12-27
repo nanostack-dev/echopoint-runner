@@ -11,7 +11,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.14.0
 	github.com/moby/moby/api v1.55.0
-	github.com/nanostack-dev/saltimbanque v0.3.0
+	github.com/nanostack-dev/saltimbanque v0.4.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/rs/zerolog v1.35.1
 	github.com/spf13/cobra v1.10.2

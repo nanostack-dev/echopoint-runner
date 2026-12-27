@@ -115,6 +115,12 @@ const CapabilityBrowserPageSettings = "browser_page_settings"
 // word. It goes with CapabilityBrowserNode, and Capabilities never lists it.
 const CapabilityBrowserVideo = "browser_video"
 
+// CapabilityBrowserPageErrors declares that this build fails a `browser` node on
+// an error of the page when `fail_on_page_errors` asks for it. An older build
+// ignores the setting, so a test would pass that has to fail. It goes with
+// CapabilityBrowserNode, and Capabilities never lists it.
+const CapabilityBrowserPageErrors = "browser_page_errors"
+
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
 	return []string{
@@ -309,6 +315,7 @@ func (c *Client) claimCapabilities() []string {
 			CapabilityBrowserNode,
 			CapabilityBrowserPageSettings,
 			CapabilityBrowserVideo,
+			CapabilityBrowserPageErrors,
 		)
 	}
 	return capabilities

@@ -1237,6 +1237,10 @@ type BrowserNodeData struct {
 	// Device Phone, tablet or desktop whose size, touch and user agent the browser takes, such as Pixel 7.
 	Device *string `json:"device,omitempty"`
 
+	// FailOnPageErrors Fail a step when a page has an error that no script has caught: true, or an object
+	// whose allow names the errors that are expected. Absent and false ignore them.
+	FailOnPageErrors any `json:"fail_on_page_errors,omitempty"`
+
 	// Files Files that upload steps send, by the name the steps use, at most 10.
 	Files *map[string]BrowserFile `json:"files,omitempty"`
 

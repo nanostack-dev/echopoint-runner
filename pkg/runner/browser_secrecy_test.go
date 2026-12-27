@@ -3,10 +3,12 @@ package runner_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	_ "image/jpeg" // the format of the pictures
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,7 +21,10 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/pkg/runner"
 )
 
-const pageToken = "tok-FROM-PAGE-98765"
+const (
+	pageToken = "tok-FROM-PAGE-98765"
+	keyFile   = "BEGIN KEY\nc2VjcmV0  a2V5\nEND KEY"
+)
 
 // secretPage writes public text in blue and a secret in green, so that a test
 // can look for a color in a picture. script runs at the end of the page.
@@ -51,6 +56,7 @@ func runBrowserFlow(
 		"edges":[` + edges + `]}`
 	inputs := map[string]any{
 		"API_KEY": pageToken, "EMOJI_KEY": "tok-FROM\U0001F600PAGE", "WORD": "video", "NUMBER": "80",
+		"KEY_FILE": keyFile,
 	}
 	result, err := runner.Run(browserFlow(t, definition), inputs,
 		opts...)
@@ -386,4 +392,80 @@ func TestRun_BrowserReportCutsNoSecretInTwo(t *testing.T) {
 			assertHidden(t, reported, half)
 		})
 	}
+}
+
+// failingPage throws errors 100 ms after it has loaded, one for each expression.
+func failingPage(errors ...string) string {
+	const start, end = `setTimeout(() => { throw `, ` }, 100);`
+	return secretPage("", start+strings.Join(errors, end+start)+end)
+}
+
+func pageErrorNode(outputs, steps string) string {
+	return strings.Replace(uiNode(outputs, steps), `"data":{`, `"data":{"fail_on_page_errors":true,`, 1)
+}
+
+// The page writes the text, the stack and the address of an error, and the report quotes
+// them in the list, in the step and in the failure of the node.
+func TestRun_BrowserPageErrorsHoldNoSecret(t *testing.T) {
+	const wait = `{"expect":{"testid":"nothing"},"timeout_ms":600}`
+	long := func(length int) string {
+		return fmt.Sprintf(`new Error("x".repeat(%d) + "%s")`, length-len("Error: "), pageToken)
+	}
+	for name, tt := range map[string]struct {
+		page, steps, hidden string
+	}{
+		"the text": {failingPage(`new Error("xxxxxxxx refused ` + pageToken + `")`), wait, pageToken},
+		"the kind and the stack": {failingPage(`Object.assign(new Error("xxxxxxxx"), {name: "` + pageToken + `",
+			stack: "Error: xxxxxxxx\n    at ` + pageToken + ` (app.js:1:1)"})`), wait, pageToken},
+		"a stack with the secret at its cut": {failingPage(`Object.assign(new Error("xxxxxxxx"), {stack: "Error: xxxxxxxx\n    at " +
+			"y".repeat(2010) + "` + pageToken + `"})`), wait, "tok-FROM"},
+		"texts with the secret at their cuts": {failingPage(long(1<<10-10), long(2<<10-10)), wait, "tok-FROM"},
+		"the address of a script": {secretPage("", `setTimeout(() => { const s = document.createElement("script");
+			s.textContent = "throw new Error('xxxxxxxx')\n//# sourceURL=http://127.0.0.1/" + "y".repeat(2015) + "`+
+			pageToken+`"; document.body.append(s) }, 100)`), wait, "tok-FROM"},
+		"the address of a page that opened": {secretPage("", `secret.textContent = "open"; secret.onclick = () => {
+			const page = open("about:blank"); page.location = "/#`+pageToken+`";
+			page.setTimeout("throw new Error('xxxxxxxx')", 0) }`), `{"click":{"testid":"secret"}}`, pageToken},
+		// saltimbanque writes the text of an error on one line.
+		"a secret of several lines": {failingPage(`new Error("xxxxxxxx " + ` + strconv.Quote(keyFile) + `)`), wait, "c2VjcmV0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fields, reported, err := runBrowserFlow(t, tt.page, pageErrorNode("", tt.steps), "",
+				runner.WithSecretInputKeys([]string{"API_KEY", "KEY_FILE"}))
+			require.Error(t, err)
+			require.NotEmpty(t, fields["page_errors"])
+			assert.Contains(t, reported, "xxxxxxxx")
+			assertHidden(t, reported, tt.hidden)
+		})
+	}
+}
+
+// Nobody knows the value of a secret output when a step fails before the read, so nothing
+// that the page wrote stays, also not the errors.
+func TestRun_BrowserPageErrorsOfASealedReport(t *testing.T) {
+	fields, reported, err := runBrowserFlow(t, failingPage(`new Error("`+pageToken+`")`), pageErrorNode(secretOutput,
+		`{"expect":{"testid":"nothing"},"timeout_ms":600},{"read":{"testid":"secret"},"save_as":"k"}`), "")
+	require.Error(t, err)
+	assertHidden(t, reported, pageToken)
+	assert.Equal(t, "BROWSER_EXPECTATION_FAILED", fields["error_code"])
+	assert.NotContains(t, fields, "page_errors")
+
+	fields, reported, err = runBrowserFlow(t, secretPage(pageToken, `throw new Error(secret.textContent)`),
+		pageErrorNode(secretOutput, `{"read":{"testid":"secret"},"save_as":"k"}`), "")
+	require.Error(t, err)
+	assertHidden(t, reported, pageToken)
+	assert.Equal(t, "BROWSER_PAGE_ERROR", fields["error_code"])
+	assert.Contains(t, err.Error(), "step 1 (goto) failed; the reason is left out")
+	assert.NotContains(t, fields, "page_errors")
+}
+
+// The result of a loop has no place for the list, but the node inside fails the same.
+func TestRun_BrowserPageErrorInALoop(t *testing.T) {
+	ui := pageErrorNode("", `{"expect":{"testid":"nothing"},"timeout_ms":600}`)
+	_, reported, err := runBrowserFlow(t, failingPage(`new Error("no stock for `+pageToken+`")`),
+		`{"id":"loop","type":"loop","data":{"items":[1],"body":{"nodes":[`+ui+`],"edges":[]}},
+			"assertions":[],"outputs":[]}`, "", runner.WithSecretInputKeys([]string{"API_KEY"}))
+	require.ErrorContains(t, err, "Error: no stock for ***")
+	assert.NotContains(t, reported, `"page_errors"`)
+	assertHidden(t, reported, pageToken)
 }
