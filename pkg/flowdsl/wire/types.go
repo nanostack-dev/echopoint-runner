@@ -876,6 +876,9 @@ type SseFlowNodeType string
 // ends, the event cap is hit, the completion event arrives, or the timeout
 // expires. The node's `assertions` run against each event as it arrives.
 type SseNodeData struct {
+	// AllowNoEvents Let a node with assertions pass when the stream sends no event.
+	AllowNoEvents *bool `json:"allow_no_events,omitempty"`
+
 	// CompletionEvent Stop as soon as an event whose `event:` name or raw data equals this value is
 	// dispatched. Use it to end on a terminal event rather than waiting for EOF.
 	//

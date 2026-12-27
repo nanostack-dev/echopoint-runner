@@ -511,6 +511,9 @@ func addSSE(body *mapBuilder, node wire.FlowNode) error {
 	if spec.Data.StopOnAssertionFailure != nil {
 		sse.bool("stop_on_assertion_failure", *spec.Data.StopOnAssertionFailure)
 	}
+	if spec.Data.AllowNoEvents != nil {
+		sse.bool("allow_no_events", *spec.Data.AllowNoEvents)
+	}
 	body.raw(kindSSE, sse.node)
 	return nil
 }

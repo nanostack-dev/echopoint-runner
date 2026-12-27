@@ -382,6 +382,7 @@ type sseSpec struct {
 	maxEvents  *int
 	completion *string
 	stop       *bool
+	allowNone  *bool
 }
 
 type inputPropSpec struct {

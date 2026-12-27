@@ -14,6 +14,10 @@ A `request` node takes `method`, `url`, `headers`, `query`, `body`, `body_encodi
 
 A CLI that embeds a flowdsl older than this field refuses a file that carries it with `node "<id>": unknown field "body_encoding"`. Before this field, decompile dropped it, so a pulled and pushed form-body flow sent JSON.
 
+## Stream fields
+
+An `sse` node takes `method`, `url`, `headers`, `timeout_ms`, `max_events`, `completion_event`, `stop_on_assertion_failure` and `allow_no_events`. The last two are booleans; any other value is a compile error. `allow_no_events` lets a node with checks pass when the stream sends no event ([sse nodes](architecture.md)).
+
 ## Database steps
 
 A `postgres` or `redis` node is a [database step](database-nodes.md). The file names the database package and the statement or command; launch fills the connection URL and whether writes are allowed from the database connection, so neither belongs in the file.
