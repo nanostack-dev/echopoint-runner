@@ -22,7 +22,7 @@ require (
 	github.com/jackc/pgx/v5 v5.14.0 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/nanostack-dev/saltimbanque v0.2.2-0.20261227061624-5e1923821a92 // indirect
+	github.com/nanostack-dev/saltimbanque v0.2.2-0.20261227063600-71163a69bf88 // indirect
 	github.com/redis/go-redis/v9 v9.24.1 // indirect
 	github.com/rs/zerolog v1.35.1 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect

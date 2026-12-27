@@ -82,7 +82,7 @@ require (
 	github.com/mdlayher/sdnotify v1.0.0 // indirect
 	github.com/mdlayher/socket v0.7.0 // indirect
 	github.com/mitchellh/go-ps v1.0.0 // indirect
-	github.com/nanostack-dev/saltimbanque v0.2.2-0.20261227061624-5e1923821a92 // indirect
+	github.com/nanostack-dev/saltimbanque v0.2.2-0.20261227063600-71163a69bf88 // indirect
 	github.com/pierrec/lz4/v4 v4.1.26 // indirect
 	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/pkg/sftp v1.13.11 // indirect
