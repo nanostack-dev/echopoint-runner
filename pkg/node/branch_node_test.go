@@ -11,8 +11,6 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
-// branchJSON builds a branch node wire definition with the given target value,
-// cases (jsonPath==value -> target), and default.
 const branchWireGT = `{
   "id": "router",
   "type": "branch",
@@ -198,15 +196,6 @@ func TestBranchNode_Execute_NumericComparison(t *testing.T) {
 
 	low := spi.MustAs[*node.BranchExecutionResult](mustExec(t, branchNode, map[string]any{"order.total": 40}))
 	assert.Equal(t, "standard", low.MatchedTarget)
-}
-
-func TestBranchExecutionResult_ImplementsRoutingResult(t *testing.T) {
-	var result spi.AnyResult = &node.BranchExecutionResult{
-		RoutedTargetIDs: []string{"a"},
-	}
-	routing, ok := result.(spi.RoutingResult)
-	require.True(t, ok, "BranchExecutionResult must implement spi.RoutingResult")
-	assert.Equal(t, []string{"a"}, routing.RoutedTargets())
 }
 
 func mustExec(t *testing.T, n node.AnyNode, inputs map[string]any) spi.AnyResult {

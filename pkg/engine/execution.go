@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -42,6 +44,9 @@ type executionState struct {
 	// routedAway holds the skipped nodes a branch routed every path away from,
 	// so an always node below them is skipped too instead of running as cleanup.
 	routedAway map[string]bool
+	// emptyInputs is spi.ExecutionContext.EmptyInputs of every node; it does not
+	// change while the flow runs.
+	emptyInputs map[string]bool
 }
 
 type nodeRunResult struct {
@@ -77,6 +82,7 @@ func (engine *FlowEngine) executeNodes(
 		failureCause:    make(map[string]failedSteps),
 		deadEdges:       make(map[string]map[string]bool),
 		routedAway:      make(map[string]bool),
+		emptyInputs:     engine.emptyInputRefs(initialInputs),
 	}
 
 	state.allOutputs[""] = initialInputs
@@ -88,8 +94,16 @@ func (engine *FlowEngine) executeNodes(
 
 	maps.Copy(state.remainingInputs, engine.nodeEdgeInput)
 
+	// A flow that starts after its run ended, such as a module reached past the
+	// deadline, did nothing, so it has nothing to clean up.
+	cleanupCtx, endCleanup := engine.runContext(), context.CancelFunc(func() {})
+	startedInTime := cleanupCtx.Err() == nil
 	engine.runOnSuccessPhase(state)
-	engine.runAlwaysPhase(state)
+	if startedInTime {
+		cleanupCtx, endCleanup = alwaysPhaseContext(cleanupCtx)
+	}
+	defer endCleanup()
+	engine.runAlwaysPhase(cleanupCtx, state)
 
 	return engine.finalizeExecution(state)
 }
@@ -98,7 +112,7 @@ func (engine *FlowEngine) executeNodes(
 // so a slow node (a delay, a long webhook wait) holds only its own successors.
 // A failure skips the nodes downstream of it; every other branch keeps going.
 func (engine *FlowEngine) runOnSuccessPhase(state *executionState) {
-	scheduler := newPhaseScheduler(engine, state)
+	scheduler := newPhaseScheduler(engine.runContext(), engine, state)
 	for {
 		engine.startReadyOnSuccessNodes(scheduler, state)
 		if scheduler.idle() {
@@ -265,9 +279,10 @@ func (engine *FlowEngine) inputsReferenceSkippedNode(n node.AnyNode, state *exec
 
 // runAlwaysPhase runs the cleanup nodes once the main phase is done. An
 // on_success node placed after an always node runs here too, once its own
-// predecessors succeeded.
-func (engine *FlowEngine) runAlwaysPhase(state *executionState) {
-	scheduler := newPhaseScheduler(engine, state)
+// predecessors succeeded. The phase may outlive the run's deadline (see
+// WithCleanupContext).
+func (engine *FlowEngine) runAlwaysPhase(ctx context.Context, state *executionState) {
+	scheduler := newPhaseScheduler(ctx, engine, state)
 	for {
 		engine.startReadyOnSuccessNodes(scheduler, state)
 		if engine.skipRoutedAwayAlwaysNodes(scheduler, state) {
@@ -442,14 +457,16 @@ func (engine *FlowEngine) recordAlwaysResults(completed []nodeRunResult, state *
 // that owns it touches the execution state; a node's goroutine only runs the
 // node and hands the result back on done.
 type phaseScheduler struct {
+	ctx      context.Context
 	engine   *FlowEngine
 	state    *executionState
 	done     chan nodeRunResult
 	inFlight map[node.AnyNode]bool
 }
 
-func newPhaseScheduler(engine *FlowEngine, state *executionState) *phaseScheduler {
+func newPhaseScheduler(ctx context.Context, engine *FlowEngine, state *executionState) *phaseScheduler {
 	return &phaseScheduler{
+		ctx:      ctx,
 		engine:   engine,
 		state:    state,
 		done:     make(chan nodeRunResult, len(engine.flow.Nodes)),
@@ -476,7 +493,7 @@ func (s *phaseScheduler) start(n node.AnyNode) {
 	s.inFlight[n] = true
 	outputView := node.NewOutputView(s.state.allOutputs)
 	go func() {
-		result, err := s.engine.runNode(n, outputView, s.state)
+		result, err := s.engine.runNode(s.ctx, n, outputView, s.state.emptyInputs)
 		s.done <- nodeRunResult{node: n, result: result, err: err}
 	}()
 }
@@ -493,9 +510,10 @@ func (s *phaseScheduler) next() nodeRunResult {
 }
 
 func (engine *FlowEngine) runNode(
+	ctx context.Context,
 	n node.AnyNode,
 	outputView spi.OutputView,
-	state *executionState,
+	emptyInputs map[string]bool,
 ) (spi.AnyResult, error) {
 	nodeID := n.GetID()
 	displayName := n.GetDisplayName()
@@ -512,18 +530,7 @@ func (engine *FlowEngine) runNode(
 		if n.GetRunWhen() == spi.RunWhenAlways {
 			return nil, missingInputsError{err: err, startedAt: startedAt}
 		}
-		// Input validation failure is caused by the user's flow definition, not a
-		// runner fault. Classify it as a UserError and log at debug rather than
-		// tripping error alerts.
-		userErr := spi.NewUserError("NODE_INPUT_VALIDATION_FAILED", err.Error(), err)
-		log.Debug().
-			Str("flowName", engine.flow.Name).
-			Str("nodeID", nodeID).
-			Str("nodeType", string(nodeType)).
-			Err(err).
-			Int64("durationMS", time.Since(state.startTime).Milliseconds()).
-			Msg("Node execution failed: input validation error")
-		return nil, userErr
+		return engine.failMissingInput(n, outputView, err, startedAt)
 	}
 
 	inputs := engine.assembleInputs(n, outputView)
@@ -542,9 +549,12 @@ func (engine *FlowEngine) runNode(
 		StartedAt:   startedAt,
 	})
 
-	nodeCtx, calls := engine.nodeCallContext()
-	executor := chainMiddleware(evalExecutor(n), engine.middleware)
-	result, err := executor(engine.buildExecutionContext(nodeCtx, inputs, outputView))
+	nodeCtx, calls := nodeCallContext(ctx)
+	executor := recoverPanic(n, chainMiddleware(evalExecutor(n), engine.middleware))
+	result, err := executor(engine.buildExecutionContext(nodeCtx, inputs, outputView, emptyInputs))
+	if err != nil && isNilResult(result) {
+		result = failedResult(n, inputs, err)
+	}
 	if setter, ok := result.(httpCallSetter); ok && calls != nil {
 		setter.SetHTTPCalls(calls.Groups())
 	}
@@ -591,6 +601,107 @@ func (engine *FlowEngine) runNode(
 	})
 
 	return result, err
+}
+
+// failMissingInput reports a node that cannot run because a value it reads is
+// absent. It fails like any other step, with its start, its finish and a
+// result, so the step shows why the run failed. The cause is the user's flow
+// or its inputs, not a runner fault, so it is a UserError and logs at debug.
+func (engine *FlowEngine) failMissingInput(
+	n node.AnyNode,
+	outputView spi.OutputView,
+	missing error,
+	startedAt time.Time,
+) (spi.AnyResult, error) {
+	userErr := spi.NewUserError("NODE_INPUT_VALIDATION_FAILED", missing.Error(), nil)
+	log.Debug().
+		Str("flowName", engine.flow.Name).
+		Str("nodeID", n.GetID()).
+		Str("nodeType", string(n.GetType())).
+		Err(userErr).
+		Msg("Node execution failed: input validation error")
+
+	inputs := engine.assembleInputs(n, outputView)
+	for _, inputKey := range engine.collectMissingInputs(n, outputView) {
+		delete(inputs, inputKey)
+	}
+	result := failedResult(n, inputs, userErr)
+	finishedAt := result.GetExecutedAt()
+
+	engine.observer.NodeStarted(NodeStartedEvent{
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    n.GetType(),
+		StartedAt:   startedAt,
+	})
+	engine.observer.NodeFinished(NodeFinishedEvent{
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    n.GetType(),
+		StartedAt:   startedAt,
+		FinishedAt:  finishedAt,
+		DurationMs:  finishedAt.Sub(startedAt).Milliseconds(),
+		Result:      result,
+	})
+	return result, userErr
+}
+
+// failedResult is the result of a node that failed without giving one. Every
+// failed step needs a result: a transport reads the failure from it, and one
+// that finds none reports the step as completed.
+func failedResult(n node.AnyNode, inputs map[string]any, err error) spi.AnyResult {
+	base := spi.BaseExecutionResult{
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    n.GetType(),
+		RunWhen:     n.GetRunWhen(),
+		Inputs:      inputs,
+		Outputs:     map[string]any{},
+		ExecutedAt:  time.Now(),
+	}
+	base.Fail(err, nodeFailedCode)
+	return newKindResult(base)
+}
+
+// isNilResult reports whether result holds nothing, a typed nil pointer from a
+// node or a middleware included.
+func isNilResult(result spi.AnyResult) bool {
+	if result == nil {
+		return true
+	}
+	value := reflect.ValueOf(result)
+	return value.Kind() == reflect.Pointer && value.IsNil()
+}
+
+const (
+	// nodeFailedCode is the code of a failure the node gave no code for.
+	nodeFailedCode = "NODE_FAILED"
+	// nodePanicMessage is all a user sees of a runner defect. The panic value
+	// can quote what the node held, so it goes to the masked log only.
+	nodePanicMessage = "the runner hit an internal error while it ran this step"
+)
+
+// recoverPanic turns a panic in a node into the failure of that node. A node
+// runs in its own goroutine, where a panic would otherwise end the runner
+// process and with it every other run it holds.
+func recoverPanic(n node.AnyNode, next NodeExecutor) NodeExecutor {
+	//nolint:nonamedreturns // the deferred recover sets what the panicking call returns
+	return func(ec spi.ExecutionContext) (result spi.AnyResult, err error) {
+		defer func() {
+			cause := recover()
+			if cause == nil {
+				return
+			}
+			log.Error().
+				Str("nodeID", n.GetID()).
+				Str("nodeType", string(n.GetType())).
+				Str("error", redact.ErrorMessage(ec.Context(), fmt.Errorf("panic: %v", cause))).
+				Str("stack", redact.ErrorMessage(ec.Context(), errors.New(string(debug.Stack())))).
+				Msg("Node panicked")
+			result, err = nil, errors.New(nodePanicMessage)
+		}()
+		return next(ec)
+	}
 }
 
 // learnSecretOutputs adds the values of the node's secret outputs to the run's
@@ -696,6 +807,7 @@ func applyAssertionsAndOutputs(
 		failer.SetAssertionResults(assertionResults)
 	}
 	if assertErr != nil {
+		assertErr = withoutWithheldValues(ec.Context(), n, res, assertionResults, assertErr)
 		if failer != nil {
 			failer.MergeOutputs(extractAvailableOutputs(n, rc))
 			failer.Fail(assertErr, "ASSERTION_FAILED")
@@ -742,6 +854,21 @@ func applyAssertionsAndOutputs(
 	}
 
 	return res, nil
+}
+
+// withoutWithheldValues returns the error of a failed assertion without the values it
+// compared when the node reports a secret that is masked by name only: masking by value
+// would not find it in the message. The secret outputs of n are learned first.
+func withoutWithheldValues(
+	ctx context.Context, n node.AnyNode, res spi.AnyResult, results []spi.AssertionResult, err error,
+) error {
+	learnSecretOutputs(ctx, n, res)
+	if !redact.Sealed(ctx, n.GetID()) {
+		return err
+	}
+	failed := results[len(results)-1]
+	return spi.NewUserError("ASSERTION_FAILED", fmt.Sprintf("assertion %d failed: %s %s; the values are left out, "+
+		"because they could show a secret that is too short to mask", failed.Index+1, failed.Extractor, failed.Operator), nil)
 }
 
 // extractAvailableOutputs keeps every output a failed node's response still
@@ -799,14 +926,18 @@ type httpCallSetter interface {
 	SetHTTPCalls(groups []spi.HTTPCallGroup)
 }
 
+// runContext returns the context the flow runs on.
+func (engine *FlowEngine) runContext() context.Context {
+	if engine.ctx == nil {
+		return context.Background()
+	}
+	return engine.ctx
+}
+
 // nodeCallContext returns the context a node runs on. A top-level node gets
 // its own HTTP call collector; a node of a loop, poll or module body already
 // runs on its top-level node's context, so its calls join that node's result.
-func (engine *FlowEngine) nodeCallContext() (context.Context, *httpcall.Collector) {
-	ctx := engine.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
+func nodeCallContext(ctx context.Context) (context.Context, *httpcall.Collector) {
 	if httpcall.CollectorFrom(ctx) != nil {
 		return ctx, nil
 	}
@@ -820,11 +951,13 @@ func (engine *FlowEngine) buildExecutionContext(
 	ctx context.Context,
 	inputs map[string]any,
 	outputView spi.OutputView,
+	emptyInputs map[string]bool,
 ) spi.ExecutionContext {
 	return spi.ExecutionContext{
 		Ctx:            ctx,
 		Inputs:         inputs,
 		FlowInputs:     outputView.Node(""),
+		EmptyInputs:    emptyInputs,
 		AllOutputs:     outputView,
 		ModuleResolver: engine.moduleResolver,
 		ModuleExecutor: moduleExecutor{
@@ -968,16 +1101,16 @@ func (engine *FlowEngine) hasRemainingAlwaysPredecessor(
 	return false
 }
 
-// hasFlowInputRoot reports whether ref, or a dotted prefix of it, names a flow
-// input: the input owns the reference whether or not its fields resolve.
-func hasFlowInputRoot(ref string, isFlowInput func(key string) bool) bool {
+// flowInputRoot returns the flow input that ref, or a dotted prefix of it,
+// names: the input owns the reference whether or not its fields resolve.
+func flowInputRoot(ref string, allOutputs spi.OutputView) (string, bool) {
 	for candidate := ref; ; {
-		if isFlowInput(candidate) {
-			return true
+		if _, exists := allOutputs.Get("", candidate); exists {
+			return candidate, true
 		}
 		end := strings.LastIndex(candidate, ".")
 		if end <= 0 {
-			return false
+			return "", false
 		}
 		candidate = candidate[:end]
 	}

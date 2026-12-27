@@ -39,7 +39,7 @@ func (g *graph) parseIntegration(node *dslNode, body *yaml.Node) {
 		event:     strings.TrimSpace(g.takeString(m, "event")),
 	}
 	if spec.id == "" {
-		g.add(Error, orLine(m, "id"), "integration node %q: integration.id is required, such as stripe", node.id)
+		g.add(Error, m.keyLine("id"), "integration node %q: integration.id is required, such as stripe", node.id)
 	}
 	if (spec.operation == "") == (spec.event == "") {
 		g.add(

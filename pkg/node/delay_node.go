@@ -1,7 +1,6 @@
 package node
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
@@ -39,24 +38,6 @@ func (n *DelayNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		Int("durationMS", delayMs).
 		Msg("Starting delay node execution")
 
-	// Validate that we have all required inputs
-	for _, dep := range n.InputSchema() {
-		if _, exists := ctx.Inputs[dep]; !exists {
-			err := fmt.Errorf("missing required input: %s", dep)
-			log.Error().
-				Str("nodeID", n.GetID()).
-				Str("missingInput", dep).
-				Err(err).
-				Msg("Delay node input validation failed")
-			return nil, err
-		}
-	}
-
-	log.Debug().
-		Str("nodeID", n.GetID()).
-		Int("durationMS", delayMs).
-		Msg("Starting delay")
-
 	// Wait for the delay, aborting early if the execution context is cancelled.
 	timer := time.NewTimer(time.Duration(delayMs) * time.Millisecond)
 	defer timer.Stop()
@@ -68,15 +49,13 @@ func (n *DelayNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 			Str("nodeID", n.GetID()).
 			Err(cancelErr).
 			Msg("Delay node cancelled before completion")
-		return nil, cancelErr
-	}
-
-	// DelayNode typically doesn't produce outputs, but may pass through declared outputs
-	outputs := make(map[string]any)
-	for _, outputKey := range n.OutputSchema() {
-		if val, exists := ctx.Inputs[outputKey]; exists {
-			outputs[outputKey] = val
-		}
+		return &DelayExecutionResult{
+			BaseExecutionResult: failedNodeBase(n.BaseNode, ctx.Inputs, cancelErr, failureDetails{
+				Kind: spi.KindDelay, Code: "DELAY_CANCELLED", Message: "the run stopped before the delay ended",
+			}),
+			DelayMs:    int64(delayMs),
+			DelayUntil: startTime.Add(time.Duration(delayMs) * time.Millisecond),
+		}, cancelErr
 	}
 
 	result := &DelayExecutionResult{
@@ -84,7 +63,7 @@ func (n *DelayNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		DisplayName: n.GetDisplayName(),
 		NodeType:    spi.KindDelay,
 		Inputs:      ctx.Inputs,
-		Outputs:     outputs,
+		Outputs:     map[string]any{},
 		ExecutedAt:  time.Now(),
 		DelayMs:     int64(delayMs),
 		DelayUntil:  startTime.Add(time.Duration(delayMs) * time.Millisecond),

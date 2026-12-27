@@ -84,7 +84,7 @@ func (n *ModuleNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		return n.createErrorResult(ctx.Inputs, flowID, resolveErr, startTime, nil), resolveErr
 	}
 
-	moduleInputs, err := n.resolveModuleInputs(ctx.Inputs)
+	moduleInputs, err := n.resolveModuleInputs(ctx)
 	if err != nil {
 		return n.createErrorResult(ctx.Inputs, flowID, err, startTime, nil), err
 	}
@@ -129,13 +129,19 @@ func (n *ModuleNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	}, nil
 }
 
-func (n *ModuleNode) resolveModuleInputs(parentInputs map[string]any) (map[string]any, error) {
-	resolver := NewTemplateResolver(parentInputs)
+func (n *ModuleNode) resolveModuleInputs(ctx spi.ExecutionContext) (map[string]any, error) {
+	resolver := newStepResolver(ctx)
 	resolved := make(map[string]any, len(n.Data.InputBindings))
 	for key, value := range n.Data.InputBindings {
 		trimmedKey := strings.TrimSpace(key)
 		if trimmedKey == "" {
 			return nil, errors.New("module input binding key cannot be empty")
+		}
+		// An empty optional input passed on is left empty for the called flow too,
+		// so it applies its default or says that the input is required.
+		if resolver.isEmptyInput(value) {
+			resolved[trimmedKey] = nil
+			continue
 		}
 		resolvedValue, err := resolver.Resolve(value)
 		if err != nil {
