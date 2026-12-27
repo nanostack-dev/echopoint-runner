@@ -424,8 +424,8 @@ func TestRun_BrowserPageErrorsHoldNoSecret(t *testing.T) {
 			s.textContent = "throw new Error('xxxxxxxx')\n//# sourceURL=http://127.0.0.1/" + "y".repeat(2015) + "`+
 			pageToken+`"; document.body.append(s) }, 100)`), wait, "tok-FROM"},
 		"the address of a page that opened": {secretPage("", `secret.textContent = "open"; secret.onclick = () => {
-			const page = open("about:blank"); page.location = "/#`+pageToken+`";
-			page.setTimeout("throw new Error('xxxxxxxx')", 0) }`), `{"click":{"testid":"secret"}}`, pageToken},
+			const page = open("about:blank"); page.location = "/#" + "y".repeat(2015) + "`+pageToken+`";
+			page.setTimeout("throw new Error('xxxxxxxx')", 0) }`), `{"click":{"testid":"secret"}}`, "tok-FROM"},
 		// saltimbanque writes the text of an error on one line.
 		"a secret of several lines": {failingPage(`new Error("xxxxxxxx " + ` + strconv.Quote(keyFile) + `)`), wait, "c2VjcmV0"},
 	} {
