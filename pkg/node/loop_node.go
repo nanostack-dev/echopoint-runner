@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -167,6 +168,7 @@ func (n *LoopNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		res, iterErr := ctx.ModuleExecutor.ExecuteModule(spi.ModuleExecutionRequest{
 			FlowID:         n.GetID() + "#iter",
 			FlowDefinition: n.Data.Body,
+			InlineBody:     true,
 			Inputs:         childInputs,
 			EmptyInputs:    bodyEmptyInputs(ctx, n.itemVar(), n.indexVar()),
 		})
@@ -261,7 +263,24 @@ func (n *LoopNode) resolveItems(ctx spi.ExecutionContext) ([]any, error) {
 			return nil, fmt.Errorf("loop items did not resolve: %v", n.Data.Items)
 		}
 	}
+	if elements, ok := sliceElements(resolved); ok {
+		return elements, nil
+	}
 	return []any{resolved}, nil
+}
+
+// sliceElements returns the elements of a slice of any element type: a loop's
+// results output is a []map[string]any, not a []any. A []byte is one value.
+func sliceElements(value any) ([]any, bool) {
+	rv := reflect.ValueOf(value)
+	if rv.Kind() != reflect.Slice || rv.Type().Elem().Kind() == reflect.Uint8 {
+		return nil, false
+	}
+	elements := make([]any, rv.Len())
+	for i := range elements {
+		elements[i] = rv.Index(i).Interface()
+	}
+	return elements, true
 }
 
 func (n *LoopNode) createErrorResult(

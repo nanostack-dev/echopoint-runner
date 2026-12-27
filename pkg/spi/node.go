@@ -42,6 +42,9 @@ type ModuleExecutionRequest struct {
 	// flow (ExecutionContext.EmptyInputs). A loop or poll body sets it, because
 	// it is a part of that flow; a called flow has inputs of its own.
 	EmptyInputs map[string]bool
+	// InlineBody marks a loop or poll body, whose definition sits inside its
+	// node. It cannot contain itself, so it never counts as a module cycle.
+	InlineBody bool
 	// Ctx bounds the nested flow, such as a poll's timeout_ms. When nil, the
 	// calling node's context is used.
 	Ctx context.Context
