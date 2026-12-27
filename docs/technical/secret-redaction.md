@@ -7,6 +7,7 @@ The runner masks secret values in everything it reports: node results, the flow 
 | Source | Declared by | Masked from |
 | --- | --- | --- |
 | Secret input | `secret_input_keys` on the job, ephemeral package or referenced flow (`runner.WithSecretInputKeys`) | the start of the run |
+| Replaced secret | a secret of the claim that the caller of `jobrunner` gave another value for ([`Job.ReplaceInputs`](../../pkg/jobrunner/replace_inputs.go), `runner.WithSecretTexts`) | the start of the run |
 | Secret output | `"secret": true` on a node output | the moment the node extracts it |
 | Password of a browser node's `http_credentials` | nobody: it is always one ([browser node](browser-node.md#secrecy)) | the start of that node |
 

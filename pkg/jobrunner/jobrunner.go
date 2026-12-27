@@ -30,6 +30,10 @@ type Job struct {
 	MaxHTTPCallsPerExecution int `json:"max_http_calls_per_execution,omitempty"`
 	// TraceContext is the claim's W3C trace context, sent on the Job's control-plane calls.
 	TraceContext spi.TraceContext `json:"trace_context"`
+
+	// replacedSecrets are the secrets of the claim that ReplaceInputs took out. The
+	// result can still hold them, for example in an address that contains one.
+	replacedSecrets []string
 }
 
 type Config struct {
@@ -48,6 +52,12 @@ type Config struct {
 	// CapabilityBrowserPageSettings, CapabilityBrowserVideo and
 	// CapabilityBrowserPageErrors on its claim.
 	Browsers *node.BrowserHost
+	// Unrecorded runs the Job of a run that was launched with record false. The
+	// control plane gets heartbeats and, however the run ends, one discard. It gets
+	// no progress events, no result and no video.
+	Unrecorded bool
+	// Videos is where the videos of an unrecorded Job go. Nil records none.
+	Videos node.BrowserVideos
 }
 
 type Client struct {
@@ -58,6 +68,10 @@ type Result struct {
 	Status       string
 	Execution    *spi.FlowExecutionResult
 	ErrorMessage *string
+	// DiscardError tells why the discard of an unrecorded Job failed. The control
+	// plane then deletes the run when its lease is over. It says nothing about the
+	// flow.
+	DiscardError error
 }
 
 const (
@@ -69,6 +83,9 @@ func NewClient(cfg Config) (*Client, error) {
 	if cfg.BaseURL == "" || cfg.JobToken == "" || cfg.RunnerID == "" ||
 		cfg.BootID == uuid.Nil {
 		return nil, errors.New("one-shot Job runner requires a URL, token, and runner identity")
+	}
+	if cfg.Videos != nil && !cfg.Unrecorded {
+		return nil, errors.New("only an unrecorded Job has a place of its own for videos")
 	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = defaultTimeout
@@ -84,7 +101,7 @@ func (c *Client) Run(ctx context.Context, job Job) (Result, error) {
 		return Result{}, errors.New("one-shot Job runner requires a Job ID")
 	}
 	cfg := c.config
-	outcome, err := runtime.RunOne(ctx, config.Config{
+	runtimeConfig := config.Config{
 		BaseURL:           cfg.BaseURL,
 		RunnerID:          cfg.RunnerID,
 		MaxParallelFlows:  1,
@@ -93,7 +110,8 @@ func (c *Client) Run(ctx context.Context, job Job) (Result, error) {
 
 		MaxBufferedResponseBytes: config.DefaultMaxBufferedResponseBytes,
 		BashEnabled:              cfg.BashEnabled,
-	}, cfg.JobToken, cfg.BootID, &controlplane.ClaimedJob{
+	}
+	claimed := &controlplane.ClaimedJob{
 		JobID:           job.JobID,
 		ExecutionID:     job.ExecutionID,
 		FlowID:          job.FlowID,
@@ -101,10 +119,29 @@ func (c *Client) Run(ctx context.Context, job Job) (Result, error) {
 		FlowDefinition:  job.FlowDefinition,
 		Inputs:          job.Inputs,
 		SecretInputKeys: job.SecretInputKeys,
+		ReplacedSecrets: job.replacedSecrets,
 		ReferencedFlows: job.ReferencedFlows,
 
 		MaxHTTPCallsPerExecution: job.MaxHTTPCallsPerExecution,
 		TraceContext:             job.TraceContext.Sanitized(),
-	}, cfg.Browsers)
-	return Result{Status: outcome.Status, Execution: outcome.Result, ErrorMessage: outcome.ErrorMessage}, err
+	}
+	var outcome runtime.Outcome
+	var err error
+	if cfg.Unrecorded {
+		outcome, err = runtime.RunUnrecorded(
+			ctx, runtimeConfig, cfg.JobToken, cfg.BootID, claimed, cfg.Browsers, cfg.Videos,
+		)
+	} else {
+		outcome, err = runtime.RunOne(ctx, runtimeConfig, cfg.JobToken, cfg.BootID, claimed, cfg.Browsers)
+	}
+	return Result{
+		Status: outcome.Status, Execution: outcome.Result, ErrorMessage: outcome.ErrorMessage,
+		DiscardError: outcome.DiscardError,
+	}, err
+}
+
+// Discard ends an unrecorded Job that the caller claimed and does not run.
+func (c *Client) Discard(ctx context.Context, job Job) error {
+	client := controlplane.NewJobClient(c.config.BaseURL, c.config.JobToken, c.config.Timeout)
+	return client.Discard(spi.WithTraceContext(ctx, job.TraceContext.Sanitized()), job.JobID)
 }

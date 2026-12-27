@@ -159,6 +159,9 @@ type ClaimedJob struct {
 	// TraceContext is the claim's W3C trace context; old control planes omit it.
 	// The runner sends it on events, complete and webhook-requests calls for this job.
 	TraceContext spi.TraceContext `json:"trace_context"`
+	// ReplacedSecrets are secrets of the claim that the caller gave other values for.
+	// They are masked like the others.
+	ReplacedSecrets []string `json:"-"`
 }
 
 func (j *ClaimedJob) UnmarshalJSON(data []byte) error {
@@ -378,6 +381,36 @@ func (c *Client) Complete(ctx context.Context, jobID uuid.UUID, request Complete
 	})
 }
 
+// discardBudget bounds a discard with its retries. Somebody waits for the end of
+// the run, and the control plane deletes a run whose lease is over anyway.
+const discardBudget = 15 * time.Second
+
+// Discard ends the job of an unrecorded run: the control plane deletes the run
+// and everything that belongs to it. It retries a transient failure within
+// discardBudget, also when ctx has ended: that is how a cancelled run leaves
+// nothing. An API that no longer knows the job has deleted it already, which is
+// what the caller wants.
+func (c *Client) Discard(ctx context.Context, jobID uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discardBudget)
+	defer cancel()
+	path := fmt.Sprintf("/runner/jobs/%s/discard", jobID.String())
+	return RetryTransient(ctx, c.backoff, "discard", func(ctx context.Context) error {
+		statusCode, responseBody, requestErr := c.post(ctx, path, nil)
+		if requestErr != nil {
+			return requestErr
+		}
+		if statusCode == http.StatusNoContent {
+			return nil
+		}
+		err := readAPIError(statusCode, responseBody)
+		// A 404 without an API code is from the edge proxy, see IsTransient.
+		if statusCode == http.StatusNotFound && !IsTransient(err) {
+			return nil
+		}
+		return err
+	})
+}
+
 func (c *Client) SendJobEvents(
 	ctx context.Context,
 	jobID uuid.UUID,
@@ -447,14 +480,20 @@ func (c *Client) postJSON(ctx context.Context, path string, payload any) (int, [
 	if err != nil {
 		return 0, nil, fmt.Errorf("marshal request body: %w", err)
 	}
+	return c.post(ctx, path, bodyBytes)
+}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(bodyBytes))
+// post sends a JSON body, or none when body is nil.
+func (c *Client) post(ctx context.Context, path string, body []byte) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, fmt.Errorf("build request: %w", err)
 	}
 
 	req.Header = c.headers.Clone()
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	spi.TraceContextFromContext(ctx).SetHeaders(req.Header)
 
 	resp, err := c.httpClient.Do(req)
@@ -501,6 +540,15 @@ func readAPIError(statusCode int, body []byte) error {
 func IsJobGone(err error) bool {
 	statusErr, ok := errors.AsType[*StatusError](err)
 	return ok && statusErr.StatusCode == http.StatusNotFound && statusErr.Code == "RUNNER_JOB_NOT_FOUND"
+}
+
+// IsRunOver reports whether the control plane answered a call with a job token
+// that the job or its token is no longer known: a 404 with an API code, or a 401.
+// It deleted an unrecorded run, and no later call can bring the run back.
+func IsRunOver(err error) bool {
+	statusErr, ok := errors.AsType[*StatusError](err)
+	return ok && (statusErr.StatusCode == http.StatusUnauthorized ||
+		statusErr.StatusCode == http.StatusNotFound && statusErr.Code != "")
 }
 
 // IsTransient reports whether err is a control-plane failure expected to clear on

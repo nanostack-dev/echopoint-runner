@@ -32,6 +32,7 @@ type Options struct {
 	CleanupGrace    time.Duration
 	Middleware      []engine.Middleware
 	SecretInputKeys []string
+	SecretTexts     []string
 	HTTPCallLimit   int
 	// MaxResponseBytes bounds each response body a request node reads.
 	MaxResponseBytes int64
@@ -94,6 +95,11 @@ func WithMiddleware(middleware ...engine.Middleware) Option {
 // masked in every result and progress event the run reports.
 func WithSecretInputKeys(keys []string) Option {
 	return func(o *Options) { o.SecretInputKeys = keys }
+}
+
+// WithSecretTexts masks more texts as secret, which are not the value of an input.
+func WithSecretTexts(texts []string) Option {
+	return func(o *Options) { o.SecretTexts = texts }
 }
 
 // WithHTTPCallLimit refuses the HTTP call past limit: the node that would send
@@ -165,6 +171,7 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 
 	mergedInputs := MergeInputs(flowDef.InitialInputs, inputs)
 	redactor := runtimeRedactor(mergedInputs, options.SecretInputKeys, options.ReferencedFlows)
+	redactor.LearnSecret(options.SecretTexts...)
 
 	ctx := options.Ctx
 	if ctx == nil {
