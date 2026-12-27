@@ -84,3 +84,18 @@ func TestRun_MasksASecretInputInThePollExitConditionLog(t *testing.T) {
 		],"edges":[]}}}],"edges":[]}`)
 	requireMaskedLogLine(t, logs, "Poll exit condition not yet met", secretValue)
 }
+
+func TestRun_MasksASecretInputInTheBranchConditionLog(t *testing.T) {
+	flowDef := parseFlow(t, `{"name":"branch","nodes":[
+		{"id":"router","type":"branch","data":{"target":"{{apiToken}}","cases":[
+			{"when":{"extractor_type":"body","extractor_data":{},
+				"operator_type":"greater_than","operator_data":{"value":3}},"target":"next"}]}},
+		{"id":"next","type":"delay","data":{"duration":1}}],
+		"edges":[{"id":"e","source":"router","target":"next","type":"success"}]}`, "apiToken")
+
+	logs := captureLogs(t)
+	_, _ = runner.Run(flowDef, map[string]any{"apiToken": secretValue},
+		runner.WithSecretInputKeys([]string{"apiToken"}),
+	)
+	requireMaskedLogLine(t, logs.String(), "Branch case condition errored; treating as non-match", secretValue)
+}
