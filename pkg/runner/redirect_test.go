@@ -37,6 +37,7 @@ const (
 
 // sentRequest is a request as a server received it.
 type sentRequest struct {
+	version           int
 	method, url, body string
 	header            http.Header
 }
@@ -60,6 +61,7 @@ func redirectingNetwork(t *testing.T, redirects map[string]redirection, hosts ..
 	for _, host := range hosts {
 		server := httptest.NewUnstartedServer(network.answer(redirects))
 		if strings.HasSuffix(host, ":443") {
+			server.EnableHTTP2 = true
 			server.StartTLS()
 			trusted = server
 		} else {
@@ -93,6 +95,9 @@ func (n *redirectNetwork) dial(ctx context.Context, kind, addr string) (net.Conn
 	return (&net.Dialer{}).DialContext(ctx, kind, local)
 }
 
+// cutPath is a path whose server cuts the connection instead of answering.
+const cutPath = "/cut"
+
 type redirection struct {
 	status   int
 	location string
@@ -108,7 +113,8 @@ func (n *redirectNetwork) answer(redirects map[string]redirection) http.HandlerF
 		}
 		n.mu.Lock()
 		n.sent = append(n.sent, sentRequest{
-			method: r.Method, url: scheme + r.Host + r.URL.RequestURI(), body: string(body), header: r.Header.Clone(),
+			version: r.ProtoMajor, method: r.Method, url: scheme + r.Host + r.URL.RequestURI(),
+			body: string(body), header: r.Header.Clone(),
 		})
 		n.mu.Unlock()
 		if redirect, found := redirects[scheme+r.Host+r.URL.Path]; found {
@@ -116,6 +122,9 @@ func (n *redirectNetwork) answer(redirects map[string]redirection) http.HandlerF
 			w.Header().Set("Location", redirect.location)
 			w.WriteHeader(redirect.status)
 			return
+		}
+		if r.URL.Path == cutPath {
+			panic(http.ErrAbortHandler)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: done\n\n")
@@ -707,6 +716,45 @@ func TestAFailureAfterARedirectRepeatsOnlyWhatMayBeRepeated(t *testing.T) {
 
 				require.ErrorContains(t, result.flowFailed, "Connection refused by down.test")
 				assert.Len(t, network.requests(), wantSent)
+			})
+		}
+	}
+}
+
+// Servers behind a proxy report a cut connection as a reset of the HTTP/2 stream.
+func TestRedirectsOverHTTP2(t *testing.T) {
+	const origin = "https://" + firstHost
+	t.Run("the body goes along", func(t *testing.T) {
+		network := redirectingNetwork(t, map[string]redirection{
+			origin + "/start": {status: http.StatusTemporaryRedirect, location: "/end"},
+		}, firstHost+":443")
+
+		result := runRedirect(t, redirectStep(t, "request", map[string]any{
+			"url": origin + "/start", "method": http.MethodPost, "body": map[string]any{"a": 1},
+		}))
+
+		require.NoError(t, result.flowFailed)
+		sent := network.requests()
+		require.Len(t, sent, 2)
+		assert.Equal(t, 2, sent[1].version)
+		assert.JSONEq(t, `{"a":1}`, sent[1].body)
+		assert.Equal(t, flowSecret, sent[1].header.Get("X-Api-Key"))
+		require.Len(t, result.HTTPCalls, 1)
+		assert.Equal(t, 2, result.HTTPCalls[0].Count())
+	})
+	for method, wantSent := range map[string]int{http.MethodPost: 2, http.MethodGet: 6} {
+		for _, kind := range []string{"request", "sse"} {
+			t.Run("a reset after a redirect/"+method+"/"+kind, func(t *testing.T) {
+				network := redirectingNetwork(t, map[string]redirection{
+					origin + "/start": {status: http.StatusSeeOther, location: cutPath},
+				}, firstHost+":443")
+
+				result := runRedirect(t, redirectStep(t, kind, map[string]any{"url": origin + "/start", "method": method}))
+
+				require.Error(t, result.flowFailed)
+				sent := network.requests()
+				require.Len(t, sent, wantSent)
+				assert.Equal(t, 2, sent[1].version)
 			})
 		}
 	}
