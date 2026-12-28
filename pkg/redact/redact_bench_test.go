@@ -31,6 +31,9 @@ func BenchmarkText(b *testing.B) {
 		"base64":    secretOf(size / 4 * 3),
 		"one dense": strings.Repeat("%252F", size/5),
 	}
+	// Tokens of one issuer begin alike.
+	const issuer = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJodHRwczovL2V4YW1wbGUuY29tIiwi"
+	bodies["tokens"] = strings.Repeat(issuer+secretOf(32)+"\n", size/(len(issuer)+45))
 	for name, body := range bodies {
 		for _, count := range []int{1, 50, 500} {
 			b.Run(fmt.Sprint(name, "/", count, " secrets"), func(b *testing.B) {
@@ -39,6 +42,9 @@ func BenchmarkText(b *testing.B) {
 				for i := range count {
 					key := fmt.Sprint("key", i)
 					inputs[key] = secretOf(32)
+					if name == "tokens" {
+						inputs[key] = issuer + secretOf(32)
+					}
 					keys = append(keys, key)
 				}
 				redactor := redact.New(inputs, keys)

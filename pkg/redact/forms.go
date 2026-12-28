@@ -5,6 +5,7 @@ import (
 	"html"
 	"iter"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -21,15 +22,24 @@ import (
 //   - each of these with any of its signs percent-encoded, see escapedWidth.
 //
 // The text is read once, however many secrets there are: forms are compared only
-// where two bytes are the start of one.
+// where two bytes are the start of one, and what forms begin with in common is
+// compared once.
 type writtenForms struct {
 	list []string
-	// starting holds the forms by the first byte that a text can show for them.
-	// A form that begins with a space is also under '+'.
-	starting [256][]string
+	// starting holds the forms by the first byte that a text can show for them, in
+	// order. A form that begins with a space is also under '+'.
+	starting [256][]startingForm
 	// pairs has a bit for each two bytes that a text can show for the start of a form.
 	// See pairBit.
 	pairs [(1 << (byteBits + byteBits)) / wordBits]uint64
+}
+
+// startingForm is one form of writtenForms.starting.
+type startingForm struct {
+	text string
+	// shared is how many bytes the form begins with in common with the one before
+	// it. See sharedStart.
+	shared int
 }
 
 func newWrittenForms(secrets []string) *writtenForms {
@@ -47,6 +57,11 @@ func newWrittenForms(secrets []string) *writtenForms {
 		if line := strings.Join(strings.Fields(secret), " "); utf8.RuneCountInString(line) >= MinLearnedLength {
 			literals = append(literals, line)
 		}
+		// Where such a secret ends in "%" or "%2" and a digit follows it, its escaped
+		// form reads as one that was escaped more often.
+		if strings.Contains(secret, "%") {
+			literals = append(literals, urlForms(secret)...)
+		}
 		for _, literal := range literals {
 			add(literal)
 			add(jsonEscape(literal, true))
@@ -57,16 +72,41 @@ func newWrittenForms(secrets []string) *writtenForms {
 		add(strings.ReplaceAll(secret, "&", `\u0026`))
 		add(strings.ReplaceAll(secret, "&", "&amp;"))
 	}
+	for _, group := range forms.starting {
+		sortForms(group)
+	}
 	return forms
+}
+
+func sortForms(forms []startingForm) {
+	slices.SortFunc(forms, func(a, b startingForm) int { return strings.Compare(a.text, b.text) })
+	for i := 1; i < len(forms); i++ {
+		forms[i].shared = sharedStart(forms[i-1].text, forms[i].text)
+	}
+}
+
+// sharedStart returns how many bytes a and b begin with in common and read alike.
+// A "%" reads by the "25" that follow it, so one that may have more of them in only
+// one of the two does not count.
+func sharedStart(a, b string) int {
+	shared := 0
+	for shared < min(len(a), len(b)) && a[shared] == b[shared] {
+		shared++
+	}
+	last := strings.LastIndexByte(b[:shared], '%')
+	if last >= 0 && shared < last+1+escapedPercents(b[last:shared])+len("25") {
+		return last
+	}
+	return shared
 }
 
 func (f *writtenForms) add(form string) {
 	first := form[0]
 	f.list = append(f.list, form)
-	f.starting[first] = append(f.starting[first], form)
+	f.starting[first] = append(f.starting[first], startingForm{text: form})
 	f.addPairs(first, form[1:])
 	if first == ' ' {
-		f.starting['+'] = append(f.starting['+'], form)
+		f.starting['+'] = append(f.starting['+'], startingForm{text: form})
 		f.addPairs('+', form[1:])
 	}
 	if !isLetterOrDigit(first) {
@@ -143,27 +183,38 @@ func (f *writtenForms) in(text string) bool {
 	return false
 }
 
-// longest returns the length of the longest form, without the escapes of a URL.
-func (f *writtenForms) longest() int {
+// longest returns the length of the longest form when each of its signs takes
+// signWidth bytes.
+func (f *writtenForms) longest(signWidth int) int {
 	longest := 0
 	for _, form := range f.list {
-		longest = max(longest, len(form))
+		length := 0
+		for i := range len(form) {
+			if isLetterOrDigit(form[i]) {
+				length++
+			} else {
+				length += signWidth
+			}
+		}
+		longest = max(longest, length)
 	}
 	return longest
 }
+
+// A text in which a long secret nearly repeats at every byte, such as a page of one
+// letter and a secret of the same letter, would take time by the length of both. The
+// rest of a text that takes more than stepsPerByte is masked whole. A secret of fewer
+// characters than that cannot reach it alone, and minSteps lets short texts pass.
+const (
+	stepsPerByte = 64
+	minSteps     = 1 << 20
+)
 
 // spans yields where secrets start and end in text, in order and without overlap.
 func (f *writtenForms) spans(text string) iter.Seq2[int, int] {
 	return func(yield func(int, int) bool) {
 		start, end := 0, 0
-		for at := range len(text) {
-			if at+1 < len(text) && !f.canStart(text[at], text[at+1]) {
-				continue
-			}
-			found := f.longestAt(text, at)
-			if found < 0 {
-				continue
-			}
+		for at, found := range f.found(text) {
 			if at >= end {
 				if end > 0 && !yield(start, end) {
 					return
@@ -178,25 +229,62 @@ func (f *writtenForms) spans(text string) iter.Seq2[int, int] {
 	}
 }
 
-// longestAt returns where the longest secret that starts at text[at] ends, or -1.
-func (f *writtenForms) longestAt(text string, at int) int {
-	end := -1
-	for _, forms := range f.candidates(text[at:]) {
-		for _, form := range forms {
-			if strings.HasPrefix(text[at:], form) {
-				end = max(end, at+len(form))
+// found yields each place in text where a secret starts, and where the longest one
+// that starts there ends.
+func (f *writtenForms) found(text string) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		steps := max(minSteps, stepsPerByte*len(text))
+		passed := make([]int, passedSigns)
+		for at := range len(text) {
+			if at+1 < len(text) && !f.canStart(text[at], text[at+1]) {
+				continue
 			}
-			if after, rest := follow(text, at, form); rest == "" {
-				end = max(end, after)
+			end, taken := f.longestAt(text, at, passed)
+			if steps -= taken; steps < 0 {
+				yield(at, len(text))
+				return
+			}
+			if end >= 0 && !yield(at, end) {
+				return
 			}
 		}
 	}
-	return end
+}
+
+// passedSigns is how many signs of what forms begin with in common are compared once.
+const passedSigns = 256
+
+// longestAt returns where the longest secret that starts at text[at] ends, or -1,
+// and how many signs it compared. It keeps in passed where text is after each of the
+// first signs of a form.
+func (f *writtenForms) longestAt(text string, at int, passed []int) (int, int) {
+	end, steps := -1, 0
+	for _, forms := range f.candidates(text[at:]) {
+		passed[0] = at
+		agreed := 0 // How many signs of the form before this one text agrees with.
+		for _, form := range forms {
+			if form.shared > agreed {
+				continue // It differs from text where the one before it does.
+			}
+			from := min(form.shared, len(passed)-1)
+			after, rest := follow(text, passed[from], form.text[from:], passed[from:])
+			agreed = len(form.text) - len(rest)
+			steps += agreed - from
+			if rest == "" {
+				end = max(end, after)
+			}
+			// A "%" of the secret is itself also where text has a "25" after it.
+			if strings.HasPrefix(text[at:], form.text) {
+				end = max(end, at+len(form.text))
+			}
+		}
+	}
+	return end, steps
 }
 
 // candidates returns the forms that can begin at the start of text.
-func (f *writtenForms) candidates(text string) [2][]string {
-	found := [2][]string{f.starting[text[0]]}
+func (f *writtenForms) candidates(text string) [2][]startingForm {
+	found := [2][]startingForm{f.starting[text[0]]}
 	if text[0] == '%' {
 		if sign, width := escapedSign(text); width > 0 {
 			found[1] = f.starting[sign]
@@ -206,20 +294,25 @@ func (f *writtenForms) candidates(text string) [2][]string {
 }
 
 // follow reads form from text[at:] as far as they agree. It returns where it
-// stopped in text and what of form is left.
-func follow(text string, at int, form string) (int, string) {
-	for len(form) > 0 && at < len(text) {
-		if text[at] == form[0] && form[0] != '%' {
-			at, form = at+1, form[1:]
-			continue
+// stopped in text and what of form is left. passed gets where text is after each
+// sign of form, as far as it has room.
+func follow(text string, at int, form string, passed []int) (int, string) {
+	for read := 0; ; read++ {
+		if read < len(passed) {
+			passed[read] = at
 		}
-		width := escapedWidth(text[at:], form)
+		if form == "" || at == len(text) {
+			return at, form
+		}
+		width := 1
+		if text[at] != form[0] || form[0] == '%' {
+			width = escapedWidth(text[at:], form)
+		}
 		if width == 0 {
-			break
+			return at, form
 		}
 		at, form = at+width, form[1:]
 	}
-	return at, form
 }
 
 // escapedWidth returns how many bytes at the start of text write the first sign
@@ -307,6 +400,9 @@ func (f *writtenForms) hideCut(text string) string {
 	var masked strings.Builder
 	kept := 0
 	for at := 0; at < len(text); at++ {
+		if at+1 < len(text) && !f.canStart(text[at], text[at+1]) {
+			continue
+		}
 		if end := f.cutAt(text, at); end > 0 {
 			masked.WriteString(text[kept:at])
 			masked.WriteString(Mask)
@@ -322,8 +418,8 @@ func (f *writtenForms) hideCut(text string) string {
 func (f *writtenForms) cutAt(text string, at int) int {
 	for _, forms := range f.candidates(text[at:]) {
 		for _, form := range forms {
-			end, rest := follow(text, at, form)
-			if len(form) <= minCutLength || len(form)-len(rest) < minCutLength {
+			end, rest := follow(text, at, form.text, nil)
+			if len(form.text) <= minCutLength || len(form.text)-len(rest) < minCutLength {
 				continue
 			}
 			end += cutEscape(text[end:])

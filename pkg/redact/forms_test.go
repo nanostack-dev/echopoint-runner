@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/redact"
 )
@@ -69,6 +70,51 @@ func TestText_MasksASecretThatHasAPercentSign(t *testing.T) {
 	for _, written := range []string{"p%2", "p%252", "p%25252", "50%", "50%25", "50%2525", "q%25r", "q%2525r"} {
 		assert.Equal(t, "x=***;", redactor.Text("x="+written+";"), written)
 	}
+}
+
+// The escaped "%" of such a secret and what follows it read as a sign that was escaped twice.
+func TestText_MasksAnEscapedSecretThatEndsInAPercentSign(t *testing.T) {
+	redactor := redact.New(map[string]any{"a": "cut%2", "b": "half%"}, []string{"a", "b"})
+	assert.Equal(t, "***5, ***2F", redactor.Text("cut%2525, half%252F"))
+}
+
+// Forms that begin alike are compared once up to where they differ.
+func TestText_FindsEachOfManySecretsThatBeginAlike(t *testing.T) {
+	inputs := map[string]any{}
+	var keys, secrets []string
+	for _, end := range []string{"", "/", "/x", " x", "+x", "%x", "%2Fx", "%25x", "%2", "%252", "&x", "=", "==", "x/y", "x+y", "x y"} {
+		secret := "https://files.example/" + strings.Repeat("long/", 60) + "key" + end
+		inputs[secret] = secret
+		keys, secrets = append(keys, secret), append(secrets, secret)
+	}
+	redactor := redact.New(inputs, keys)
+	for name, write := range urlWriters() {
+		for _, secret := range secrets {
+			for _, written := range []string{secret, write(secret), url.QueryEscape(write(secret))} {
+				assert.Equal(t, "u=***;", redactor.Text("u="+written+";"), "%s: %s", name, written)
+			}
+			other := strings.Replace(secret, "key", "kez", 1)
+			assert.Equal(t, write(other), redactor.Text(write(other)), name)
+		}
+	}
+}
+
+// Each byte of such a text begins a long part of the secret. Compared in full, this takes minutes.
+func TestText_MasksTheRestOfATextThatTakesTooLong(t *testing.T) {
+	const size = 1 << 20
+	page := "short " + strings.Repeat("a", size)
+	for _, secret := range []string{strings.Repeat("a", size/2), strings.Repeat("a", size/2) + "b"} {
+		redactor := redact.New(map[string]any{"token": secret}, []string{"token"})
+		text := redactor.Text(page + " end")
+		assert.True(t, strings.HasPrefix(text, "short ") && strings.HasSuffix(text, redact.Mask))
+		assert.Less(t, len(text), size/2)
+		held, err := redactor.MayHold("ui", strings.NewReader(page))
+		require.NoError(t, err)
+		assert.True(t, held, "a file that cannot be searched may hold it")
+	}
+	key := redact.New(map[string]any{"token": strings.Repeat("A", 40) + "b"}, []string{"token"})
+	zeros := strings.Repeat("A", size)
+	assert.Equal(t, zeros, key.Text(zeros), "a secret of usual length does not take too long")
 }
 
 func TestText_LeavesTextThatOnlyLooksLikeAnEscapedSecret(t *testing.T) {

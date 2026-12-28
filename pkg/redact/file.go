@@ -27,7 +27,7 @@ func (r *Redactor) MayHold(nodeID string, content io.Reader) (bool, error) {
 		return true, nil
 	}
 	// What is kept of a chunk for the next one: a secret, or a character, can stand on both.
-	keep := max(set.forms.longest()*maxSignWidth, utf8.UTFMax)
+	keep := max(set.forms.longest(maxSignWidth), utf8.UTFMax)
 	buffer := make([]byte, keep+searchChunk)
 	held, checked, first := 0, 0, true
 	for {
