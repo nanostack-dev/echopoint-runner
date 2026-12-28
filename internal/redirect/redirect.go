@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -128,13 +129,13 @@ func onTheWeb(address *url.URL) bool {
 // keepsRequest reports whether the request after a redirect has the method and
 // the body of the one before, by the rules that browsers follow
 // (https://fetch.spec.whatwg.org/#http-redirect-fetch). Any other becomes a GET
-// without a body.
+// without a body; after a 303 a HEAD stays a HEAD.
 func keepsRequest(status int, method string) bool {
 	switch status {
 	case http.StatusMovedPermanently, http.StatusFound:
 		return !strings.EqualFold(method, http.MethodPost)
 	case http.StatusSeeOther:
-		return strings.EqualFold(method, http.MethodGet) || strings.EqualFold(method, http.MethodHead)
+		return false
 	default:
 		return true
 	}
@@ -187,7 +188,7 @@ func staysAtOrigin(next *http.Request, sent []*http.Request) bool {
 // step from http to https of one host, both at their default port, counts as
 // the same origin: a site that moves its visitors to https is still that site.
 func sameOrigin(from, to *url.URL) bool {
-	if !strings.EqualFold(from.Hostname(), to.Hostname()) {
+	if !sameHost(from.Hostname(), to.Hostname()) {
 		return false
 	}
 	if from.Scheme == to.Scheme {
@@ -195,6 +196,16 @@ func sameOrigin(from, to *url.URL) bool {
 	}
 	return from.Scheme == schemeHTTP && port(from) == defaultPort(schemeHTTP) &&
 		to.Scheme == schemeHTTPS && port(to) == defaultPort(schemeHTTPS)
+}
+
+// sameHost ignores the case of ASCII names only. strings.EqualFold also takes
+// two Greek names that differ in ς and σ for one, and they are two hosts in DNS.
+func sameHost(from, to string) bool {
+	return from == to || isASCII(from) && isASCII(to) && strings.EqualFold(from, to)
+}
+
+func isASCII(name string) bool {
+	return !strings.ContainsFunc(name, func(r rune) bool { return r > unicode.MaxASCII })
 }
 
 func port(address *url.URL) string {

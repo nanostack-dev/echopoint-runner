@@ -33,7 +33,8 @@ const requestTransportBackoff = 100 * time.Millisecond
 // idempotent request (RFC 9110 §9.2.2), or one carrying an idempotency key,
 // retries: sending a POST twice could create two resources. The same holds for
 // a failure after a redirect, a failed dial included: the first server has
-// answered. Timeouts, DNS, TLS and cancellation never retry; they are deterministic or already spent
+// answered. The request that failed must then be repeatable too, because an
+// idempotency key does not go along to another origin. Timeouts, DNS, TLS and cancellation never retry; they are deterministic or already spent
 // the node's time budget.
 func retryableTransportError(method string, header http.Header, err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
@@ -42,7 +43,8 @@ func retryableTransportError(method string, header http.Header, err error) bool 
 	if _, ok := errors.AsType[*net.DNSError](err); ok {
 		return false
 	}
-	if _, redirected := errors.AsType[*redirect.HopError](err); redirected && !idempotentRequest(method, header) {
+	if hop, redirected := errors.AsType[*redirect.HopError](err); redirected &&
+		(!idempotentRequest(method, header) || !idempotentRequest(hop.Method, hop.Header)) {
 		return false
 	}
 	if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Op == "dial" {

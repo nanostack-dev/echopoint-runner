@@ -875,15 +875,24 @@ func withoutWithheldValues(
 }
 
 // withUnfollowedRedirect adds to the error of a failed assertion or output that
-// the server redirected and the step did not follow. A step whose status
-// assertion passed expects the redirect, so its error stays as it is.
+// the server redirected and the step did not follow. When only something else
+// than the status failed and a status assertion passed, the step expects the
+// redirect, so its error stays as it is.
 func withUnfollowedRedirect(
 	ctx context.Context, n node.AnyNode, res spi.AnyResult, results []spi.AssertionResult, code string, err error,
 ) error {
 	reporter, ok := res.(node.UnfollowedRedirectReporter)
-	if !ok || slices.ContainsFunc(results, func(r spi.AssertionResult) bool {
-		return r.Passed && r.Extractor == string(spi.ExtractorTypeStatusCode)
-	}) {
+	if !ok {
+		return err
+	}
+	statusPassed, statusFailed := false, false
+	for _, result := range results {
+		if result.Extractor == string(spi.ExtractorTypeStatusCode) {
+			statusPassed = statusPassed || result.Passed
+			statusFailed = statusFailed || !result.Passed
+		}
+	}
+	if statusPassed && !statusFailed {
 		return err
 	}
 	hint := node.UnfollowedRedirectHint(ctx, n.GetID(), reporter.UnfollowedRedirect())

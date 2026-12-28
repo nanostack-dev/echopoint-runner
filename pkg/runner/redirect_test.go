@@ -281,6 +281,38 @@ func TestRedirectAtTheSameOriginKeepsTheHeadersAndAddsNoReferer(t *testing.T) {
 	}
 }
 
+// Two names that look alike, or that Unicode calls equal, are still two hosts.
+func TestRedirectToALookalikeHostLeavesTheHeadersBehind(t *testing.T) {
+	for name, hosts := range map[string][2]string{
+		"another Greek sigma": {"βόλος.test", "βόλοσ.test"},
+		"the Kelvin sign":     {"kelvin.test", "\u212aelvin.test"},
+		"a dot at the end":    {firstHost, firstHost + "."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var sent []http.Header
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				sent = append(sent, r.Header.Clone())
+				if len(sent) == 1 {
+					w.Header().Set("Location", "http://"+hosts[1]+"/end")
+					w.WriteHeader(http.StatusFound)
+				}
+			}))
+			t.Cleanup(server.Close)
+			netdial.Set(func(ctx context.Context, kind, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, kind, server.Listener.Addr().String())
+			})
+			t.Cleanup(func() { netdial.Set(nil) })
+
+			result := runRedirect(t, redirectStep(t, "request", map[string]any{"url": "http://" + hosts[0] + "/start"}))
+
+			require.NoError(t, result.flowFailed)
+			require.Len(t, sent, 2)
+			assert.Equal(t, flowSecret, sent[0].Get("X-Api-Key"))
+			assert.NotContains(t, fmt.Sprint(sent[1]), flowSecret)
+		})
+	}
+}
+
 // The other host chose the address that the chain comes back to, so it must not
 // get the key of the flow sent there.
 func TestRedirectBackToTheFirstHostStaysWithoutTheHeaders(t *testing.T) {
@@ -344,6 +376,7 @@ func TestRedirectKeepsOrChangesTheMethodAsTheStatusSays(t *testing.T) {
 		{http.MethodPost, http.StatusFound, http.MethodGet, ""},
 		{http.MethodPost, http.StatusSeeOther, http.MethodGet, ""},
 		{http.MethodPut, http.StatusSeeOther, http.MethodGet, ""},
+		{http.MethodGet, http.StatusSeeOther, http.MethodGet, ""},
 		{http.MethodPut, http.StatusMovedPermanently, http.MethodPut, encoded},
 		{http.MethodPatch, http.StatusFound, http.MethodPatch, encoded},
 		{http.MethodDelete, http.StatusFound, http.MethodDelete, encoded},
@@ -494,8 +527,10 @@ func withChecks(t *testing.T, definition string, checks string) string {
 const (
 	statusIs200 = `{"extractor_type":"status_code","operator_type":"equals","operator_data":{"value":"200"}}`
 	statusIs302 = `{"extractor_type":"status_code","operator_type":"equals","operator_data":{"value":"302"}}`
-	bodyIsDone  = `{"extractor_type":"body","operator_type":"contains","operator_data":{"value":"done"}}`
-	hintOfField = "set follow_redirects: true to follow redirects"
+	// A step that only wants no error meets a 302 without noticing it.
+	statusBelow400 = `{"extractor_type":"status_code","operator_type":"less_than","operator_data":{"value":400}}`
+	bodyIsDone     = `{"extractor_type":"body","operator_type":"contains","operator_data":{"value":"done"}}`
+	hintOfField    = "set follow_redirects: true to follow redirects"
 )
 
 func TestAFailedCheckSaysThatTheServerRedirected(t *testing.T) {
@@ -513,6 +548,9 @@ func TestAFailedCheckSaysThatTheServerRedirected(t *testing.T) {
 		},
 		"status, within the host": {
 			checks: `"assertions":[` + statusIs200 + `]`, location: "/login", wantHint: "redirected to " + firstHost + " and",
+		},
+		"status, after a wider check of it": {
+			checks: `"assertions":[` + statusBelow400 + `,` + statusIs200 + `]`, location: elsewhere, wantHint: hintOfField,
 		},
 		"user of the Location": {
 			checks: `"assertions":[` + statusIs200 + `]`, location: "http://" + queryToken + ":pw@" + secondHost + "/end",
@@ -718,6 +756,27 @@ func TestAFailureAfterARedirectRepeatsOnlyWhatMayBeRepeated(t *testing.T) {
 				assert.Len(t, network.requests(), wantSent)
 			})
 		}
+	}
+}
+
+// The key stays at the origin, so the other host cannot tell a repeated POST.
+func TestAnIdempotencyKeyRepeatsAPostOnlyWhereItGoesAlong(t *testing.T) {
+	for location, wantStarts := range map[string]int{
+		"http://" + firstHost + cutPath: 3, "http://" + secondHost + cutPath: 1,
+	} {
+		t.Run(location, func(t *testing.T) {
+			network := redirectingNetwork(t, map[string]redirection{
+				"http://" + firstHost + "/start": {status: http.StatusTemporaryRedirect, location: location},
+			}, firstHost+":80", secondHost+":80")
+
+			result := runRedirect(t, redirectStep(t, "request", map[string]any{
+				"method": http.MethodPost, "headers": map[string]any{"Idempotency-Key": "key-1"},
+			}))
+
+			require.Error(t, result.flowFailed)
+			starts := slices.DeleteFunc(network.urls(), func(url string) bool { return !strings.Contains(url, "/start") })
+			assert.Len(t, starts, wantStarts)
+		})
 	}
 }
 

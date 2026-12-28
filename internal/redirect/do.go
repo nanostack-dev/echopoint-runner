@@ -14,7 +14,11 @@ const hiddenLocation = "unreadable location"
 type HopError struct {
 	// Host is the host, with its port if the URL names one, of the failed request.
 	Host string
-	Err  error
+	// Method and Header are what that request was sent with. A redirect can have
+	// changed the method, and left an idempotency key behind.
+	Method string
+	Header http.Header
+	Err    error
 }
 
 func (e *HopError) Error() string { return e.Err.Error() }
@@ -42,24 +46,25 @@ func Do(client *http.Client, req *http.Request) (*http.Response, error) {
 			delete(resp.Header, hiddenLocation)
 		}
 	}
-	if err != nil && chain.failedHost != "" {
-		return resp, &HopError{Host: chain.failedHost, Err: err}
+	if failed := chain.failed; err != nil && failed != nil {
+		return resp, &HopError{Host: failed.URL.Host, Method: failed.Method, Header: failed.Header, Err: err}
 	}
 	return resp, err
 }
 
 // chainTransport sees the requests of one Do, one after the other.
 type chainTransport struct {
-	inner      http.RoundTripper
-	answered   bool
-	failedHost string
+	inner    http.RoundTripper
+	answered bool
+	// failed is the request after a redirect that got no answer.
+	failed *http.Request
 }
 
 func (t *chainTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.inner.RoundTrip(req)
 	if err != nil {
 		if t.answered {
-			t.failedHost = req.URL.Host
+			t.failed = req
 		}
 		return resp, err
 	}
