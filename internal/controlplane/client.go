@@ -122,6 +122,11 @@ const CapabilityBrowserVideo = "browser_video"
 // CapabilityBrowserNode, and Capabilities never lists it.
 const CapabilityBrowserPageErrors = "browser_page_errors"
 
+// CapabilityBrowserSession declares that this build applies `keep_session` and
+// `session` of a `browser` node. An older build ignores them, so the pages would open
+// signed out. It goes with CapabilityBrowserNode, and Capabilities never lists it.
+const CapabilityBrowserSession = "browser_session"
+
 // CapabilityFollowRedirects declares that request and sse nodes apply
 // `follow_redirects`. An older runner ignores the setting: it follows no redirect
 // in a Cloud job and every redirect elsewhere.
@@ -327,6 +332,7 @@ func (c *Client) claimCapabilities() []string {
 			CapabilityBrowserPageSettings,
 			CapabilityBrowserVideo,
 			CapabilityBrowserPageErrors,
+			CapabilityBrowserSession,
 		)
 	}
 	return capabilities

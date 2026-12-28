@@ -29,3 +29,7 @@ const CapabilityBrowserVideo = controlplane.CapabilityBrowserVideo
 // CapabilityBrowserPageErrors goes with CapabilityBrowserNode too: this build applies
 // fail_on_page_errors of a browser node.
 const CapabilityBrowserPageErrors = controlplane.CapabilityBrowserPageErrors
+
+// CapabilityBrowserSession goes with CapabilityBrowserNode too: this build applies
+// keep_session and session of a browser node.
+const CapabilityBrowserSession = controlplane.CapabilityBrowserSession

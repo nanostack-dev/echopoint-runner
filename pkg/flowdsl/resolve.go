@@ -412,7 +412,7 @@ func declaredOutputs(n *dslNode) map[string]bool {
 		}
 		addDeclared(out, n.outputs)
 	case kindBrowser:
-		for _, name := range browserOutputs {
+		for _, name := range n.browser.outputs() {
 			out[name] = true
 		}
 		addDeclared(out, n.outputs)

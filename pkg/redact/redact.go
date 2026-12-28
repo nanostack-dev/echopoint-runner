@@ -553,7 +553,7 @@ func sealedOutputs(kind spi.Kind) []string {
 		return []string{"stdout", "stderr"}
 	}
 	if kind == spi.KindBrowser {
-		return []string{"values", "title", "final_url"}
+		return []string{"values", "title", "final_url", "session"}
 	}
 	return nil
 }

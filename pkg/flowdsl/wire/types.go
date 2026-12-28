@@ -1231,7 +1231,7 @@ type BrowserFlowNode struct {
 type BrowserFlowNodeType string
 
 // BrowserNodeData Steps in one browser page, in the format of saltimbanque. The result body is
-// values, final_url, title and duration_ms. Default timeout is 120 seconds, at most 600.
+// values, final_url, title and duration_ms, and session with keep_session. Default timeout is 120 seconds, at most 600.
 type BrowserNodeData struct {
 	// BaseUrl Address that relative addresses start from. Supports template variables.
 	BaseUrl *string `json:"base_url,omitempty"`
@@ -1261,6 +1261,9 @@ type BrowserNodeData struct {
 	// KeepDownloads Which of the files that the pages download stay with the run: without_secrets, all or none.
 	KeepDownloads *string `json:"keep_downloads,omitempty"`
 
+	// KeepSession Publish the cookies and the local storage as the secret output session.
+	KeepSession *bool `json:"keep_session,omitempty"`
+
 	// Locale Language of the browser, such as fr-CA.
 	Locale *string `json:"locale,omitempty"`
 
@@ -1272,6 +1275,9 @@ type BrowserNodeData struct {
 
 	// Permissions What pages may do without asking, such as clipboard-write.
 	Permissions *[]string `json:"permissions,omitempty"`
+
+	// Session Start with the session of another browser node, as one reference.
+	Session *string `json:"session,omitempty"`
 
 	// Steps The steps, in order, at most 200. Each has one verb, such as goto, click, fill or expect.
 	Steps []map[string]interface{} `json:"steps"`

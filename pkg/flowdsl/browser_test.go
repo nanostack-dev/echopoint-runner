@@ -413,3 +413,52 @@ func TestBrowserKeepDownloads(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserSession(t *testing.T) {
+	const file = `name: x
+nodes:
+  sign-in:
+    browser:
+      keep_session: true
+      steps:
+        - goto: https://example.com/sign-in
+    next: home
+  home:
+    browser:
+      session: "{{sign-in.session}}"
+      steps:
+        - goto: https://example.com
+`
+	out := compileOne(t, file)
+	if diags := out.Diagnostics; len(diags) > 0 {
+		t.Fatalf("compile: %s", joinDiags(diags))
+	}
+	raw, err := json.Marshal(out.Flows[0].Request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"keep_session":true`, `"session":"{{sign-in.session}}"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("the stored flow has not %s:\n%s", want, raw)
+		}
+	}
+	assertRoundTrip(t, storedJSON(t, raw))
+
+	for _, tt := range []struct{ name, old, with, want string }{
+		{"a session in the file", `"{{sign-in.session}}"`, `'{"cookies":[]}'`, "session must be one reference"},
+		{"two references", `"{{sign-in.session}}"`, `"{{sign-in.session}}{{sign-in.session}}"`, "session must be one reference"},
+		{"a node that keeps none", "      keep_session: true\n", "", "session"},
+		{"not a flag", "keep_session: true", "keep_session: often", "keep_session must be true or false"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out := compileOne(t, strings.Replace(file, tt.old, tt.with, 1))
+			text := joinDiags(out.Errors())
+			if !strings.Contains(text, tt.want) {
+				t.Errorf("got %q, want %q", text, tt.want)
+			}
+			if strings.Contains(text, "cookies") {
+				t.Errorf("the message repeats the session: %q", text)
+			}
+		})
+	}
+}
