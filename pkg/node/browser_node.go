@@ -285,6 +285,7 @@ func (n *BrowserNode) ready(
 ) (*BrowserHost, *saltimbanque.StorageState, error) {
 	// First, because the report of a node that fails here has its inputs too.
 	values.learnLogin(n.Data.HTTPCredentials)
+	session, sessionErr := values.savedSession(n.GetID(), n.Data)
 	if clouddial.Job() {
 		return nil, nil, spi.NewUserError(browserNeedsSelfHostedCode,
 			"a browser step runs only on a self-hosted runner", nil)
@@ -311,9 +312,8 @@ func (n *BrowserNode) ready(
 	if err := values.checkFilledText(n.Data); err != nil {
 		return nil, nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
 	}
-	session, err := values.savedSession(n.Data)
-	if err != nil {
-		return nil, nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
+	if sessionErr != nil {
+		return nil, nil, spi.NewUserError(browserInputInvalidCode, sessionErr.Error(), nil)
 	}
 	return host, session, nil
 }
@@ -355,11 +355,19 @@ func (n *BrowserNode) run(
 	end := sync.OnceValues(func() (string, string) {
 		return pageTitle(ctx.Context(), page), pageAddress(page)
 	})
+	// Also when a step failed: then only to know what to mask in the report.
+	keep := sync.OnceValues(func() (string, *spi.UserError) {
+		if !n.Data.KeepSession {
+			return "", nil
+		}
+		return n.keepSession(ctx.Context(), page)
+	})
 	report, runErr := film.run(ctx.Context(), page, script, steps.Options{
 		OnStep: func(step steps.StepResult) {
 			isLast := step.Index == len(script.Steps)-1 && step.Status != steps.Running
 			if isLast || step.Status == steps.Failed {
 				end()
+				_, _ = keep()
 				film.stepsEnded()
 			}
 		},
@@ -371,16 +379,13 @@ func (n *BrowserNode) run(
 		MaxScreenshotBytes:  maxBrowserScreenshotsPNG,
 	})
 	title, address := end()
-	kept, keepErr := "", (*spi.UserError)(nil)
-	if n.Data.KeepSession && runErr == nil {
-		kept, keepErr = n.keepSession(ctx.Context(), page)
-	}
+	kept, keepErr := keep()
 	result, failure := n.result(ctx, page.Context().Browser().Version(), title, address, report, runErr)
-	if kept != "" {
-		result.Outputs[browserOutputSession] = kept
-	}
 	if failure == nil {
 		failure = keepErr
+	}
+	if kept != "" && failure == nil {
+		result.Outputs[browserOutputSession] = kept
 	}
 	return result, failure
 }
@@ -403,7 +408,7 @@ func (n *BrowserNode) result(
 	if failure == nil {
 		failure = tooLarge
 	}
-	unfindable := !findable || n.usesWithheldValue(ctx.Context())
+	unfindable := !findable || n.usesWithheldValue(ctx.Context()) || n.hasUnmaskedSession(ctx.Context())
 	if unfindable {
 		failure = withoutPageText(failure, runErr)
 	}
@@ -493,9 +498,10 @@ func (n *BrowserNode) learnSecretOutputs(ctx context.Context, outputs map[string
 
 // firstSafePicture returns the first step whose picture can stay. A picture that is
 // older than the read of a secret can show it. The value of a declared secret
-// output can come from anywhere in the page, so its node keeps no picture.
+// output can come from anywhere in the page, so its node keeps no picture, and so does a
+// node that keeps its session.
 func (n *BrowserNode) firstSafePicture(results []steps.StepResult) int {
-	if n.hasSecretOutput() {
+	if n.hasSecretOutput() || n.Data.KeepSession {
 		return len(results)
 	}
 	for i, result := range slices.Backward(results) {

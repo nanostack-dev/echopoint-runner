@@ -50,6 +50,8 @@ type Redactor struct {
 	// de-duplication; learned counts the ones LearnOutput added.
 	known   map[string]struct{}
 	learned int
+	// documents are the values in known that Watch leaves out, see LearnDocument.
+	documents map[string]struct{}
 	// watchers receive the values masked by value, see Watch.
 	watchers []*func(secrets ...string)
 
@@ -190,14 +192,35 @@ func (r *Redactor) LearnSecret(texts ...string) {
 	}
 }
 
-// Watch gives add every value that is masked by value: the known ones now, and each
-// other one before LearnOutput returns. It ends when the caller calls the function that
+// LearnDocument masks a whole text by value from now on, but does not give it to Watch. It
+// is for a long text whose parts are secrets of their own, such as the session of a browser:
+// nobody shows all of it on a page, and to search each page for it takes too long. A text
+// below MinLearnedLength is no document and stays.
+func (r *Redactor) LearnDocument(text string) {
+	if r == nil || utf8.RuneCountInString(text) < MinLearnedLength {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.documents = addKey(r.documents, text)
+	if _, seen := r.known[text]; seen {
+		return
+	}
+	r.known = addKey(r.known, text)
+	r.current = r.current.with([]string{text}, false, "", "")
+}
+
+// Watch gives add every value that is masked by value, except documents: the known ones now, and
+// each other one before LearnOutput returns. It ends when the caller calls the function that
 // it returns. add must not call the Redactor.
 func (r *Redactor) Watch(add func(secrets ...string)) func() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.current != nil {
-		add(slices.Clone(r.current.secrets)...)
+		add(slices.DeleteFunc(slices.Clone(r.current.secrets), func(text string) bool {
+			_, found := r.documents[text]
+			return found
+		})...)
 	}
 	r.watchers = append(r.watchers, &add)
 	return func() {

@@ -205,3 +205,21 @@ func TestTextMasksASecretOfSeveralLinesOnOneLine(t *testing.T) {
 	assert.Equal(t, "refused *** at the door", redactor.Text("refused BEGIN c2Vj cmV0 END at the door"))
 	assert.Equal(t, "refused *** at the door", redactor.Text("refused BEGIN\nc2Vj  cmV0\nEND\n at the door"))
 }
+
+// A document is masked like any secret, and a browser does not search its pages for it.
+func TestLearnDocumentKeepsItFromAWatcher(t *testing.T) {
+	redactor := redact.New(map[string]any{"SAVED": "the whole saved session"}, []string{"SAVED"})
+	redactor.LearnDocument("the whole saved session")
+	redactor.LearnDocument("the whole new session")
+	redactor.LearnDocument("{}")
+	var watched []string
+	defer redactor.Watch(func(secrets ...string) { watched = append(watched, secrets...) })()
+	redactor.LearnDocument("one more session")
+	redactor.LearnSecret("token")
+
+	assert.Equal(t, []string{"token"}, watched)
+	for _, text := range []string{"the whole saved session", "the whole new session", "one more session", "token"} {
+		assert.Equal(t, redact.Mask, redactor.Text(text))
+	}
+	assert.Equal(t, "{}", redactor.Text("{}"), "too short for a document")
+}

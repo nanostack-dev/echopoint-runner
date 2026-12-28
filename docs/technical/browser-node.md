@@ -87,9 +87,22 @@ nodes:
 
 - **What it holds.** The cookies of every site, also those that no script can read, and the local storage of every site that a page of the node opened. It has no session storage and no IndexedDB: a site that keeps its sign-in there opens signed out.
 - **A copy.** Several nodes can start with one session, also at the same time. What a page changes later stays in its own browser. The server knows only one session, so a sign-out in one browser can end it for all.
-- **When.** The runner reads it after the last step. End the steps with an `expect` of something that only a signed-in person sees. A failed node keeps none.
+- **When.** The runner reads it when the last step ends, before it converts a video. End the steps with an `expect` of something that only a signed-in person sees. A failed node keeps none.
 - **Limit.** 1 MiB as JSON, or else the node fails with `BROWSER_VALUES_TOO_LARGE`.
-- **Secret.** The session is a secret of the run, and so is each cookie and each entry of local storage of 16 characters or more. A shorter one is a setting, such as a theme, and to mask it would hide that word everywhere. `session` takes one reference and nothing else, so a session is never written in a flow. A flow that gets it from a function gives the output `secret: true`.
+- **Only a reference.** `session` takes one reference and nothing else, so a session is never written in a flow. A flow that gets it from a function gives the output `secret: true`.
+
+### What it hides
+
+The whole session is a secret of the run, and so is each part of it that can be a token, because a page or an answer can show one alone:
+
+- each word of 16 characters or more in a cookie or an entry of local storage, also inside JSON and in a cookie that is URL-encoded;
+- each cookie of 6 characters or more that no script can read (`HttpOnly`).
+
+A shorter word is a setting, such as a theme, and to mask it would hide that word everywhere. An address without a query stays readable too. An ID or a time of 16 characters is masked, although it is no secret: the runner cannot tell.
+
+- **Pictures.** The node that keeps its session has none (`omitted: "may_show_secret"`): nobody knew the tokens when they were taken. So give the sign-in a node of its own. A node that starts with a session has pictures, with the tokens covered. A word of more than 4096 bytes is not searched for in the page.
+- **Videos.** The run knows a secret from the sign-in on, so there is none without `with_secrets`.
+- **More than 500 of them** are more than a run masks by value. Then the reports of the node that keeps the session and of those that start with it are [sealed](secret-redaction.md#learned-values): no steps and no pictures.
 
 The code is in [`browser_session.go`](../../pkg/node/browser_session.go).
 
