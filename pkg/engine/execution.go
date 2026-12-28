@@ -56,7 +56,7 @@ type nodeRunResult struct {
 }
 
 // missingInputsError is how an always node's goroutine reports that its inputs
-// were not there; the scheduler turns it into a skipped result.
+// were not there; the scheduler turns it into a skipped or failed result.
 type missingInputsError struct {
 	err       error
 	startedAt time.Time
@@ -304,7 +304,7 @@ func (engine *FlowEngine) runAlwaysPhase(ctx context.Context, state *executionSt
 			engine.recordOnSuccessResults([]nodeRunResult{finished}, state)
 			continue
 		}
-		engine.recordAlwaysResults([]nodeRunResult{engine.settleAlwaysSkip(finished, state)}, state)
+		engine.recordAlwaysResults([]nodeRunResult{engine.settleAlwaysMissingInputs(finished, state)}, state)
 	}
 }
 
@@ -338,13 +338,21 @@ func (engine *FlowEngine) isRoutedAway(n node.AnyNode, state *executionState) bo
 	return true
 }
 
-// settleAlwaysSkip turns an always node that ran without its inputs into a
-// skipped result. It runs on the scheduler, never in a node's goroutine,
-// because building the skip reason reads the execution state.
-func (engine *FlowEngine) settleAlwaysSkip(finished nodeRunResult, state *executionState) nodeRunResult {
+// settleAlwaysMissingInputs ends an always node that found its inputs absent.
+// It is skipped, unless it reads an output its producer never declares: that is
+// a mistake in the flow, and skipping it would leave the run green with its
+// resources in place. It runs on the scheduler, never in a node's goroutine,
+// because finding the reason reads the execution state.
+func (engine *FlowEngine) settleAlwaysMissingInputs(finished nodeRunResult, state *executionState) nodeRunResult {
 	var missing missingInputsError
 	if !errors.As(finished.err, &missing) {
 		return finished
+	}
+	if ref, found := engine.undeclaredOutputRef(finished.node, state); found {
+		outputView := node.NewOutputView(state.allOutputs)
+		cause := errors.New(engine.missingInputMessage(finished.node, ref, outputView))
+		result, err := engine.failMissingInput(finished.node, outputView, cause, missing.startedAt)
+		return nodeRunResult{node: finished.node, result: result, err: err}
 	}
 	nodeID := finished.node.GetID()
 	state.skippedNodes[nodeID] = true
@@ -1047,11 +1055,11 @@ func (engine *FlowEngine) finalizeExecution(state *executionState) error {
 // their predecessors finished (ran, failed, or was skipped), yet the abort left
 // their edge count above zero, so readyNodes never offers them. A blocked node
 // whose required runtime inputs all exist still RUNS — a cleanup step must not
-// lose its turn just because a sibling test step failed upstream. Only a node
-// genuinely missing an input (its producer never ran) is skipped. Either outcome
+// lose its turn just because a sibling test step failed upstream. A node missing
+// an input is skipped, unless it reads an output its producer never declares:
+// that one fails without executing (settleAlwaysMissingInputs). Every outcome
 // unblocks later cleanup joins, such as delete_product after a delete_* step.
 func (engine *FlowEngine) resolveBlockedAlwaysNodes(scheduler *phaseScheduler, state *executionState) bool {
-	outputView := node.NewOutputView(state.allOutputs)
 	toRun := make([]node.AnyNode, 0)
 	toSkip := make([]node.AnyNode, 0)
 	for _, currentNode := range engine.flow.Nodes {
@@ -1064,8 +1072,7 @@ func (engine *FlowEngine) resolveBlockedAlwaysNodes(scheduler *phaseScheduler, s
 		if engine.hasRemainingAlwaysPredecessor(currentNode, state) {
 			continue
 		}
-		if !engine.isRoutedAway(currentNode, state) &&
-			len(engine.collectMissingInputs(currentNode, outputView)) == 0 {
+		if !engine.isRoutedAway(currentNode, state) && engine.runsOrFailsOnInputs(currentNode, state) {
 			toRun = append(toRun, currentNode)
 		} else {
 			toSkip = append(toSkip, currentNode)
@@ -1084,6 +1091,17 @@ func (engine *FlowEngine) resolveBlockedAlwaysNodes(scheduler *phaseScheduler, s
 	}
 
 	return true
+}
+
+// runsOrFailsOnInputs reports whether n has all its inputs, or reads an output
+// its producer never declares. The scheduler takes n in both cases: it executes
+// in the first, and fails before it executes in the second.
+func (engine *FlowEngine) runsOrFailsOnInputs(n node.AnyNode, state *executionState) bool {
+	if len(engine.collectMissingInputs(n, node.NewOutputView(state.allOutputs))) == 0 {
+		return true
+	}
+	_, found := engine.undeclaredOutputRef(n, state)
+	return found
 }
 
 func (engine *FlowEngine) hasRemainingAlwaysPredecessor(

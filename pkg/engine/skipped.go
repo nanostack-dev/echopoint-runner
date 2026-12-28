@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nanostack-dev/echopoint-runner/pkg/flow"
 	"github.com/nanostack-dev/echopoint-runner/pkg/node"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -112,6 +113,30 @@ func (engine *FlowEngine) describeSkipCause(
 			"Skipped because the node could not be reached after the main phase finished",
 			missingInputs
 	}
+}
+
+// undeclaredOutputRef returns the first missing input of n, in name order, that
+// reads an output its producer does not declare although it passed. No response
+// can fill such a reference, so it is always a mistake in the flow. A declared
+// output that is empty this time, such as the first item of an empty list, is not
+// one, and neither is a miss that a failed or skipped step explains.
+func (engine *FlowEngine) undeclaredOutputRef(n node.AnyNode, state *executionState) (string, bool) {
+	reason, _, missingInputs := engine.describeSkipCause(n, state)
+	if reason != skipReasonMissingInputs {
+		return "", false
+	}
+	outputView := node.NewOutputView(state.allOutputs)
+	for _, ref := range missingInputs {
+		sourceNodeID, outputKey, err := resolveDataRef(ref, outputView)
+		if err != nil || sourceNodeID == "" || !outputView.HasNode(sourceNodeID) {
+			continue
+		}
+		producer, known := engine.nodeMap[sourceNodeID]
+		if known && !flow.MayGiveOutput(producer, outputKey) {
+			return ref, true
+		}
+	}
+	return "", false
 }
 
 // inputSkipCause names the steps behind n's missing inputs.
