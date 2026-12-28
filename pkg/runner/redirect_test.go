@@ -749,7 +749,9 @@ func TestRedirectsOverHTTP2(t *testing.T) {
 					origin + "/start": {status: http.StatusSeeOther, location: cutPath},
 				}, firstHost+":443")
 
-				result := runRedirect(t, redirectStep(t, kind, map[string]any{"url": origin + "/start", "method": method}))
+				result := runRedirect(t, redirectStep(t, kind, map[string]any{
+					"url": origin + "/start", "method": method,
+				}))
 
 				require.Error(t, result.flowFailed)
 				sent := network.requests()
