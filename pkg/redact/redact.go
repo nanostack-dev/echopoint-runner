@@ -11,9 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"maps"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,11 +63,8 @@ type Redactor struct {
 // leaves a single report half masked.
 type secretSet struct {
 	secrets []string
-	// bodyForms is secrets plus, for each, the forms HTML, a URL and a JSON
-	// encoder write it in. A response body is text the target server produced,
-	// and a request URL is text Go escaped, so a secret there may have no
-	// literal form.
-	bodyForms []string
+	// forms finds the secrets in text, in every form that a report writes them in.
+	forms *writtenForms
 	// learned holds the secret output values masked by value, to match a JSON
 	// number leaf, which has no text to scan, by its whole literal.
 	learned map[string]struct{}
@@ -116,13 +111,12 @@ func NewFromSources(sources ...Source) *Redactor {
 	return &Redactor{current: newSecretSet(secrets, nil, nil, nil), known: known}
 }
 
-// newSecretSet orders secrets longest first: a secret that contains a shorter
-// one is masked whole, instead of being left as a recognizable fragment around
-// the shorter mask.
+// newSecretSet orders secrets longest first, for a watcher that replaces them one
+// after the other: a secret that contains a shorter one must go first.
 func newSecretSet(secrets []string, learned, withheld, sealed map[string]struct{}) *secretSet {
-	slices.SortFunc(secrets, longestFirst)
+	slices.SortFunc(secrets, func(a, b string) int { return len(b) - len(a) })
 	return &secretSet{
-		secrets: secrets, bodyForms: bodyForms(secrets),
+		secrets: secrets, forms: newWrittenForms(secrets),
 		learned: learned, withheld: withheld, sealed: sealed,
 	}
 }
@@ -285,11 +279,11 @@ func (set *secretSet) withWithheld(ref string) *secretSet {
 		return newSecretSet(nil, nil, addKey(nil, ref), nil)
 	}
 	return &secretSet{
-		secrets:   set.secrets,
-		bodyForms: set.bodyForms,
-		learned:   set.learned,
-		withheld:  addKey(maps.Clone(set.withheld), ref),
-		sealed:    set.sealed,
+		secrets:  set.secrets,
+		forms:    set.forms,
+		learned:  set.learned,
+		withheld: addKey(maps.Clone(set.withheld), ref),
+		sealed:   set.sealed,
 	}
 }
 
@@ -407,56 +401,6 @@ func (r *Redactor) load() *secretSet {
 	return r.current
 }
 
-func longestFirst(a, b string) int { return len(b) - len(a) }
-
-// bodyForms lists every literal form a secret can take inside reported text:
-//   - the value itself;
-//   - the form HTML source writes it in: the html of an email keeps a link as
-//     href="…&amp;…";
-//   - the forms a URL writes it in (urlForms): a request node percent-encodes its
-//     query_params into request_url, and Go escapes the URL it repeats in a
-//     transport error;
-//   - the value on one line, as a page shows a key file, and as saltimbanque writes
-//     the text of a page error;
-//   - each of these as a JSON encoder writes it: json.Marshal escapes &, < and >
-//     as \u00XX, an encoder with SetEscapeHTML(false) leaves them alone, and
-//     both escape " and \.
-func bodyForms(secrets []string) []string {
-	forms := make([]string, 0, len(secrets))
-	seen := make(map[string]struct{}, len(secrets))
-	for _, secret := range secrets {
-		literals := append([]string{secret, html.EscapeString(secret)}, urlForms(secret)...)
-		// Two letters between line breaks would mask every word that has them.
-		if line := strings.Join(strings.Fields(secret), " "); utf8.RuneCountInString(line) >= MinLearnedLength {
-			literals = append(literals, line)
-		}
-		for _, literal := range literals {
-			for _, form := range []string{literal, jsonEscape(literal, true), jsonEscape(literal, false)} {
-				if _, dup := seen[form]; !dup {
-					seen[form] = struct{}{}
-					forms = append(forms, form)
-				}
-			}
-		}
-	}
-	slices.SortFunc(forms, longestFirst)
-	return forms
-}
-
-// urlForms lists how Go writes secret inside a URL: url.Values.Encode writes a
-// query value with a space as "+", other encoders write "%20", url.PathEscape
-// escapes a path segment, '/' included, and url.URL.String escapes a whole
-// path, keeping '/'. A secret with no character to escape yields itself.
-func urlForms(secret string) []string {
-	query := url.QueryEscape(secret)
-	return []string{
-		query,
-		strings.ReplaceAll(query, "+", "%20"),
-		url.PathEscape(secret),
-		(&url.URL{Path: secret}).EscapedPath(),
-	}
-}
-
 // jsonEscape returns how a JSON encoder writes s, without the quotes.
 func jsonEscape(s string, escapeHTML bool) string {
 	var buffer bytes.Buffer
@@ -475,77 +419,11 @@ func (r *Redactor) Text(s string) string {
 	return r.load().text(s)
 }
 
-// safeCut moves a cut at n back to the start of every secret form that
-// straddles it, until none does.
-func (set *secretSet) safeCut(s string, n int) int {
-	if set == nil {
-		return n
-	}
-	for moved := true; moved; {
-		moved = false
-		for _, form := range set.bodyForms {
-			lo := max(0, n-len(form)+1)
-			hi := min(len(s), n+len(form)-1)
-			for offset := 0; lo+offset < hi; {
-				found := strings.Index(s[lo+offset:hi], form)
-				if found < 0 {
-					break
-				}
-				start := lo + offset + found
-				if start < n && start+len(form) > n {
-					n = start
-					moved = true
-					break
-				}
-				offset += found + 1
-			}
-		}
-	}
-	return n
-}
-
-// minCutLength is the fewest characters of a secret that hideCut looks for.
-// Fewer tell nothing, and would match in any text.
-const minCutLength = 3
-
-// hideCut masks each start of a secret form that ends at an Ellipsis.
-func (set *secretSet) hideCut(s string) string {
-	if set == nil {
-		return s
-	}
-	for _, form := range set.bodyForms {
-		if len(form) <= minCutLength {
-			continue
-		}
-		for from := 0; ; {
-			found := strings.Index(s[from:], form[:minCutLength])
-			if found < 0 {
-				break
-			}
-			start := from + found
-			end := start + minCutLength
-			for end < len(s) && end-start < len(form) && s[end] == form[end-start] {
-				end++
-			}
-			if strings.HasPrefix(s[end:], Ellipsis) {
-				s = s[:start] + Mask + s[end:]
-			}
-			from = start + 1
-		}
-	}
-	return s
-}
-
 func (set *secretSet) text(s string) string {
-	if set == nil {
+	if set == nil || set.forms == nil {
 		return s
 	}
-	// The body forms include each secret itself. A reported string can be HTML
-	// source, a URL or embedded JSON, which write a secret in an escaped form.
-	for _, form := range set.bodyForms {
-		s = strings.ReplaceAll(s, form, Mask)
-	}
-	return s
+	return set.forms.mask(s)
 }
 
 // Value returns a masked copy of v.
