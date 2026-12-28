@@ -808,6 +808,7 @@ func applyAssertionsAndOutputs(
 	}
 	if assertErr != nil {
 		assertErr = withoutWithheldValues(ec.Context(), n, res, assertionResults, assertErr)
+		assertErr = withUnfollowedRedirect(ec.Context(), n, res, assertionResults, "ASSERTION_FAILED", assertErr)
 		if failer != nil {
 			failer.MergeOutputs(extractAvailableOutputs(n, rc))
 			failer.Fail(assertErr, "ASSERTION_FAILED")
@@ -823,6 +824,8 @@ func applyAssertionsAndOutputs(
 
 	produced, extractErr := node.ExtractOutputs(n.GetOutputs(), rc)
 	if extractErr != nil {
+		extractErr = withUnfollowedRedirect(
+			ec.Context(), n, res, assertionResults, "OUTPUT_EXTRACTION_FAILED", extractErr)
 		if failer != nil {
 			failer.Fail(extractErr, "OUTPUT_EXTRACTION_FAILED")
 		}
@@ -869,6 +872,25 @@ func withoutWithheldValues(
 	failed := results[len(results)-1]
 	return spi.NewUserError("ASSERTION_FAILED", fmt.Sprintf("assertion %d failed: %s %s; the values are left out, "+
 		"because they could show a secret that is too short to mask", failed.Index+1, failed.Extractor, failed.Operator), nil)
+}
+
+// withUnfollowedRedirect adds to the error of a failed assertion or output that
+// the server redirected and the step did not follow. A step whose status
+// assertion passed expects the redirect, so its error stays as it is.
+func withUnfollowedRedirect(
+	ctx context.Context, n node.AnyNode, res spi.AnyResult, results []spi.AssertionResult, code string, err error,
+) error {
+	reporter, ok := res.(node.UnfollowedRedirectReporter)
+	if !ok || slices.ContainsFunc(results, func(r spi.AssertionResult) bool {
+		return r.Passed && r.Extractor == string(spi.ExtractorTypeStatusCode)
+	}) {
+		return err
+	}
+	hint := node.UnfollowedRedirectHint(ctx, n.GetID(), reporter.UnfollowedRedirect())
+	if hint == "" {
+		return err
+	}
+	return spi.NewUserError(code, err.Error()+hint, nil)
 }
 
 // extractAvailableOutputs keeps every output a failed node's response still

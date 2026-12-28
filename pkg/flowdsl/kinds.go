@@ -81,6 +81,7 @@ func (g *graph) parseRequest(node *dslNode, body *yaml.Node) {
 	}
 	spec.encoding = g.takeBodyEncoding(node, m)
 	spec.timeout = g.takePositive(node, m, "timeout_ms")
+	spec.follow = g.takeFlag(node, m, followRedirectsKey)
 	g.rejectNodeFields(node.id, m)
 	node.request = spec
 }
@@ -435,6 +436,7 @@ func (g *graph) parseSSE(node *dslNode, body *yaml.Node) {
 	}
 	spec.stop = g.takeFlag(node, m, "stop_on_assertion_failure")
 	spec.allowNone = g.takeFlag(node, m, "allow_no_events")
+	spec.follow = g.takeFlag(node, m, followRedirectsKey)
 	g.rejectNodeFields(node.id, m)
 	node.sse = spec
 }

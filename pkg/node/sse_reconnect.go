@@ -7,6 +7,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/nanostack-dev/echopoint-runner/internal/redirect"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
@@ -50,7 +51,7 @@ func (s *sseStream) exchange(stopReason string) sseExchange {
 // Statuses, assertion failures, a clean end of stream and the deadline never
 // reconnect.
 func (s *sseStream) run(ctx context.Context) (sseExchange, error) {
-	client := recordingClient(s.node.GetID(), s.node.Data.URL, true)
+	client := recordingClient(s.node.GetID(), s.node.Data.URL, true, followsRedirects(s.node.Data.FollowRedirects))
 	// cutErr is the read error that ended the previous connection, if any.
 	var cutErr error
 	for attempt := 1; ; attempt++ {
@@ -62,7 +63,7 @@ func (s *sseStream) run(ctx context.Context) (sseExchange, error) {
 
 		// No client-level timeout: streaming is bounded by ctx instead, so a
 		// long-lived stream is not aborted mid-read by an http.Client deadline.
-		resp, err := client.Do(req)
+		resp, err := redirect.Do(client, req)
 		if err != nil {
 			retry, exchange, failure := s.connectFailed(ctx, req, err, attempt, cutErr)
 			if retry {
@@ -165,9 +166,11 @@ func (s *sseStream) newRequest(ctx context.Context) (*http.Request, error) {
 func (s *sseStream) consume(ctx context.Context, resp *http.Response) (string, error, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", spi.NewUserError(
-			"SSE_FAILED", fmt.Sprintf("SSE endpoint returned non-2xx status: %d", resp.StatusCode), nil,
-		), nil
+		message := fmt.Sprintf("SSE endpoint returned non-2xx status: %d", resp.StatusCode)
+		if s.node.Data.FollowRedirects == nil {
+			message += UnfollowedRedirectHint(ctx, s.node.GetID(), redirect.OfferedHost(resp))
+		}
+		return "", spi.NewUserError("SSE_FAILED", message, nil), nil
 	}
 	return s.node.consume(ctx, resp.Body, s.parser)
 }

@@ -4,9 +4,32 @@ Every node result lists the HTTP calls the node sent in `http_calls`, and every 
 
 ## Recording
 
-Request and SSE nodes record at the HTTP transport boundary, so each followed redirect counts as another call. Calls finish when their response body closes; response sizes include bytes read before a read error. Redirects keep the sending node's original path template and use the destination host and method. Cloud still refuses redirects. Webhook-wait and webhook-expectation reads go to the control plane and are not recorded.
+Request and SSE nodes record at the HTTP transport boundary, so each followed redirect counts as another call. Calls finish when their response body closes; response sizes include bytes read before a read error. A call after a [redirect](#redirects) keeps the sending node's original path template and has the host and method of its own request. Webhook-wait and webhook-expectation reads go to the control plane and are not recorded.
 
 The engine runs each top-level node on a context carrying its own `httpcall.Collector` and, once the node returns, sets the collected calls on its result before the `NodeFinished` event. Loop, poll and module bodies run on that node's context, so their calls land on the top-level node: a loop's result holds every iteration's calls, a poll's every attempt's. Retry middleware runs inside the same context, so each attempt is a call. The calls therefore reach the control plane with the node result, through progress events and the completion's `execution_results`.
+
+## Redirects
+
+A request or SSE node follows a redirect only when its data has `follow_redirects: true`. With `false`, or without the field, the 3xx is the answer: a request node gives it as its result, with its status and `Location` header, and an SSE node fails on it, because it holds no stream. That is the same in a Cloud job, on a self-hosted runner, in ephemeral mode and in the CLI, and for a request node that an integration fills.
+
+**This changed with the field.** Before it, only a Cloud job gave the 3xx. Every other runner followed, and still does until it is updated. After the update, a step that relied on following needs `follow_redirects: true`. When such a step does not have the field and one of its assertions or outputs fails on the 3xx, the error says so: `assertion 1 failed: status_code equals expected=200 actual=302. The server redirected to login.example.com and the step did not follow: set follow_redirects: true to follow redirects`. The text names only the host of the `Location`, and stays away when an assertion on the status passed or when following would give the same 3xx. A step that checks and extracts nothing passes with the 3xx, as with any status.
+
+The policies are in [`internal/redirect`](../../internal/redirect/redirect.go). A step that follows does it by these rules:
+
+| Case | What happens |
+| --- | --- |
+| Same origin: same scheme, host and port, or an upgrade from http to https on one host with default ports | The headers of the step go along |
+| Any other origin, a subdomain, another port and https to http included | Only `Accept`, `Accept-Language` and `User-Agent` go along. The others stay behind for the rest of the chain, also when it comes back to the first host: the other origin chose that address |
+| 303, or 301 and 302 after a `POST` | The next request is a `GET` without a body (a `HEAD` stays a `HEAD` after a 303) |
+| 307 and 308, or 301 and 302 after another method | The next request keeps the method and the body. A body goes only to the same origin: to another one, the 3xx is the result |
+| `Location` that is not an http or https address, or cannot be read | The 3xx is the result |
+| More than 10 redirects | The node fails with `TOO_MANY_REDIRECTS` |
+
+net/http's `Referer`, which holds the whole earlier URL, is never sent. A user and password in a `Location` are not used. All hops share the time limit of the node, each hop counts against the [limit](#limit), and each is dialed like the first request: through the tailnet on a runner that has one, and through the address check of a [Cloud job](#cloud-jobs), so a redirect to a private address is refused there. A connection that fails after a redirect names the host that failed and is retried by the table below, except that a request that may not be repeated is not sent again even when no connection was made: the first server has already answered it.
+
+Every claim declares the `follow_redirects` capability ([`controlplane.Capabilities`](../../internal/controlplane/client.go)), so the control plane can keep a job that sets the field from a runner that would ignore it.
+
+Calls to the control plane (claims, progress, completions, video uploads, webhook and email polls) carry a key or a job token. They follow a redirect only within the origin of the API; any other 3xx is an error status. Pages of a browser node follow redirects as Chromium does.
 
 ## Transport retries
 
@@ -91,7 +114,7 @@ Echopoint's Cloud worker logs the same message and fields, and the Echopoint API
 
 ## Cloud jobs
 
-A process with `CLOUD_JOB_ID` set (the Echopoint Cloud worker sets it) sends flow requests through [`clouddial.Client`](../../pkg/clouddial/dial.go). It resolves the host itself and refuses the call when any resolved address is in a reserved block of the IANA special-purpose registry: private (10/8, 172.16/12, 192.168/16, fc00::/7), loopback (127/8, ::1), link-local (169.254/16, fe80::/10, including the 169.254.169.254 metadata address), CGNAT (100.64/10), multicast, documentation and benchmark ranges, and IPv4-mapped forms of these. It then dials the addresses it checked, one after the other until one answers, each with an equal share of the time left, so a second DNS answer cannot swap in a local one. It keeps the connection for the job's next requests to the same host, ignores proxy settings, and does not follow redirects: the 3xx is the result the flow sees. Database steps refuse to run on a Cloud job (`databaseCloudJobError`).
+A process with `CLOUD_JOB_ID` set (the Echopoint Cloud worker sets it) sends flow requests through [`clouddial.Client`](../../pkg/clouddial/dial.go). It resolves the host itself and refuses the call when any resolved address is in a reserved block of the IANA special-purpose registry: private (10/8, 172.16/12, 192.168/16, fc00::/7), loopback (127/8, ::1), link-local (169.254/16, fe80::/10, including the 169.254.169.254 metadata address), CGNAT (100.64/10), multicast, documentation and benchmark ranges, and IPv4-mapped forms of these. It then dials the addresses it checked, one after the other until one answers, each with an equal share of the time left, so a second DNS answer cannot swap in a local one. It keeps the connection for the job's next requests to the same host, and ignores proxy settings. Each hop of a [redirect](#redirects) that a step follows goes through the same check. Database steps refuse to run on a Cloud job (`databaseCloudJobError`).
 
 ## Limit
 

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/net/http2"
+
+	"github.com/nanostack-dev/echopoint-runner/internal/redirect"
 )
 
 // requestTransportAttempts is how many times a request node sends a request
@@ -29,14 +31,18 @@ const requestTransportBackoff = 100 * time.Millisecond
 // carried no request, so every method retries. A connection reset or closed, or
 // an HTTP/2 stream reset, after the request was written may have reached the server, so only an
 // idempotent request (RFC 9110 §9.2.2), or one carrying an idempotency key,
-// retries: sending a POST twice could create two resources. Timeouts, DNS,
-// TLS and cancellation never retry; they are deterministic or already spent
+// retries: sending a POST twice could create two resources. The same holds for
+// a failure after a redirect, a failed dial included: the first server has
+// answered. Timeouts, DNS, TLS and cancellation never retry; they are deterministic or already spent
 // the node's time budget.
 func retryableTransportError(method string, header http.Header, err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
 		return false
 	}
 	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return false
+	}
+	if _, redirected := errors.AsType[*redirect.HopError](err); redirected && !idempotentRequest(method, header) {
 		return false
 	}
 	if opErr, ok := errors.AsType[*net.OpError](err); ok && opErr.Op == "dial" {

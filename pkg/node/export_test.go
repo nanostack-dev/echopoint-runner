@@ -33,7 +33,7 @@ func EmailWaitTimeoutMsForTest(n *EmailWaitNode) int {
 
 // RecordingClientForTest exposes the HTTP call recording client.
 func RecordingClientForTest(nodeID, urlTemplate string) *http.Client {
-	return recordingClient(nodeID, urlTemplate, false)
+	return recordingClient(nodeID, urlTemplate, false, false)
 }
 
 // HoldResponseBudgetForTest reserves n budget bytes, as a response body being
@@ -87,7 +87,7 @@ func RedisReplyForTest(reply any) any {
 }
 
 // BareTargetHTTPClientForTest exposes targetHTTPClient without call recording.
-func BareTargetHTTPClientForTest() *http.Client { return targetHTTPClient() }
+func BareTargetHTTPClientForTest() *http.Client { return targetHTTPClient(false) }
 
 // ControlPlaneHTTPClientForTest exposes the client the wait steps poll Echopoint with.
 func ControlPlaneHTTPClientForTest() *http.Client { return nodeHTTPClient() }

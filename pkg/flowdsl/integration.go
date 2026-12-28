@@ -62,6 +62,8 @@ func (g *graph) parseIntegration(node *dslNode, body *yaml.Node) {
 		if raw, exists := m.take("expect"); exists {
 			spec.groups = g.parseHookGroups(node, raw)
 		}
+	} else {
+		spec.follow = g.takeFlag(node, m, followRedirectsKey)
 	}
 	g.rejectNodeFields(node.id, m)
 	node.integ = spec
@@ -113,7 +115,7 @@ func lowerIntegration(n *dslNode) (wire.FlowNode, error) {
 		RunWhen:     runWhenOf(n.runWhen),
 		Assertions:  baseAssertions(n),
 		Outputs:     extractorOutputs(n.outputs),
-		Data:        wire.RequestNodeData{Integration: ref, Timeout: spec.timeout},
+		Data:        wire.RequestNodeData{Integration: ref, Timeout: spec.timeout, FollowRedirects: spec.follow},
 	})
 	return node, err
 }
@@ -230,6 +232,9 @@ func addIntegrationRequest(body *mapBuilder, data wire.RequestNodeData) error {
 		integ.raw("inputs", inputs)
 	}
 	addInt(integ, "timeout_ms", data.Timeout)
+	if data.FollowRedirects != nil {
+		integ.bool(followRedirectsKey, *data.FollowRedirects)
+	}
 	body.raw(kindIntegration, integ.node)
 	return nil
 }

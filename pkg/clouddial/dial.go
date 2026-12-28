@@ -31,7 +31,8 @@ func Job() bool {
 
 // Client is the HTTP client for a Cloud job.
 // It refuses every reserved address block, and it returns a redirect response
-// without dialing the next address.
+// without dialing the next address. A caller that sets another CheckRedirect
+// dials every hop through the same check.
 //
 // 10.1.2.3 is refused. 1.1.1.1 is allowed. A 302 from 1.1.1.1 is the result
 // the flow sees. The Location target is not dialed.
