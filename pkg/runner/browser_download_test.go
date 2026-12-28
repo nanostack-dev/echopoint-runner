@@ -21,7 +21,10 @@ func (c *countedDownloads) SaveBrowserDownload(_ context.Context, nodeID string,
 
 // The result of a loop has none of the results of its steps, so nobody could name the file.
 func TestRun_OnlyABrowserNodeAtTheTopSavesItsDownloads(t *testing.T) {
-	page := secretPage("nothing", `document.body.insertAdjacentHTML("beforeend", "<a href='/' download='a.txt'>get</a>")`)
+	page := secretPage(
+		"nothing",
+		`document.body.insertAdjacentHTML("beforeend", "<a href='/' download='a.txt'>get</a>")`,
+	)
 	browser := uiNode("", `{"click":{"text":"get"},"downloads":"report"}`)
 	loop := `{"id":"rounds","type":"loop","data":{"items":[1,2],
 		"body":{"name":"body","version":"1.0","nodes":[` + browser + `],"edges":[]}},"assertions":[],"outputs":[]}`

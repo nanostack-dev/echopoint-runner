@@ -83,6 +83,25 @@ func TestResultKeepsWhatTheRunnerWritesOfABrowserNode(t *testing.T) {
 	assert.Equal(t, redact.Mask, entry("downloads")["file"])
 }
 
+// A browser and whoever saves a file put other signs into its name, and the secret with them.
+func TestResultMasksADownloadNamedAfterASecretInTheFormOfAFileName(t *testing.T) {
+	for file, want := range map[string]string{
+		"s3cr3t token 1.pdf":  redact.Mask, // for s3cr3t_token_1
+		"x Qa_key_9.pdf":      redact.Mask, // for Qa:key/9
+		"my-s3cr3t_token_1.p": "my-***.p",  // the literal secret
+		"receipt.pdf":         "receipt.pdf",
+	} {
+		result := browserResult([]byte{1})
+		result.Downloads = []steps.Download{{Step: 2, File: file, Bytes: 1}}
+		redactor := &redact.Redactor{}
+		redactor.LearnSecret("s3cr3t_token_1", "Qa:key/9", "://")
+
+		fields := fieldsOf(t, redactor.Result(result))
+
+		assert.Equal(t, want, fields["downloads"].([]any)[0].(map[string]any)["file"])
+	}
+}
+
 // A secret too short to mask by value withholds everything the page could carry
 // it in, the pictures included.
 func TestResultOfABrowserNodeWithAWithheldValueIsSealed(t *testing.T) {

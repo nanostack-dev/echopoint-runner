@@ -120,7 +120,7 @@ A click with `downloads: <name>` waits for the file that it starts. The result h
 
 The content is dropped, unless a library caller gives a place for it: a [`node.BrowserDownloads`](../../pkg/node/browser_download.go) with `runner.WithBrowserDownloads`, or `jobrunner.Config.Downloads` for an [unrecorded job](unrecorded-jobs.md). The self-hosted runtime and a Cloud worker give none, so nothing of a file leaves the runner.
 
-- The place gets the node, the number of the step and the content, not the name: the page chose the name, and it can hold a secret that the run learns only later. The masked result has it, under the same step.
+- The place gets the node, the number of the step and the content, not the name: the page chose the name, and it can hold a secret that the run learns only later. The masked result has it, under the same step. A name that has a secret in the form of a file name, such as `a_b` for `a:b`, is masked as a whole.
 - A place that fails, such as with a full disk, changes neither the step nor its result.
 - The content is not masked. A file can hold a secret as it is.
 - As for videos, a node in a loop, a poll or a module saves nothing, because their results have no place for the name.
