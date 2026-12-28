@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -123,6 +126,7 @@ func (set *secretSet) maskResultTree(tree any) any {
 		fields["http_calls"] = set.stringsOnly().mask(calls)
 	}
 	reattachBrowserFields(fields)
+	set.maskDownloadNames(fields)
 	return fields
 }
 
@@ -237,6 +241,41 @@ func detachBrowserFields(tree any) func(masked map[string]any) {
 			}
 		}
 	}
+}
+
+// maskDownloadNames masks the whole name of a download that has a secret in the form of a
+// file name: the browser writes `a:b` as `a_b`, and whoever saves the file can do so with more
+// signs. Masking by value, which comes first, finds only the literal secret.
+func (set *secretSet) maskDownloadNames(fields map[string]any) {
+	if fields["node_type"] != string(spi.KindBrowser) {
+		return
+	}
+	for _, entry := range objects(fields["downloads"]) {
+		name, _ := entry["file"].(string)
+		name = asFileName(name)
+		if slices.ContainsFunc(set.bodyForms, func(secret string) bool {
+			secret = strings.Trim(asFileName(secret), "_")
+			return secret != "" && strings.Contains(name, secret)
+		}) {
+			entry["file"] = Mask
+		}
+	}
+}
+
+// asFileName puts one "_" in place of all signs that stand together.
+func asFileName(text string) string {
+	var out strings.Builder
+	sign := false
+	for _, r := range text {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) {
+			out.WriteRune(r)
+			sign = false
+		} else if !sign {
+			out.WriteByte('_')
+			sign = true
+		}
+	}
+	return out.String()
 }
 
 // objects returns the objects of a list in a JSON tree.

@@ -58,6 +58,9 @@ type Config struct {
 	Unrecorded bool
 	// Videos is where the videos of an unrecorded Job go. Nil records none.
 	Videos node.BrowserVideos
+	// Downloads is where the files that the pages of an unrecorded Job download go. Nil drops
+	// their content.
+	Downloads node.BrowserDownloads
 }
 
 type Client struct {
@@ -84,8 +87,8 @@ func NewClient(cfg Config) (*Client, error) {
 		cfg.BootID == uuid.Nil {
 		return nil, errors.New("one-shot Job runner requires a URL, token, and runner identity")
 	}
-	if cfg.Videos != nil && !cfg.Unrecorded {
-		return nil, errors.New("only an unrecorded Job has a place of its own for videos")
+	if (cfg.Videos != nil || cfg.Downloads != nil) && !cfg.Unrecorded {
+		return nil, errors.New("only an unrecorded Job has a place of its own for videos and downloads")
 	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = defaultTimeout
@@ -129,7 +132,8 @@ func (c *Client) Run(ctx context.Context, job Job) (Result, error) {
 	var err error
 	if cfg.Unrecorded {
 		outcome, err = runtime.RunUnrecorded(
-			ctx, runtimeConfig, cfg.JobToken, cfg.BootID, claimed, cfg.Browsers, cfg.Videos,
+			ctx, runtimeConfig, cfg.JobToken, cfg.BootID, claimed, cfg.Browsers,
+			runtime.BrowserFiles{Videos: cfg.Videos, Downloads: cfg.Downloads},
 		)
 	} else {
 		outcome, err = runtime.RunOne(ctx, runtimeConfig, cfg.JobToken, cfg.BootID, claimed, cfg.Browsers)

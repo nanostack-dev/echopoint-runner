@@ -296,13 +296,13 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 	reporter := newJobEventReporter(r.client, active.job, r.config.RunnerID, r.bootID, r.config.RequestTimeout)
 	defer reporter.Close()
 
-	result, execErr := r.runFlow(ctx, active.job, reporter, jobVideos{
+	result, execErr := r.runFlow(ctx, active.job, reporter, BrowserFiles{Videos: jobVideos{
 		client:   r.client,
 		jobID:    active.job.JobID,
 		runnerID: r.config.RunnerID,
 		bootID:   r.bootID,
 		open:     r.videosOpen,
-	})
+	}})
 	if execErr != nil {
 		errorMsg, errorCode := failureOf(result, execErr)
 		flushBeforeCompletion(active, reporter, "failed to flush runner progress before failed completion")
@@ -349,12 +349,12 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 }
 
 // runFlow parses the definition of the job and runs it. What the run reports goes
-// to observer and videos only.
+// to observer and files only.
 func (r *Runtime) runFlow(
 	ctx context.Context,
 	job *controlplane.ClaimedJob,
 	observer engine.ExecutionObserver,
-	videos node.BrowserVideos,
+	files BrowserFiles,
 ) (*spi.FlowExecutionResult, error) {
 	flowDef, err := flowpkg.ParseFromJSONWithOptions(job.FlowDefinition, flowpkg.ParseOptions{
 		AllowedInitialInputKeys: sortedInputKeys(job.Inputs),
@@ -376,7 +376,8 @@ func (r *Runtime) runFlow(
 		runner.WithResponseBudget(r.responseBudget),
 		runner.WithBashEnabled(r.config.BashEnabled),
 		runner.WithBrowsers(r.browsers),
-		runner.WithBrowserVideos(videos),
+		runner.WithBrowserVideos(files.Videos),
+		runner.WithBrowserDownloads(files.Downloads),
 		runner.WithHTTPCallObserver(callLogger(r.config.OrganizationID, job)),
 	)
 }

@@ -45,7 +45,7 @@ const (
 const (
 	defaultBrowserTimeoutMs = 120000
 	maxBrowserTimeoutMs     = 600000
-	// The content of a download is not kept, but it takes disk while the step runs.
+	// A download takes disk while the node runs, also when nobody keeps its content.
 	maxBrowserDownloadBytes = 64 << 20
 	maxBrowserSteps         = 200
 	maxBrowserFiles         = 10
@@ -346,6 +346,7 @@ func (n *BrowserNode) run(
 		},
 		Resolve:             values.resolve,
 		OpenFile:            func(name string) (saltimbanque.File, error) { return values.file(n.Data.Files[name]) },
+		OnDownload:          n.downloadSaver(ctx.Context()),
 		ScreenshotOnFailure: true,
 		MaxScreenshots:      maxBrowserScreenshots,
 		MaxScreenshotBytes:  maxBrowserScreenshotsPNG,

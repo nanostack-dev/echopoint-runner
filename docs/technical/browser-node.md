@@ -83,7 +83,7 @@ The result also has:
 - `screenshots`: at most 8, from at most 7 `screenshot` steps and one named `failure` when a step fails. They are JPEG, at most 256 KiB each and 1 MiB together. One that stays larger is reported with `omitted: "too_large"` and no data, never cut. The picture of the failure is never left out for its size: it may take the whole 1 MiB, and is made smaller until it fits. With `device`, a picture that is too large gets half its size first, because a phone has up to nine pixels where a page without `device` has one. `omitted: "may_show_secret"` is explained under [Secrecy](#secrecy).
 - `video`: the size and length of the [video](#video), or why there is none.
 - `page_errors`: the [errors of the pages](#errors-of-the-page) that failed a step.
-- `pages` that opened, `dialogs` that no step expected, `downloads` (name, address and size; the content is not kept, and a file over 64 MiB fails the step), and `browser_version`.
+- `pages` that opened, `dialogs` that no step expected, `downloads` (name, address and size; see [Downloads](#downloads) for the content), and `browser_version`.
 
 A failed node keeps its outputs, so an always-run node can read them.
 
@@ -113,6 +113,17 @@ The node fails with `BROWSER_PAGE_ERROR`, and the result lists the errors. `step
 - **Limits.** The list has at most 50 errors, each text with at most 2 KiB. Only the first 10 have a `stack`. When there are more than 50, the step that failed has a warning with the number of the others.
 - **In a loop, a poll or a module** the setting works too, but only the message of the failure tells of the error: their results have no place for the list, as for pictures.
 - Errors that `allow` names, and errors without the setting, are nowhere in the result.
+
+## Downloads
+
+A click with `downloads: <name>` waits for the file that it starts. The result has the name that the page proposed, the address and the size. A file over 64 MiB fails the step, and so do files of one node over 256 MiB together. A download that no step declares is refused, with a warning.
+
+The content is dropped, unless a library caller gives a place for it: a [`node.BrowserDownloads`](../../pkg/node/browser_download.go) with `runner.WithBrowserDownloads`, or `jobrunner.Config.Downloads` for an [unrecorded job](unrecorded-jobs.md). The self-hosted runtime and a Cloud worker give none, so nothing of a file leaves the runner.
+
+- The place gets the node, the number of the step and the content, not the name: the page chose the name, and it can hold a secret that the run learns only later. The masked result has it, under the same step. A name that has a secret in the form of a file name, such as `a_b` for `a:b`, is masked as a whole.
+- A place that fails, such as with a full disk, changes neither the step nor its result.
+- The content is not masked. A file can hold a secret as it is.
+- As for videos, a node in a loop, a poll or a module saves nothing, because their results have no place for the name.
 
 ## Video
 

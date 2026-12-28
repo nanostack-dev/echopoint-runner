@@ -325,12 +325,20 @@ func TestDiscardEndsAJobThatDoesNotRun(t *testing.T) {
 
 type keptVideos struct{ nodes []string }
 
+type keptDownloads struct{ contents []string }
+
+func (k *keptDownloads) SaveBrowserDownload(_ context.Context, _ string, _ int, content io.Reader) error {
+	got, err := io.ReadAll(content)
+	k.contents = append(k.contents, string(got))
+	return err
+}
+
 func (k *keptVideos) SaveBrowserVideo(_ context.Context, nodeID string, _ node.BrowserVideoFile) error {
 	k.nodes = append(k.nodes, nodeID)
 	return nil
 }
 
-func TestTheVideoOfAnUnrecordedJobStaysWithTheCaller(t *testing.T) {
+func TestTheVideoAndTheDownloadOfAnUnrecordedJobStayWithTheCaller(t *testing.T) {
 	browsers, err := node.NewBrowserHost(t.Context(), node.BrowserOptions{
 		MaxConcurrent: 1, Network: node.BrowserNetworkPrivate,
 	})
@@ -339,23 +347,31 @@ func TestTheVideoOfAnUnrecordedJobStaysWithTheCaller(t *testing.T) {
 	}
 	require.NoError(t, err)
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("<h1>Hello</h1>"))
+		_, _ = w.Write([]byte("<a download='a.txt' href='data:,hello'>Get</a>"))
 	}))
 	defer page.Close()
-	server, videos := &discardServer{}, &keptVideos{}
+	server, videos, downloads := &discardServer{}, &keptVideos{}, &keptDownloads{}
 	result, err := server.run(t.Context(), t, jobrunner.Job{FlowDefinition: json.RawMessage(
 		`{"version":"1.0","name":"t","edges":[],"nodes":[{"id":"ui","type":"browser","display_name":"Page",` +
-			`"data":{"video":true,"steps":[{"goto":"` + page.URL + `"}]},"assertions":[],"outputs":[]}]}`,
-	)}, func(config *jobrunner.Config) { config.Browsers, config.Videos = browsers, videos })
+			`"data":{"video":true,"steps":[{"goto":"` + page.URL + `"},{"click":{"text":"Get"},"downloads":"a"}]},"assertions":[],"outputs":[]}]}`,
+	)}, func(config *jobrunner.Config) {
+		config.Browsers, config.Videos, config.Downloads = browsers, videos, downloads
+	})
 	require.NoError(t, err)
 	require.Equal(t, "completed", result.Status, "%v", result.ErrorMessage)
 	assert.Equal(t, []string{"ui"}, videos.nodes)
+	assert.Equal(t, []string{"hello"}, downloads.contents)
 	assert.Empty(t, server.other)
 }
 
-func TestAPlaceForVideosNeedsAnUnrecordedJob(t *testing.T) {
-	_, err := jobrunner.NewClient(jobrunner.Config{
-		BaseURL: "http://x", JobToken: "t", RunnerID: "r", BootID: uuid.New(), Videos: &keptVideos{},
-	})
+func TestAPlaceForFilesNeedsAnUnrecordedJob(t *testing.T) {
+	config := jobrunner.Config{BaseURL: "http://x", JobToken: "t", RunnerID: "r", BootID: uuid.New()}
+	_, err := jobrunner.NewClient(config)
+	require.NoError(t, err)
+	config.Videos = &keptVideos{}
+	_, err = jobrunner.NewClient(config)
+	require.Error(t, err)
+	config.Videos, config.Downloads = nil, &keptDownloads{}
+	_, err = jobrunner.NewClient(config)
 	require.Error(t, err)
 }
