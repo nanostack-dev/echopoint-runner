@@ -202,7 +202,7 @@ var browserLists = map[string][]string{
 	"screenshots": {stepField, "content_type", "width", "height", "data", "omitted"},
 	"pages":       {stepField},
 	"dialogs":     {stepField, "type", "answer"},
-	"downloads":   {stepField, "bytes"},
+	"downloads":   {stepField, "bytes", "kept", "omitted"},
 	"page_errors": {stepField, "times", "line", "column"},
 }
 

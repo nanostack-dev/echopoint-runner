@@ -61,11 +61,13 @@ func TestResultKeepsWhatTheRunnerWritesOfABrowserNode(t *testing.T) {
 	}
 	result.Pages = []steps.OpenedPage{{Step: 2, URL: "/pass"}}
 	result.Dialogs = []steps.Dialog{{Step: 2, Type: "alert", Message: "alert", Answer: "accepted"}}
-	result.Downloads = []steps.Download{{Step: 2, File: "pass", Bytes: 1280}}
+	result.Downloads = []node.BrowserDownload{
+		{Step: 2, File: "pass", Bytes: 1280, Omitted: "off"},
+	}
 	result.PageErrors = []steps.PageError{{Step: 2, Page: "/pass", Message: "Error: pass", Times: 2, URL: "/1280",
 		Line: 1280, Column: 2, Stack: "at pass (1280)"}}
 	redactor := &redact.Redactor{}
-	redactor.LearnSecret("pass", "1280", "2", "goto", "jpeg", "alert", "accepted")
+	redactor.LearnSecret("pass", "1280", "2", "goto", "jpeg", "alert", "accepted", "off")
 
 	fields := fieldsOf(t, redactor.Result(result))
 
@@ -81,6 +83,7 @@ func TestResultKeepsWhatTheRunnerWritesOfABrowserNode(t *testing.T) {
 		"line": 1280.0, "column": 2.0, "stack": "at *** (***)"}, entry("page_errors"))
 	assert.InDelta(t, 1280, entry("downloads")["bytes"], 0)
 	assert.Equal(t, redact.Mask, entry("downloads")["file"])
+	assert.Equal(t, "off", entry("downloads")["omitted"])
 }
 
 // A browser and whoever saves a file put other signs into its name, and the secret with them.
@@ -92,7 +95,7 @@ func TestResultMasksADownloadNamedAfterASecretInTheFormOfAFileName(t *testing.T)
 		"receipt.pdf":         "receipt.pdf",
 	} {
 		result := browserResult([]byte{1})
-		result.Downloads = []steps.Download{{Step: 2, File: file, Bytes: 1}}
+		result.Downloads = []node.BrowserDownload{{Step: 2, File: file, Bytes: 1}}
 		redactor := &redact.Redactor{}
 		redactor.LearnSecret("s3cr3t_token_1", "Qa:key/9", "://")
 

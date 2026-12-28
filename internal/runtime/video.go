@@ -15,8 +15,8 @@ import (
 // period is lost, and its video with it.
 const videoShareOfGrace = 4
 
-// jobVideos sends the videos of one job to the control plane, before the events of their nodes.
-type jobVideos struct {
+// jobFiles sends the videos and the downloads of one job to the control plane, before the events of their nodes.
+type jobFiles struct {
 	client   *controlplane.Client
 	jobID    uuid.UUID
 	runnerID string
@@ -25,16 +25,23 @@ type jobVideos struct {
 	open context.Context //nolint:containedctx // it is the life of the runner, not of a call
 }
 
-func (v jobVideos) SaveBrowserVideo(ctx context.Context, nodeID string, video node.BrowserVideoFile) error {
+func (f jobFiles) SaveBrowserVideo(ctx context.Context, nodeID string, video node.BrowserVideoFile) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	defer context.AfterFunc(v.open, cancel)()
-	return v.client.SaveNodeVideo(ctx, v.jobID, v.runnerID, v.bootID, nodeID, video)
+	defer context.AfterFunc(f.open, cancel)()
+	return f.client.SaveNodeVideo(ctx, f.jobID, f.runnerID, f.bootID, nodeID, video)
 }
 
-// Open implements node.ClosingBrowserVideos: a conversion must not cost a stopping runner the report
+// StoreBrowserDownload implements node.BrowserDownloadStore. The node ends ctx with Open.
+func (f jobFiles) StoreBrowserDownload(
+	ctx context.Context, nodeID string, step int, download node.BrowserDownloadFile,
+) error {
+	return f.client.SaveNodeDownload(ctx, f.jobID, f.runnerID, f.bootID, nodeID, step, download)
+}
+
+// Open implements node.ClosingBrowserVideos and node.BrowserDownloadStore: a conversion must not cost a stopping runner the report
 // of its run either.
-func (v jobVideos) Open() context.Context { return v.open }
+func (f jobFiles) Open() context.Context { return f.open }
 
 // closeVideosAfter ends the conversions and the uploads some time after ctx has ended. A runner that
 // waits for its runs without a limit lets them finish.

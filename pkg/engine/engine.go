@@ -99,6 +99,7 @@ func (e moduleExecutor) ExecuteModule(request spi.ModuleExecutionRequest) (*spi.
 	// could see their videos, or the names of the files that they download.
 	ctx = node.WithBrowserVideos(ctx, nil)
 	ctx = node.WithBrowserDownloads(ctx, nil)
+	ctx = node.WithBrowserDownloadStore(ctx, nil)
 	return ExecuteFlowDefinition(*parsedFlow, request.Inputs, &Options{
 		ModuleResolver:  e.resolver,
 		ModuleCallStack: append(append([]string{}, e.callStack...), trimmedFlowID),
