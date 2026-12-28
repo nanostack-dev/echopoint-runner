@@ -250,10 +250,18 @@ func (set *secretSet) maskDownloadNames(fields map[string]any) {
 	if fields["node_type"] != string(spi.KindBrowser) {
 		return
 	}
-	for _, entry := range objects(fields["downloads"]) {
+	downloads := objects(fields["downloads"])
+	if len(downloads) == 0 {
+		return
+	}
+	forms := slices.Clone(set.forms.list)
+	for _, secret := range set.secrets {
+		forms = append(forms, urlForms(secret)...)
+	}
+	for _, entry := range downloads {
 		name, _ := entry["file"].(string)
 		name = asFileName(name)
-		if slices.ContainsFunc(set.bodyForms, func(secret string) bool {
+		if slices.ContainsFunc(forms, func(secret string) bool {
 			secret = strings.Trim(asFileName(secret), "_")
 			return secret != "" && strings.Contains(name, secret)
 		}) {

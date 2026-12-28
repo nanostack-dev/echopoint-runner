@@ -13,6 +13,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"github.com/nanostack-dev/echopoint-runner/internal/redirect"
 	"github.com/nanostack-dev/echopoint-runner/pkg/extractors"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -30,6 +31,9 @@ type RequestData struct {
 	// BodyEncoding is empty for a JSON or raw string body, or "form".
 	BodyEncoding string `json:"body_encoding,omitempty"`
 	Timeout      int    `json:"timeout"`
+	// FollowRedirects true follows redirects. Without it, or with false, the 3xx
+	// is the result, on every runner.
+	FollowRedirects *bool `json:"follow_redirects,omitempty"`
 }
 
 // requestExchange carries one request and its completed response through the
@@ -159,6 +163,7 @@ func (n *RequestNode) processResponse(
 		respCtx = extractors.NewResponseContext(exchange.Response, exchange.ResponseBody, exchange.ParsedBody)
 	}
 	result := n.createSuccessResult(inputs, exchange, respCtx, startTime)
+	result.unfollowed = unfollowedRedirect(n.Data.FollowRedirects, exchange.Response)
 
 	log.Info().
 		Str("nodeID", n.GetID()).
@@ -298,7 +303,7 @@ func (n *RequestNode) makeRequestAndReadBody(
 func (n *RequestNode) sendWithTransportRetry(
 	ctx context.Context, method, url string, header http.Header, payload []byte,
 ) (*http.Response, error) {
-	client := recordingClient(n.GetID(), n.Data.URL, false)
+	client := recordingClient(n.GetID(), n.Data.URL, false, followsRedirects(n.Data.FollowRedirects))
 	for attempt := 1; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, method, url, nil)
 		if err != nil {
@@ -306,10 +311,11 @@ func (n *RequestNode) sendWithTransportRetry(
 		}
 		req.Header = header.Clone()
 		if payload != nil {
-			req.Body = io.NopCloser(bytes.NewReader(payload))
+			req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(payload)), nil }
+			req.Body, _ = req.GetBody()
 			req.ContentLength = int64(len(payload))
 		}
-		resp, err := client.Do(req)
+		resp, err := redirect.Do(client, req)
 		if err == nil {
 			return resp, nil
 		}

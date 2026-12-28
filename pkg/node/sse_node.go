@@ -62,6 +62,9 @@ type SseData struct {
 	// AllowNoEvents lets a node with assertions pass when the stream sends no
 	// event. Without it such a node fails: its assertions checked nothing.
 	AllowNoEvents bool `json:"allow_no_events"`
+	// FollowRedirects true follows redirects. Without it, or with false, a 3xx
+	// fails the node as any other status without a stream does.
+	FollowRedirects *bool `json:"follow_redirects,omitempty"`
 }
 
 // SseNode connects to a Server-Sent Events endpoint, consumes events over time,

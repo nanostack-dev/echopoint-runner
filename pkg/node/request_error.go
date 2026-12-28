@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/nanostack-dev/echopoint-runner/internal/redirect"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
@@ -50,6 +51,9 @@ func withoutURL(err error) error {
 
 func classifyTransportError(rawURL string, err error) *spi.UserError {
 	host := requestHost(rawURL)
+	if hop, ok := errors.AsType[*redirect.HopError](err); ok {
+		host = hop.Host
+	}
 
 	var dnsErr *net.DNSError
 	switch {

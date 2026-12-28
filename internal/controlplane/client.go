@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nanostack-dev/echopoint-runner/internal/redirect"
 	flowpkg "github.com/nanostack-dev/echopoint-runner/pkg/flow"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 	"github.com/rs/zerolog/log"
@@ -121,6 +122,11 @@ const CapabilityBrowserVideo = "browser_video"
 // CapabilityBrowserNode, and Capabilities never lists it.
 const CapabilityBrowserPageErrors = "browser_page_errors"
 
+// CapabilityFollowRedirects declares that request and sse nodes apply
+// `follow_redirects`. An older runner ignores the setting: it follows no redirect
+// in a Cloud job and every redirect elsewhere.
+const CapabilityFollowRedirects = "follow_redirects"
+
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
 	return []string{
@@ -131,6 +137,7 @@ func Capabilities() []string {
 		CapabilityPostgresNode,
 		CapabilityRedisNode,
 		CapabilityPostgresRollback,
+		CapabilityFollowRedirects,
 	}
 }
 
@@ -249,8 +256,9 @@ func newClient(baseURL string, timeout time.Duration, headers http.Header) *Clie
 		videoClient: newVideoClient(defaultVideoLimits()),
 		videoLimits: defaultVideoLimits(),
 		httpClient: &http.Client{
-			Timeout:   timeout,
-			Transport: newTransport(defaultLiveness()),
+			Timeout:       timeout,
+			Transport:     newTransport(defaultLiveness()),
+			CheckRedirect: redirect.WithinOrigin,
 		},
 	}
 }

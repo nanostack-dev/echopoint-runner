@@ -266,6 +266,9 @@ func addRequest(body *mapBuilder, node wire.FlowNode) error {
 		req.str(bodyEncodingKey, string(*spec.Data.BodyEncoding))
 	}
 	addInt(req, "timeout_ms", spec.Data.Timeout)
+	if spec.Data.FollowRedirects != nil {
+		req.bool(followRedirectsKey, *spec.Data.FollowRedirects)
+	}
 	body.raw(kindRequest, req.node)
 	return nil
 }
@@ -513,6 +516,9 @@ func addSSE(body *mapBuilder, node wire.FlowNode) error {
 	}
 	if spec.Data.AllowNoEvents != nil {
 		sse.bool("allow_no_events", *spec.Data.AllowNoEvents)
+	}
+	if spec.Data.FollowRedirects != nil {
+		sse.bool(followRedirectsKey, *spec.Data.FollowRedirects)
 	}
 	body.raw(kindSSE, sse.node)
 	return nil

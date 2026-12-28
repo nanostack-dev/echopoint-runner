@@ -167,6 +167,7 @@ func TestClaimNextDeclaresTheCapabilitiesOfThisBuild(t *testing.T) {
 			"postgres_node",
 			"redis_node",
 			"postgres_rollback",
+			"follow_redirects",
 		},
 		body["capabilities"],
 	)

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
+	"github.com/nanostack-dev/echopoint-runner/internal/redirect"
 	"github.com/nanostack-dev/echopoint-runner/pkg/node"
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
@@ -48,7 +49,7 @@ func defaultVideoLimits() videoLimits {
 func newVideoClient(limits videoLimits) *http.Client {
 	transport := newTransport(defaultLiveness())
 	transport.ResponseHeaderTimeout = limits.answer
-	return &http.Client{Transport: transport}
+	return &http.Client{Transport: transport, CheckRedirect: redirect.WithinOrigin}
 }
 
 // SaveNodeVideo uploads the video of a node, in place of an earlier one of that node. It tries

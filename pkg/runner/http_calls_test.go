@@ -232,7 +232,7 @@ func TestRun_RedirectsCountAgainstTheLimit(t *testing.T) {
 			}))
 			defer server.Close()
 			definition := fmt.Sprintf(`{"version":"1.0","name":"redirect","nodes":[
-				{"id":"get","type":%q,"data":{"method":"GET","url":%q}}
+				{"id":"get","type":%q,"data":{"method":"GET","url":%q,"follow_redirects":true}}
 			],"edges":[]}`, kind, server.URL+"/start")
 
 			result, err := runner.Run(parseFlow(t, definition), nil, runner.WithHTTPCallLimit(1))

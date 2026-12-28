@@ -93,6 +93,9 @@ const defaultFlowVersion = "1.0"
 // bodyEncodingKey is the request field that sends a body form-encoded.
 const bodyEncodingKey = "body_encoding"
 
+// followRedirectsKey is the request field that decides whether redirects are followed.
+const followRedirectsKey = "follow_redirects"
+
 // statusWord is the YAML spelling of a status_code extractor, both as an
 // expect target (`status between 200 299`) and as an output (`status: status`).
 const (
@@ -275,6 +278,8 @@ type reqSpec struct {
 	// encoding is the body_encoding value: "" or form.
 	encoding string
 	timeout  *int
+	// follow is the follow_redirects value: nil when the file has none.
+	follow *bool
 }
 
 // integSpec is an integration node: an operation call or an event wait.
@@ -285,7 +290,9 @@ type integSpec struct {
 	inputs    []pair
 	timeout   *int
 	settle    *int
-	groups    []hookGroup
+	// follow is the follow_redirects value of an operation.
+	follow *bool
+	groups []hookGroup
 }
 
 func (s *integSpec) isEvent() bool { return s.event != "" }
@@ -383,6 +390,7 @@ type sseSpec struct {
 	completion *string
 	stop       *bool
 	allowNone  *bool
+	follow     *bool
 }
 
 type inputPropSpec struct {

@@ -123,8 +123,12 @@ func SafeCut(ctx context.Context, s string, n int) int {
 	if n >= len(s) {
 		return len(s)
 	}
-	if r, ok := ctx.Value(learnerKey{}).(*Redactor); ok {
-		return r.load().safeCut(s, n)
+	r, ok := ctx.Value(learnerKey{}).(*Redactor)
+	if !ok {
+		return n
+	}
+	if set := r.load(); set != nil {
+		return set.forms.safeCut(s, n)
 	}
 	return n
 }
@@ -139,5 +143,8 @@ func HideCut(ctx context.Context, s string) string {
 	if !ok || !strings.Contains(s, Ellipsis) {
 		return s
 	}
-	return r.load().hideCut(s)
+	if set := r.load(); set != nil {
+		return set.forms.hideCut(s)
+	}
+	return s
 }

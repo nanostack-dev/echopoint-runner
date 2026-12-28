@@ -10,13 +10,24 @@ The full key reference for authors lives with the consumers: Echopoint's MCP flo
 
 ## Request fields
 
-A `request` node takes `method`, `url`, `headers`, `query`, `body`, `body_encoding` and `timeout_ms`. `body_encoding` accepts only `form` and lowers to the node's `data.body_encoding` ([request bodies](request-bodies.md)); any other value is a compile error. Decompile writes it back when the stored node has it.
+A `request` node takes `method`, `url`, `headers`, `query`, `body`, `body_encoding`, `timeout_ms` and `follow_redirects`. `body_encoding` accepts only `form` and lowers to the node's `data.body_encoding` ([request bodies](request-bodies.md)); any other value is a compile error. Decompile writes it back when the stored node has it.
+
+`follow_redirects` is `true` or `false`; any other value is a compile error. It says whether the step follows a redirect or gives the 3xx as its result, which is also what an absent field means ([redirects](http-calls.md#redirects)). An absent field stays absent in the stored node. An `sse` node takes it too, and so does an `integration` node with an `operation`; one with an `event` sends no request and refuses it.
+
+```yaml
+nodes:
+  download:
+    request:
+      method: GET
+      url: https://api.example.com/files/1
+      follow_redirects: true
+```
 
 A CLI that embeds a flowdsl older than this field refuses a file that carries it with `node "<id>": unknown field "body_encoding"`. Before this field, decompile dropped it, so a pulled and pushed form-body flow sent JSON.
 
 ## Stream fields
 
-An `sse` node takes `method`, `url`, `headers`, `timeout_ms`, `max_events`, `completion_event`, `stop_on_assertion_failure` and `allow_no_events`. The last two are booleans; any other value is a compile error. `allow_no_events` lets a node with checks pass when the stream sends no event ([sse nodes](architecture.md)).
+An `sse` node takes `method`, `url`, `headers`, `timeout_ms`, `max_events`, `completion_event`, `stop_on_assertion_failure`, `allow_no_events` and [`follow_redirects`](#request-fields). The last three are booleans; any other value is a compile error. `allow_no_events` lets a node with checks pass when the stream sends no event ([sse nodes](architecture.md)).
 
 ## Database steps
 

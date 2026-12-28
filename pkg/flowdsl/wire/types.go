@@ -745,6 +745,10 @@ type RequestNodeData struct {
 	// (`metadata[plan]=pro`), encoded after templates resolve.
 	BodyEncoding *RequestNodeDataBodyEncoding `json:"body_encoding,omitempty"`
 
+	// FollowRedirects Whether the step follows redirects. When it is false or absent, the result
+	// is the 3xx answer with its Location header, on every runner.
+	FollowRedirects *bool `json:"follow_redirects,omitempty"`
+
 	// Headers HTTP headers. Supports the same variable substitution as URL.
 	// Headers can reference both initial inputs and previous node outputs.
 	//
@@ -885,6 +889,10 @@ type SseNodeData struct {
 	//
 	// Examples: execution.completed
 	CompletionEvent *string `json:"completion_event,omitempty"`
+
+	// FollowRedirects Whether the step follows redirects. When it is false or absent, a 3xx
+	// answer fails the step, on every runner.
+	FollowRedirects *bool `json:"follow_redirects,omitempty"`
 
 	// Headers Request headers. Values support variable substitution.
 	//

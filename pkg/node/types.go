@@ -45,6 +45,8 @@ type RequestExecutionResult struct {
 	assertionCtx extractors.ResponseContext
 	// bodyHold is the response budget reservation for the body assertionCtx holds.
 	bodyHold *bodyReservation
+	// unfollowed is the redirect that this result is, if it needs an explanation.
+	unfollowed UnfollowedRedirect
 
 	DurationMs int64 `json:"duration_ms"`
 }
@@ -56,6 +58,9 @@ type RequestExecutionResult struct {
 func (r *RequestExecutionResult) AssertionContext() extractors.ResponseContext {
 	return r.assertionCtx
 }
+
+// UnfollowedRedirect satisfies UnfollowedRedirectReporter.
+func (r *RequestExecutionResult) UnfollowedRedirect() UnfollowedRedirect { return r.unfollowed }
 
 // ReleaseResponse drops the response the assertion/output pass evaluated and
 // returns its bytes to the response budget. The result keeps the body it

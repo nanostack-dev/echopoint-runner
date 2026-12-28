@@ -10,6 +10,10 @@ import (
 // searchChunk is how much of a file MayHold reads at once.
 const searchChunk = 1 << 20
 
+// maxSignWidth is the length of a sign that was escaped four times inside URLs
+// (%2525252F). A secret escaped more often is found only within one chunk.
+const maxSignWidth = len("%2525252F")
+
 // MayHold reports whether a file of node nodeID can hold a secret of the run. A file is given to
 // others as it is, so this is true also for a file in which a secret cannot be found: one that is
 // not plain text, such as a picture or a ZIP file, and any file when a secret of the run is known
@@ -22,12 +26,8 @@ func (r *Redactor) MayHold(nodeID string, content io.Reader) (bool, error) {
 	if len(set.withheld) > 0 || r.Sealed(nodeID) {
 		return true, nil
 	}
-	longest := 0
-	if len(set.bodyForms) > 0 { // The longest comes first.
-		longest = len(set.bodyForms[0])
-	}
 	// What is kept of a chunk for the next one: a secret, or a character, can stand on both.
-	keep := max(longest, utf8.UTFMax)
+	keep := max(set.forms.longest(maxSignWidth), utf8.UTFMax)
 	buffer := make([]byte, keep+searchChunk)
 	held, checked, first := 0, 0, true
 	for {
@@ -45,7 +45,7 @@ func (r *Redactor) MayHold(nodeID string, content io.Reader) (bool, error) {
 		if !ended {
 			end = lastWholeRune(text)
 		}
-		if !utf8.Valid(text[checked:end]) || bytes.IndexByte(text[checked:end], 0) >= 0 || set.found(text) {
+		if !utf8.Valid(text[checked:end]) || bytes.IndexByte(text[checked:end], 0) >= 0 || set.forms.in(string(text)) {
 			return true, nil
 		}
 		if ended {
@@ -54,15 +54,6 @@ func (r *Redactor) MayHold(nodeID string, content io.Reader) (bool, error) {
 		from := len(text) - keep
 		held, checked, first = copy(buffer, text[from:]), end-from, false
 	}
-}
-
-func (set *secretSet) found(text []byte) bool {
-	for _, form := range set.bodyForms {
-		if form != "" && bytes.Contains(text, []byte(form)) {
-			return true
-		}
-	}
-	return false
 }
 
 // lastWholeRune returns where a character begins that the end of text cuts, or its length.

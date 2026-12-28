@@ -17,8 +17,8 @@ type callTransport struct {
 	stream      bool
 }
 
-func recordingClient(nodeID, urlTemplate string, stream bool) *http.Client {
-	client := targetHTTPClient()
+func recordingClient(nodeID, urlTemplate string, stream, followRedirects bool) *http.Client {
+	client := targetHTTPClient(followRedirects)
 	transport := client.Transport
 	if transport == nil {
 		transport = http.DefaultTransport
@@ -43,6 +43,9 @@ func (t callTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	peer := &remotePeer{}
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), peer.trace()))
+	// GetBody is there for redirects. With it, net/http would also send a request
+	// again by itself, and that second call would be in no record.
+	req.GetBody = nil
 	resp, err := t.inner.RoundTrip(req)
 	outcome.RemoteAddr = peer.addr()
 	if err != nil {

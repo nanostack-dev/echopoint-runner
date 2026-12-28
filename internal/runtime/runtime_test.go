@@ -355,7 +355,7 @@ func TestConcurrentJobsShareRequestPacingIncludingRedirectsAndSSE(t *testing.T) 
 			JobID: uuid.New(), ExecutionID: uuid.New(), Inputs: map[string]any{},
 			FlowDefinition: json.RawMessage(`{
     "name":"Paced requests", "version":"1.0", "edges":[], "nodes":[
-     {"id":"redirect","type":"request","data":{"method":"GET","url":"` + target.URL + `/redirect"}},
+     {"id":"redirect","type":"request","data":{"method":"GET","url":"` + target.URL + `/redirect","follow_redirects":true}},
      {"id":"stream","type":"sse","data":{"url":"` + target.URL + `/stream","max_events":1,"timeout_ms":2000}}
     ]
    }`),

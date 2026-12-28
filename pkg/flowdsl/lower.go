@@ -179,11 +179,12 @@ func runWhenOf(value string) *wire.FlowNodeRunWhen {
 
 func lowerRequest(n *dslNode) (wire.FlowNode, error) {
 	data := wire.RequestNodeData{
-		Method:      wire.HttpMethod(strings.ToUpper(n.request.method)),
-		Url:         n.request.url,
-		Headers:     stringMap(n.request.headers),
-		QueryParams: anyMap(n.request.query),
-		Timeout:     n.request.timeout,
+		Method:          wire.HttpMethod(strings.ToUpper(n.request.method)),
+		Url:             n.request.url,
+		Headers:         stringMap(n.request.headers),
+		QueryParams:     anyMap(n.request.query),
+		Timeout:         n.request.timeout,
+		FollowRedirects: n.request.follow,
 	}
 	if n.request.hasBody {
 		data.Body = n.request.body
@@ -414,6 +415,7 @@ func lowerSSE(n *dslNode) (wire.FlowNode, error) {
 		CompletionEvent:        n.sse.completion,
 		StopOnAssertionFailure: n.sse.stop,
 		AllowNoEvents:          n.sse.allowNone,
+		FollowRedirects:        n.sse.follow,
 	}
 	if n.sse.method != "" {
 		method := wire.HttpMethod(strings.ToUpper(n.sse.method))
