@@ -29,7 +29,7 @@ type writtenForms struct {
 	starting [256][]string
 	// pairs has a bit for each two bytes that a text can show for the start of a form.
 	// See pairBit.
-	pairs [(1 << (2 * byteBits)) / wordBits]uint64
+	pairs [(1 << (byteBits + byteBits)) / wordBits]uint64
 }
 
 func newWrittenForms(secrets []string) *writtenForms {
