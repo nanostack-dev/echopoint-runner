@@ -774,7 +774,9 @@ func TestAnIdempotencyKeyRepeatsAPostOnlyWhereItGoesAlong(t *testing.T) {
 			}))
 
 			require.Error(t, result.flowFailed)
-			starts := slices.DeleteFunc(network.urls(), func(url string) bool { return !strings.Contains(url, "/start") })
+			starts := slices.DeleteFunc(network.urls(), func(url string) bool {
+				return !strings.Contains(url, "/start")
+			})
 			assert.Len(t, starts, wantStarts)
 		})
 	}
