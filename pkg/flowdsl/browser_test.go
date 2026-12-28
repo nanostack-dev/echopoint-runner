@@ -375,3 +375,41 @@ func TestBrowserVideoInABodyIsAWarning(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserKeepDownloads(t *testing.T) {
+	flow := func(setting string) string {
+		return "name: x\nnodes:\n  ui:\n    browser:\n      " + setting +
+			"\n      steps:\n        - goto: https://example.com\n"
+	}
+	for _, value := range []string{"without_secrets", "all", "none"} {
+		out := compileOne(t, flow("keep_downloads: "+value))
+		if diags := out.Diagnostics; len(diags) > 0 {
+			t.Fatalf("compile: %s", joinDiags(diags))
+		}
+		raw, err := json.Marshal(out.Flows[0].Request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := `"keep_downloads":"` + value + `"`; !strings.Contains(string(raw), want) {
+			t.Errorf("the stored flow has not %s:\n%s", want, raw)
+		}
+		assertRoundTrip(t, storedJSON(t, raw))
+		stored, err := storedFlow(storedJSON(t, raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := flowdsl.Decompile(stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "keep_downloads: " + value; !strings.Contains(string(file), want) {
+			t.Errorf("the written file has not %q:\n%s", want, file)
+		}
+	}
+	for _, wrong := range []string{"some", "true", "''"} {
+		out := compileOne(t, flow("keep_downloads: "+wrong))
+		if text := joinDiags(out.Errors()); !strings.Contains(text, "without_secrets, all, none") {
+			t.Errorf("%s: got %q", wrong, text)
+		}
+	}
+}

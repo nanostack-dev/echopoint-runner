@@ -26,8 +26,10 @@ const (
 	maxBrowserViewport     = 4096
 	// With the mocks of the steps.
 	maxBrowserMocks = 50
-	encodingText    = "text"
-	encodingBase64  = "base64"
+	// What keep_downloads can say, without_secrets when it is absent.
+	keepDownloadsKey = "keep_downloads"
+	encodingText     = "text"
+	encodingBase64   = "base64"
 )
 
 // browserPermissions are those that the runner grants. The others give a page something of
@@ -39,11 +41,15 @@ var browserPermissions = []string{
 	"screen-wake-lock", "storage-access",
 }
 
-// browserSpec is a browser node: steps in the format of saltimbanque, and the files
-// that its upload steps send.
+//nolint:gochecknoglobals // immutable lookup table
+var keepDownloadsValues = []string{"without_secrets", "all", "none"}
+
+// browserSpec is a browser node: steps in the format of saltimbanque, the files that its
+// upload steps send, and which of the files that the pages download are kept.
 type browserSpec struct {
-	script *steps.Script
-	files  []browserFile
+	script        *steps.Script
+	files         []browserFile
+	keepDownloads string
 }
 
 type browserFile struct {
@@ -65,6 +71,14 @@ func (g *graph) parseBrowser(node *dslNode, body *yaml.Node) {
 	if raw, exists := m.take("files"); exists {
 		spec.files = g.browserFiles(node, raw)
 	}
+	if _, exists := m.val[keepDownloadsKey]; exists {
+		line := m.keyLine(keepDownloadsKey)
+		spec.keepDownloads = g.takeString(m, keepDownloadsKey)
+		if !slices.Contains(keepDownloadsValues, spec.keepDownloads) {
+			g.add(Error, line, "browser node %q: keep_downloads must be one of %s", node.id,
+				strings.Join(keepDownloadsValues, ", "))
+		}
+	}
 	for key, instead := range map[string]string{
 		"name":   "write display on the node",
 		"inputs": "the flow declares its inputs",
@@ -79,7 +93,7 @@ func (g *graph) parseBrowser(node *dslNode, body *yaml.Node) {
 		g.add(Error, m.line, "node %q needs steps", node.id)
 		return
 	}
-	script, err := steps.ParseNode(g.source, withoutKeys(body, "files", "name", "inputs", "browser"))
+	script, err := steps.ParseNode(g.source, withoutKeys(body, "files", keepDownloadsKey, "name", "inputs", "browser"))
 	if err != nil {
 		var problems steps.Problems
 		if !errors.As(err, &problems) {
@@ -293,6 +307,9 @@ func lowerBrowser(n *dslNode) (wire.FlowNode, error) {
 		}
 		data.Files = &files
 	}
+	if n.browser.keepDownloads != "" {
+		data.KeepDownloads = &n.browser.keepDownloads
+	}
 	err = node.FromBrowserFlowNode(wire.BrowserFlowNode{
 		Id:          n.id,
 		Type:        wire.BrowserFlowNodeTypeBrowser,
@@ -311,9 +328,9 @@ func addBrowser(body *mapBuilder, node wire.FlowNode) error {
 	if err != nil {
 		return err
 	}
-	// The stored fields other than files have the names and shapes of a script.
-	files := stored.Data.Files
-	stored.Data.Files = nil
+	// The other stored fields have the names and shapes of a script.
+	files, keep := stored.Data.Files, stored.Data.KeepDownloads
+	stored.Data.Files, stored.Data.KeepDownloads = nil, nil
 	encoded, err := json.Marshal(stored.Data)
 	if err != nil {
 		return err
@@ -331,6 +348,9 @@ func addBrowser(body *mapBuilder, node wire.FlowNode) error {
 		return err
 	}
 	spec := &mapBuilder{node: document.Content[0]}
+	if keep != nil && *keep != "" {
+		spec.str(keepDownloadsKey, *keep)
+	}
 	if files != nil && len(*files) > 0 {
 		spec.raw("files", browserFilesNode(*files))
 	}

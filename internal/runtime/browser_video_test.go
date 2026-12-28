@@ -42,7 +42,11 @@ func (c *videoControlPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		c.mu.Lock()
 		parts := strings.Split(r.URL.Path, "/")
-		c.calls = append(c.calls, "video "+parts[len(parts)-2])
+		if parts[len(parts)-2] == "downloads" {
+			c.calls = append(c.calls, "download "+parts[len(parts)-3]+" "+parts[len(parts)-1]+" "+string(body))
+		} else {
+			c.calls = append(c.calls, "video "+parts[len(parts)-2])
+		}
 		c.size, c.token, c.query = len(body), r.Header.Get("X-Job-Token"), r.URL.RawQuery
 		c.mu.Unlock()
 		if c.video != nil {
@@ -124,6 +128,35 @@ func TestVideoIsSentBeforeTheEventOfItsNode(t *testing.T) {
 	assert.Positive(t, controlPlane.size)
 }
 
+func TestDownloadIsSentBeforeTheEventOfItsNode(t *testing.T) {
+	browsers, controlPlane := testBrowsers(t), &videoControlPlane{}
+	server := httptest.NewServer(controlPlane)
+	defer server.Close()
+	job := filmedJob(t)
+	job.FlowDefinition = downloadingFlow(t)
+	_, err := RunOne(t.Context(), testConfig(server.URL), "job-token", uuid.New(), job, browsers)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"download ui 1 hello", "node.completed ui", "complete completed"}, controlPlane.calls)
+	downloads, ok := controlPlane.node["downloads"].([]any)
+	require.True(t, ok)
+	require.Len(t, downloads, 1)
+	download, ok := downloads[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "a.txt", download["file"])
+	assert.Equal(t, true, download["kept"])
+}
+
+func downloadingFlow(t *testing.T) json.RawMessage {
+	t.Helper()
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<a download='a.txt' href='data:,hello'>Get</a>"))
+	}))
+	t.Cleanup(page.Close)
+	return json.RawMessage(`{"name":"shop","version":"1.0","edges":[],"nodes":[{"id":"ui","type":"browser",
+		"display_name":"Shop","data":{"steps":[{"goto":"` + page.URL + `"},{"click":{"text":"Get"},"downloads":"a"}]},
+		"assertions":[],"outputs":[]}]}`)
+}
+
 // stopDuring runs a runner with one job until busy is closed, stops it, and returns how long the
 // end took.
 func stopDuring(
@@ -183,6 +216,24 @@ func TestStoppingRunnerGivesUpAVideoToReportTheRun(t *testing.T) {
 	defer controlPlane.mu.Unlock()
 	assert.Equal(t, []string{"video ui", "node.completed ui", "complete completed"}, controlPlane.calls)
 	assert.Equal(t, map[string]any{"omitted": "unavailable"}, controlPlane.node["video"])
+}
+
+// Neither must a download.
+func TestStoppingRunnerGivesUpADownloadToReportTheRun(t *testing.T) {
+	browsers, held := testBrowsers(t), make(chan struct{})
+	uploading := make(chan struct{})
+	controlPlane := &videoControlPlane{video: func(http.ResponseWriter, *http.Request) {
+		close(uploading)
+		<-held
+	}}
+	defer close(held)
+	job := filmedJob(t)
+	job.FlowDefinition = downloadingFlow(t)
+	took := stopDuring(t, browsers, controlPlane, job, uploading)
+	assert.Less(t, took, 5*time.Second)
+	controlPlane.mu.Lock()
+	defer controlPlane.mu.Unlock()
+	assert.Equal(t, []string{"download ui 1 hello", "node.completed ui", "complete completed"}, controlPlane.calls)
 }
 
 // Neither must a conversion, which takes up to two minutes. The grace period is shorter.

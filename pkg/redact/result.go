@@ -202,7 +202,7 @@ var browserLists = map[string][]string{
 	"screenshots": {stepField, "content_type", "width", "height", "data", "omitted"},
 	"pages":       {stepField},
 	"dialogs":     {stepField, "type", "answer"},
-	"downloads":   {stepField, "bytes"},
+	"downloads":   {stepField, "bytes", "kept", "omitted"},
 	"page_errors": {stepField, "times", "line", "column"},
 }
 
@@ -251,7 +251,7 @@ func (set *secretSet) maskDownloadNames(fields map[string]any) {
 		return
 	}
 	downloads := objects(fields["downloads"])
-	if len(downloads) == 0 || set.forms == nil {
+	if len(downloads) == 0 {
 		return
 	}
 	forms := slices.Clone(set.forms.list)

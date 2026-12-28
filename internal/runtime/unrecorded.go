@@ -16,6 +16,8 @@ import (
 type BrowserFiles struct {
 	Videos    node.BrowserVideos
 	Downloads node.BrowserDownloads
+	// Store gets the downloads when Downloads is nil.
+	Store node.BrowserDownloadStore
 }
 
 // RunUnrecorded is RunOne for the Job of an unrecorded run. The control plane

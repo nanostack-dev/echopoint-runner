@@ -43,9 +43,10 @@ Two gates keep a browser off every other runner, as for the [bash node](bash-nod
 | `fail_on_page_errors` | Fails a step when a page has an error that no script has caught: `true`, or `{allow: [...]}` with at most 100 errors that are expected. Off by default. See [Errors of the page](#errors-of-the-page). |
 | `overlays` | What can come over the page at any time, such as a cookie banner, and what to click then. At most 20. |
 | `files` | Files for `upload` steps, at most 10, each `{filename, content, content_type, encoding}` with at most 1 MiB of `content`. `encoding` is `text` (default, a template) or `base64`. |
+| `keep_downloads` | Which of the files that the pages download stay with the run: `without_secrets` (default), `all` or `none`. See [Downloads](#downloads). |
 | `timeout_ms` | Limit of all steps. Default 120000, allowed 1 to 600000. |
 
-Except `files`, the fields have the names, the forms and the rules of the keys at the [top of a step file](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md#top-of-the-file). A step file has three more, which the node does not take: `name` (the node has a display name), `inputs` (the flow declares them) and `browser` (there is only Chromium).
+Except `files` and `keep_downloads`, the fields have the names, the forms and the rules of the keys at the [top of a step file](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md#top-of-the-file). A step file has three more, which the node does not take: `name` (the node has a display name), `inputs` (the flow declares them) and `browser` (there is only Chromium).
 
 Texts of steps, mocks, overlays, `http_credentials` and the errors to allow are templates. `{{name}}` is a value of the flow, resolved once before the first step; `{{steps.name}}` is a value that an earlier `read` step saved, so a node with the ID `steps` cannot be referenced here. A name without a value fails the node before the first step.
 
@@ -83,7 +84,7 @@ The result also has:
 - `screenshots`: at most 8, from at most 7 `screenshot` steps and one named `failure` when a step fails. They are JPEG, at most 256 KiB each and 1 MiB together. One that stays larger is reported with `omitted: "too_large"` and no data, never cut. The picture of the failure is never left out for its size: it may take the whole 1 MiB, and is made smaller until it fits. With `device`, a picture that is too large gets half its size first, because a phone has up to nine pixels where a page without `device` has one. `omitted: "may_show_secret"` is explained under [Secrecy](#secrecy).
 - `video`: the size and length of the [video](#video), or why there is none.
 - `page_errors`: the [errors of the pages](#errors-of-the-page) that failed a step.
-- `pages` that opened, `dialogs` that no step expected, `downloads` (name, address and size; see [Downloads](#downloads) for the content), and `browser_version`.
+- `pages` that opened, `dialogs` that no step expected, `downloads` (name, address, size, and whether the content is [kept](#downloads)), and `browser_version`.
 
 A failed node keeps its outputs, so an always-run node can read them.
 
@@ -118,7 +119,27 @@ The node fails with `BROWSER_PAGE_ERROR`, and the result lists the errors. `step
 
 A click with `downloads: <name>` waits for the file that it starts. The result has the name that the page proposed, the address and the size. A file over 64 MiB fails the step, and so do files of one node over 256 MiB together. A download that no step declares is refused, with a warning.
 
-The content is dropped, unless a library caller gives a place for it: a [`node.BrowserDownloads`](../../pkg/node/browser_download.go) with `runner.WithBrowserDownloads`, or `jobrunner.Config.Downloads` for an [unrecorded job](unrecorded-jobs.md). The self-hosted runtime and a Cloud worker give none, so nothing of a file leaves the runner.
+The runner uploads the content to Echopoint when the steps have ended, also when one failed, and before the event of the node: `PUT /runner/jobs/{id}/nodes/{nodeId}/downloads/{step}`. The entry in `downloads` then has `kept: true`. Otherwise `omitted` says why nobody can open the file; the run does not fail for it:
+
+| `omitted` | Why |
+| --- | --- |
+| `may_show_secret` | The run knows a secret, and the file has it or cannot be searched for it. See below. |
+| `too_large` | The file has more than 50 MiB. |
+| `too_many` | The node downloaded 8 files before this one. |
+| `over_limit` | Echopoint answered 413: the file is larger than the license allows. |
+| `off` | The node has `keep_downloads: none`. |
+| `unavailable` | The upload did not work, as for a [video](#video), or the files of the node took more than 2 minutes. After the first such file, the node does not try the others. |
+| `failed` | Anything else, such as a full disk. The log of the runner has the cause. |
+
+`keep_downloads` says which files stay:
+
+- `without_secrets`, the default. A file is given to others as it is, so nothing can be masked in it. In a run that knows a secret, a plain text file is searched for it, in the forms that masking by value finds. A file that is not plain text (a picture, a PDF, a ZIP file, UTF-16), and every file of a run with a secret that is known by name only, has `may_show_secret`. The search comes after the last step, so it knows a secret that a later step read. A secret in another encoding, such as Base64, is not found.
+- `all` keeps the files of a run with secrets too. Everybody who can open the run can then read them. A [sealed](secret-redaction.md#learned-values) report still has no list of downloads, and no file is sent.
+- `none` keeps no file.
+
+Until the steps have ended, a file is on the disk of the runner without a name, at most 50 MiB for each of 8 files.
+
+A library caller can take the content during the step instead: a [`node.BrowserDownloads`](../../pkg/node/browser_download.go) with `runner.WithBrowserDownloads`, or `jobrunner.Config.Downloads` for an [unrecorded job](unrecorded-jobs.md). Nothing is uploaded then, `keep_downloads` has no effect, and the result has neither `kept` nor `omitted`.
 
 - The place gets the node, the number of the step and the content, not the name: the page chose the name, and it can hold a secret that the run learns only later. The masked result has it, under the same step. A name that has a secret in the form of a file name, such as `a_b` for `a:b`, is masked as a whole.
 - A place that fails, such as with a full disk, changes neither the step nor its result.

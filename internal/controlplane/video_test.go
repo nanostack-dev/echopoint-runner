@@ -265,3 +265,36 @@ func TestSaveNodeVideo_ASilentServer(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveNodeDownload(t *testing.T) {
+	for name, content := range map[string][]byte{"a file": []byte("id\n1\n"), "an empty file": {}} {
+		t.Run(name, func(t *testing.T) {
+			state := &videoServer{want: content}
+			state.answers = append(state.answers, state.take(http.StatusBadGateway, "bad gateway"),
+				state.take(http.StatusNoContent, ""))
+			server := httptest.NewServer(state)
+			t.Cleanup(server.Close)
+			client := byJobToken(server.URL)
+			controlplane.SetVideoLimits(client, 20*time.Second, time.Second, nil)
+			jobID := uuid.New()
+			require.NoError(t, client.SaveNodeDownload(t.Context(), jobID, "runner-1", uuid.New(), "check out/1", 12,
+				node.BrowserDownloadFile{Size: int64(len(content)), Content: bytes.NewReader(content)}))
+			require.Len(t, state.received, 2)
+			got := state.received[1]
+			assert.Equal(t, http.MethodPut, got.method)
+			assert.Equal(t, "/runner/jobs/"+jobID.String()+"/nodes/check%20out%2F1/downloads/12", got.path)
+			assert.Equal(t, "application/octet-stream", got.header.Get("Content-Type"))
+			assert.Equal(t, int64(len(content)), got.length)
+			assert.True(t, got.complete)
+		})
+	}
+}
+
+func TestSaveNodeDownload_OverTheLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(refuse(http.StatusRequestEntityTooLarge, "")))
+	t.Cleanup(server.Close)
+	err := byAPIKey(server.URL).SaveNodeDownload(t.Context(), uuid.New(), "runner-1", uuid.New(), "ui", 1,
+		node.BrowserDownloadFile{Size: 1, Content: bytes.NewReader([]byte("x"))})
+	require.ErrorIs(t, err, node.ErrBrowserDownloadOverLimit)
+	require.NotErrorIs(t, err, node.ErrBrowserVideoOverLimit)
+}

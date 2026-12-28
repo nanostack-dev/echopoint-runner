@@ -234,7 +234,7 @@ func (r *Redactor) Seal(nodeID string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	sealed := secretSet{}
+	sealed := *newSecretSet(nil, nil, nil, nil)
 	if r.current != nil {
 		sealed = *r.current
 	}
@@ -420,7 +420,7 @@ func (r *Redactor) Text(s string) string {
 }
 
 func (set *secretSet) text(s string) string {
-	if set == nil || set.forms == nil {
+	if set == nil {
 		return s
 	}
 	return set.forms.mask(s)

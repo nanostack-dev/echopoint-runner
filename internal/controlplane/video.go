@@ -18,7 +18,7 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
-// videoLimits bound the upload of one video. The run waits for it, and a video is worth less than
+// videoLimits bound the upload of one video or download. The run waits for it, and it is worth less than
 // the end of the run.
 type videoLimits struct {
 	// budget is for all attempts together. 10 MiB take 84 s at 1 Mbit/s.
@@ -57,18 +57,50 @@ func newVideoClient(limits videoLimits) *http.Client {
 func (c *Client) SaveNodeVideo(
 	ctx context.Context, jobID uuid.UUID, runnerID string, bootID uuid.UUID, nodeID string, video node.BrowserVideoFile,
 ) error {
+	return c.putNodeFile(ctx, "save_video", nodePath(jobID, nodeID)+"/video", runnerID, bootID, nodeFile{
+		contentType: video.ContentType, size: video.Size, content: video.Content,
+		overLimit: node.ErrBrowserVideoOverLimit,
+	})
+}
+
+// SaveNodeDownload uploads the file that a step of a node downloaded, as SaveNodeVideo does. An
+// answer of 413 matches node.ErrBrowserDownloadOverLimit.
+func (c *Client) SaveNodeDownload(
+	ctx context.Context, jobID uuid.UUID, runnerID string, bootID uuid.UUID, nodeID string, step int,
+	file node.BrowserDownloadFile,
+) error {
+	path := fmt.Sprintf("%s/downloads/%d", nodePath(jobID, nodeID), step)
+	return c.putNodeFile(ctx, "save_download", path, runnerID, bootID, nodeFile{
+		contentType: "application/octet-stream", size: file.Size, content: file.Content,
+		overLimit: node.ErrBrowserDownloadOverLimit,
+	})
+}
+
+func nodePath(jobID uuid.UUID, nodeID string) string {
+	return fmt.Sprintf("/runner/jobs/%s/nodes/%s", jobID, url.PathEscape(nodeID))
+}
+
+type nodeFile struct {
+	contentType string
+	size        int64
+	content     io.ReaderAt
+	overLimit   error // for an answer of 413
+}
+
+func (c *Client) putNodeFile(
+	ctx context.Context, operation, path, runnerID string, bootID uuid.UUID, file nodeFile,
+) error {
 	ctx, cancel := context.WithTimeout(ctx, c.videoLimits.budget)
 	defer cancel()
 	// The other calls name the runner in their JSON.
-	target := fmt.Sprintf("%s/runner/jobs/%s/nodes/%s/video?%s", c.baseURL, jobID, url.PathEscape(nodeID),
-		url.Values{"runner_id": {runnerID}, "boot_id": {bootID.String()}}.Encode())
+	target := c.baseURL + path + "?" + url.Values{"runner_id": {runnerID}, "boot_id": {bootID.String()}}.Encode()
 	for attempt := 1; ; attempt++ {
-		err := c.putVideo(ctx, target, video)
-		if err == nil || attempt == c.videoLimits.attempts || !isWorthAnotherVideo(err) {
+		err := c.tryNodeFile(ctx, target, file)
+		if err == nil || attempt == c.videoLimits.attempts || !isWorthAnotherUpload(err) {
 			return err
 		}
 		wait := c.videoLimits.backoff.delay(attempt)
-		log.Warn().Err(err).Str("operation", "save_video").Int("attempt", attempt).Dur("retry_in", wait).
+		log.Warn().Err(err).Str("operation", operation).Int("attempt", attempt).Dur("retry_in", wait).
 			Msg("runner control-plane request failed, retrying")
 		timer := time.NewTimer(wait)
 		select {
@@ -80,10 +112,10 @@ func (c *Client) SaveNodeVideo(
 	}
 }
 
-func (c *Client) putVideo(ctx context.Context, target string, video node.BrowserVideoFile) error {
+func (c *Client) tryNodeFile(ctx context.Context, target string, file nodeFile) error {
 	// The transport can still read the body of an attempt that is over, so each one has its own.
 	body := func() (io.ReadCloser, error) {
-		return io.NopCloser(io.NewSectionReader(video.Content, 0, video.Size)), nil
+		return io.NopCloser(io.NewSectionReader(file.content, 0, file.size)), nil
 	}
 	content, _ := body()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, content)
@@ -91,9 +123,12 @@ func (c *Client) putVideo(ctx context.Context, target string, video node.Browser
 		return fmt.Errorf("build request: %w", err)
 	}
 	req.Header = c.headers.Clone()
-	req.Header.Set("Content-Type", video.ContentType)
+	req.Header.Set("Content-Type", file.contentType)
 	spi.TraceContextFromContext(ctx).SetHeaders(req.Header)
-	req.ContentLength, req.GetBody = video.Size, body
+	req.ContentLength, req.GetBody = file.size, body
+	if file.size == 0 { // With a body, 0 would mean a size that is not known.
+		req.Body, req.GetBody = http.NoBody, nil
+	}
 
 	resp, err := c.videoClient.Do(req)
 	if err != nil {
@@ -107,16 +142,16 @@ func (c *Client) putVideo(ctx context.Context, target string, video node.Browser
 	case err != nil:
 		return fmt.Errorf("read response body: %w", err)
 	case resp.StatusCode == http.StatusRequestEntityTooLarge:
-		return fmt.Errorf("%w: %w", node.ErrBrowserVideoOverLimit, readAPIError(resp.StatusCode, answer))
+		return fmt.Errorf("%w: %w", file.overLimit, readAPIError(resp.StatusCode, answer))
 	}
 	return readAPIError(resp.StatusCode, answer)
 }
 
 const maxVideoAnswerBytes = 64 << 10
 
-// isWorthAnotherVideo is IsTransient without a server that was silent for too long, and without
+// isWorthAnotherUpload is IsTransient without a server that was silent for too long, and without
 // one that says itself that it has no store.
-func isWorthAnotherVideo(err error) bool {
+func isWorthAnotherUpload(err error) bool {
 	if failed, ok := errors.AsType[net.Error](err); ok && failed.Timeout() {
 		return false
 	}

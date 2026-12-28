@@ -2,6 +2,7 @@ package redact
 
 import (
 	"context"
+	"io"
 	"strings"
 
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
@@ -92,6 +93,16 @@ func HasSecrets(ctx context.Context) bool {
 	return set != nil && len(set.secrets)+len(set.withheld)+len(set.sealed) > 0
 }
 
+// MayHold reports whether a file of node nodeID can hold a secret that the Redactor ctx carries.
+// See Redactor.MayHold.
+func MayHold(ctx context.Context, nodeID string, content io.Reader) (bool, error) {
+	r, ok := ctx.Value(learnerKey{}).(*Redactor)
+	if !ok {
+		return false, nil
+	}
+	return r.MayHold(nodeID, content)
+}
+
 // ErrorMessage returns spi.SafeErrorMessage(err) masked by the Redactor ctx
 // carries, for a log line. A UserError message can quote a value a node
 // compared, such as an assertion's actual value, and logs are written outside
@@ -116,7 +127,7 @@ func SafeCut(ctx context.Context, s string, n int) int {
 	if !ok {
 		return n
 	}
-	if set := r.load(); set != nil && set.forms != nil {
+	if set := r.load(); set != nil {
 		return set.forms.safeCut(s, n)
 	}
 	return n
@@ -132,7 +143,7 @@ func HideCut(ctx context.Context, s string) string {
 	if !ok || !strings.Contains(s, Ellipsis) {
 		return s
 	}
-	if set := r.load(); set != nil && set.forms != nil {
+	if set := r.load(); set != nil {
 		return set.forms.hideCut(s)
 	}
 	return s

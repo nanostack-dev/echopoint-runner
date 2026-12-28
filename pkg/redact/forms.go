@@ -135,6 +135,23 @@ func (f *writtenForms) mask(text string) string {
 	return masked.String()
 }
 
+// in reports whether text holds a secret.
+func (f *writtenForms) in(text string) bool {
+	for range f.spans(text) {
+		return true
+	}
+	return false
+}
+
+// longest returns the length of the longest form, without the escapes of a URL.
+func (f *writtenForms) longest() int {
+	longest := 0
+	for _, form := range f.list {
+		longest = max(longest, len(form))
+	}
+	return longest
+}
+
 // spans yields where secrets start and end in text, in order and without overlap.
 func (f *writtenForms) spans(text string) iter.Seq2[int, int] {
 	return func(yield func(int, int) bool) {
