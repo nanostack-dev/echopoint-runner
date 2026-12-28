@@ -93,6 +93,7 @@ off, passes either way.
 | `POST /runner/jobs/heartbeat` | Renew the leases of every active Job | none: it covers several Jobs |
 | `POST /runner/jobs/{id}/events` | Send progress events | the Job's |
 | `PUT /runner/jobs/{id}/nodes/{nodeId}/video` | Upload the [video](browser-node.md#video) of a browser node, before the event of the node | the Job's |
+| `PUT /runner/jobs/{id}/nodes/{nodeId}/downloads/{step}` | Upload a file that a page [downloaded](browser-node.md#downloads), before the event of the node | the Job's |
 | `POST /runner/jobs/{id}/complete` | Report the final status and result | the Job's |
 | `POST /runner/jobs/{id}/discard` | End the Job of an [unrecorded run](unrecorded-jobs.md), in place of events, video and complete | the Job's |
 | `GET {webhook.requests_url}` | Webhook wait reads captured requests with `X-Job-Token` | the Job's |

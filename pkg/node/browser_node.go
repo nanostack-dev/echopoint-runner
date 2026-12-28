@@ -214,7 +214,7 @@ type BrowserExecutionResult struct {
 	Screenshots    []BrowserScreenshot `json:"screenshots,omitempty"`
 	Pages          []steps.OpenedPage  `json:"pages,omitempty"`
 	Dialogs        []steps.Dialog      `json:"dialogs,omitempty"`
-	Downloads      []steps.Download    `json:"downloads,omitempty"`
+	Downloads      []BrowserDownload   `json:"downloads,omitempty"`
 	// PageErrors are those that failed a step, with fail_on_page_errors.
 	PageErrors []steps.PageError `json:"page_errors,omitempty"`
 	// Video is nil when the node asks for none, and when no step ran.
@@ -249,14 +249,17 @@ func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	log.Debug().Str("nodeID", n.GetID()).Msg("Starting browser node execution")
 	film := n.newFilm(ctx.Context(), host)
 	defer film.remove()
-	result, failure := n.run(ctx, host, values, film)
-	// The browser is gone, and its place is free while the video is on its way.
+	shelf := n.newDownloadShelf(ctx.Context())
+	defer shelf.remove()
+	result, failure := n.run(ctx, host, values, film, shelf)
+	// The browser is gone, and its place is free while the files are on their way.
 	release()
 	if result == nil {
 		return n.errorResult(ctx.Inputs, failure, startedAt), failure
 	}
 	result.DurationMs = (time.Since(startedAt) - film.waited()).Milliseconds()
 	result.Video = film.send(ctx.Context())
+	shelf.send(ctx.Context(), result.Downloads)
 	if result.Outputs != nil {
 		result.Outputs[browserOutputDurationMs] = result.DurationMs
 	}
@@ -306,7 +309,7 @@ func (n *BrowserNode) ready(ctx spi.ExecutionContext, values *browserValues) (*B
 // run executes the steps in a browser of its own. The result is nil when no
 // step could start.
 func (n *BrowserNode) run(
-	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues, film *browserFilm,
+	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues, film *browserFilm, shelf *downloadShelf,
 ) (*BrowserExecutionResult, *spi.UserError) {
 	browser, err := host.launch(ctx.Context())
 	if err != nil {
@@ -346,7 +349,7 @@ func (n *BrowserNode) run(
 		},
 		Resolve:             values.resolve,
 		OpenFile:            func(name string) (saltimbanque.File, error) { return values.file(n.Data.Files[name]) },
-		OnDownload:          n.downloadSaver(ctx.Context()),
+		OnDownload:          n.downloadSaver(ctx.Context(), shelf),
 		ScreenshotOnFailure: true,
 		MaxScreenshots:      maxBrowserScreenshots,
 		MaxScreenshotBytes:  maxBrowserScreenshotsPNG,
@@ -389,14 +392,23 @@ func (n *BrowserNode) result(
 	}
 	pictures := browserScreenshots(report.Screenshots, n.firstSafePicture(report.Steps), n.Data.Device != "")
 	return &BrowserExecutionResult{
-		NodeID: n.GetID(), DisplayName: n.GetDisplayName(), NodeType: spi.KindBrowser,
-		Inputs: ctx.Inputs, ExecutedAt: time.Now(),
+		NodeID:      n.GetID(),
+		DisplayName: n.GetDisplayName(),
+		NodeType:    spi.KindBrowser,
+		Inputs:      ctx.Inputs,
+		ExecutedAt:  time.Now(),
 		Outputs: map[string]any{
 			browserOutputValues: saved, browserOutputFinalURL: address, browserOutputTitle: title,
 		},
-		FinalURL: address, Title: title, BrowserVersion: version, Steps: report.Steps,
-		Screenshots: pictures, Pages: report.Pages, Dialogs: report.Dialogs, Downloads: report.Downloads,
-		PageErrors: report.PageErrors,
+		FinalURL:       address,
+		Title:          title,
+		BrowserVersion: version,
+		Steps:          report.Steps,
+		Screenshots:    pictures,
+		Pages:          report.Pages,
+		Dialogs:        report.Dialogs,
+		Downloads:      browserDownloads(report.Downloads),
+		PageErrors:     report.PageErrors,
 	}, failure
 }
 

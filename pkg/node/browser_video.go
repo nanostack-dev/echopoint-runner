@@ -248,11 +248,7 @@ func (f *browserFilm) remove() {
 	if f == nil || f.file == nil {
 		return
 	}
-	err := f.file.Close()
-	if removeErr := os.Remove(f.file.Name()); !errors.Is(removeErr, os.ErrNotExist) {
-		err = errors.Join(err, removeErr)
-	}
-	if err != nil {
+	if err := removeTemporary(f.file); err != nil {
 		log.Warn().Err(err).Str("nodeID", f.nodeID).Msg("the temporary file of a video was not removed")
 	}
 }

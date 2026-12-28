@@ -1250,6 +1250,9 @@ type BrowserNodeData struct {
 	// HttpCredentials Login for a site that asks for one before it shows a page.
 	HttpCredentials *BrowserHttpCredentials `json:"http_credentials,omitempty"`
 
+	// KeepDownloads Which of the files that the pages download stay with the run: without_secrets, all or none.
+	KeepDownloads *string `json:"keep_downloads,omitempty"`
+
 	// Locale Language of the browser, such as fr-CA.
 	Locale *string `json:"locale,omitempty"`
 

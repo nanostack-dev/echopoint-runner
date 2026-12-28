@@ -40,7 +40,7 @@ var browserPermissions = []string{
 
 // BrowserData is a list of steps in a browser, in the format of saltimbanque
 // (https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md). Every field but
-// Files has the name and the form of a key of a step file. Left out are name (the node has
+// Files and KeepDownloads has the name and the form of a key of a step file. Left out are name (the node has
 // a display name), inputs (the flow declares them) and browser (there is only Chromium).
 type BrowserData struct {
 	BaseURL         string                 `json:"base_url,omitempty"`
@@ -60,8 +60,11 @@ type BrowserData struct {
 	// FailOnPageErrors is true or its settings in a flow. Nil ignores the errors of pages.
 	FailOnPageErrors *steps.FailOnPageErrors `json:"fail_on_page_errors,omitempty"`
 
-	Files     map[string]BrowserFile `json:"files,omitempty"`
-	TimeoutMs int                    `json:"timeout_ms,omitempty"`
+	Files map[string]BrowserFile `json:"files,omitempty"`
+	// KeepDownloads says which of the files that the pages download stay with the run:
+	// without_secrets (the default), all or none.
+	KeepDownloads string `json:"keep_downloads,omitempty"`
+	TimeoutMs     int    `json:"timeout_ms,omitempty"`
 }
 
 // UnmarshalJSON reads the settings that are objects or lists with the reader of
@@ -136,6 +139,13 @@ func (d BrowserData) validateSettings() error {
 		if !slices.Contains(browserPermissions, name) {
 			return fmt.Errorf("permission %q is not one of %s", name, strings.Join(browserPermissions, ", "))
 		}
+	}
+	if d.KeepDownloads != "" && !slices.Contains(keepDownloadsValues, d.KeepDownloads) {
+		return fmt.Errorf(
+			"keep_downloads %q is not one of %s",
+			d.KeepDownloads,
+			strings.Join(keepDownloadsValues, ", "),
+		)
 	}
 	// Without a position of the flow, the browser would look for the real one.
 	if slices.Contains(d.Permissions, "geolocation") && d.Geolocation == nil {

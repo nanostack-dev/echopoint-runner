@@ -50,6 +50,8 @@ type Options struct {
 	// BrowserDownloads is where the files that its browser nodes download go. Nil, their content
 	// is dropped.
 	BrowserDownloads node.BrowserDownloads
+	// BrowserDownloadStore keeps the files that the pages download for others to read. Nil keeps none.
+	BrowserDownloadStore node.BrowserDownloadStore
 	// HTTPCallObserver receives every outbound HTTP call of the run.
 	HTTPCallObserver httpcall.Observer
 }
@@ -153,6 +155,12 @@ func WithBrowserDownloads(place node.BrowserDownloads) Option {
 	return func(o *Options) { o.BrowserDownloads = place }
 }
 
+// WithBrowserDownloadStore gives the run's `browser` nodes a store where others can read the files
+// that their pages download. The result says which ones it has, and why it has not the others.
+func WithBrowserDownloadStore(store node.BrowserDownloadStore) Option {
+	return func(o *Options) { o.BrowserDownloadStore = store }
+}
+
 // WithHTTPCallObserver reports every outbound HTTP call the run's nodes send
 // (redirects, retries and nested flows included) to observer when the call
 // finishes. A Cloud worker logs them so the targets of a run can be audited.
@@ -200,6 +208,7 @@ func Run(flowDef flow.Flow, inputs map[string]any, opts ...Option) (*spi.FlowExe
 	ctx = node.WithBrowsers(ctx, options.Browsers)
 	ctx = node.WithBrowserVideos(ctx, options.BrowserVideos)
 	ctx = node.WithBrowserDownloads(ctx, options.BrowserDownloads)
+	ctx = node.WithBrowserDownloadStore(ctx, options.BrowserDownloadStore)
 	if observer := options.HTTPCallObserver; observer != nil {
 		ctx = httpcall.WithObserver(ctx, func(call httpcall.Event) {
 			// A host or path template can hold a secret value, as in a result.

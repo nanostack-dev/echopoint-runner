@@ -296,13 +296,14 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 	reporter := newJobEventReporter(r.client, active.job, r.config.RunnerID, r.bootID, r.config.RequestTimeout)
 	defer reporter.Close()
 
-	result, execErr := r.runFlow(ctx, active.job, reporter, BrowserFiles{Videos: jobVideos{
+	files := jobFiles{
 		client:   r.client,
 		jobID:    active.job.JobID,
 		runnerID: r.config.RunnerID,
 		bootID:   r.bootID,
 		open:     r.videosOpen,
-	}})
+	}
+	result, execErr := r.runFlow(ctx, active.job, reporter, BrowserFiles{Videos: files, Store: files})
 	if execErr != nil {
 		errorMsg, errorCode := failureOf(result, execErr)
 		flushBeforeCompletion(active, reporter, "failed to flush runner progress before failed completion")
@@ -378,6 +379,7 @@ func (r *Runtime) runFlow(
 		runner.WithBrowsers(r.browsers),
 		runner.WithBrowserVideos(files.Videos),
 		runner.WithBrowserDownloads(files.Downloads),
+		runner.WithBrowserDownloadStore(files.Store),
 		runner.WithHTTPCallObserver(callLogger(r.config.OrganizationID, job)),
 	)
 }
