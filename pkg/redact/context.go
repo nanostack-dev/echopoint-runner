@@ -35,6 +35,14 @@ func LearnSecret(ctx context.Context, texts ...string) {
 	}
 }
 
+// LearnDocument masks a whole text by value in the Redactor ctx carries, and keeps it from
+// Watch. See Redactor.LearnDocument.
+func LearnDocument(ctx context.Context, text string) {
+	if r, ok := ctx.Value(learnerKey{}).(*Redactor); ok {
+		r.LearnDocument(text)
+	}
+}
+
 // Withhold masks an output by name in the Redactor ctx carries.
 func Withhold(ctx context.Context, nodeID, name string) {
 	if r, ok := ctx.Value(learnerKey{}).(*Redactor); ok {

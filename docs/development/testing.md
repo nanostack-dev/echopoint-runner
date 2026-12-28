@@ -62,7 +62,7 @@ docker run --rm --init -v "$PWD/dist:/dist" --entrypoint /dist/node.test \
   -e SALTIMBANQUE_CHROMIUM=/usr/local/bin/chrome-headless-shell runner-browser -test.run BrowserVideo -test.v
 ```
 
-The contract test validates a claim with `browser_node`, `browser_page_settings`, `browser_video` and `browser_page_errors` declared too, so it fails until the prod API serves those `RunnerCapability` values.
+The contract test validates a claim with `browser_node`, `browser_page_settings`, `browser_video`, `browser_page_errors` and `browser_session` declared too, so it fails until the prod API serves those `RunnerCapability` values.
 
 ## Database nodes
 

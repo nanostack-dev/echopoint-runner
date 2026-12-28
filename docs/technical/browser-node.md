@@ -8,7 +8,7 @@ A `browser` node (`spi.KindBrowser`, [`pkg/node/browser_node.go`](../../pkg/node
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ECHOPOINT_BROWSER_ENABLED` | `false` | Runs browser nodes and declares the capabilities `browser_node`, `browser_page_settings`, `browser_video` and `browser_page_errors` on every claim. |
+| `ECHOPOINT_BROWSER_ENABLED` | `false` | Runs browser nodes and declares the capabilities `browser_node`, `browser_page_settings`, `browser_video`, `browser_page_errors` and `browser_session` on every claim. |
 | `ECHOPOINT_BROWSER_PATH` | empty | The Chromium to start. Empty takes `SALTIMBANQUE_CHROMIUM`, then the build that `saltimbanque install` downloaded, then an installed Chromium or Chrome. |
 | `ECHOPOINT_BROWSER_MAX_CONCURRENT` | `2` | Browsers at once. More browser nodes wait for a free place. |
 | `ECHOPOINT_BROWSER_NETWORK` | `private` | `private`: pages may open private and loopback addresses, as request nodes do. `public`: only the public internet. |
@@ -44,9 +44,11 @@ Two gates keep a browser off every other runner, as for the [bash node](bash-nod
 | `overlays` | What can come over the page at any time, such as a cookie banner, and what to click then. At most 20. |
 | `files` | Files for `upload` steps, at most 10, each `{filename, content, content_type, encoding}` with at most 1 MiB of `content`. `encoding` is `text` (default, a template) or `base64`. |
 | `keep_downloads` | Which of the files that the pages download stay with the run: `without_secrets` (default), `all` or `none`. See [Downloads](#downloads). |
+| `keep_session` | `true` publishes the secret output `session` when all steps have passed. See [Session](#session). |
+| `session` | The session of an earlier browser node, as one reference: `{{sign-in.session}}`. The browser starts with it, signed in. |
 | `timeout_ms` | Limit of all steps. Default 120000, allowed 1 to 600000. |
 
-Except `files` and `keep_downloads`, the fields have the names, the forms and the rules of the keys at the [top of a step file](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md#top-of-the-file). A step file has three more, which the node does not take: `name` (the node has a display name), `inputs` (the flow declares them) and `browser` (there is only Chromium).
+Except `files`, `keep_downloads`, `keep_session` and `session`, the fields have the names, the forms and the rules of the keys at the [top of a step file](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md#top-of-the-file). A step file has three more, which the node does not take: `name` (the node has a display name), `inputs` (the flow declares them) and `browser` (there is only Chromium).
 
 Texts of steps, mocks, overlays, `http_credentials` and the errors to allow are templates. `{{name}}` is a value of the flow, resolved once before the first step; `{{steps.name}}` is a value that an earlier `read` step saved, so a node with the ID `steps` cannot be referenced here. A name without a value fails the node before the first step.
 
@@ -55,6 +57,54 @@ An upload never reads a file of the runner's host: `files` in a step names an en
 `base_url`, `http_credentials`, `overlays`, `fail_on_page_errors` and all mocks have at most 4 MiB together once their names have values. In the `json` of a mock a value counts as JSON writes it, so a quote takes two bytes. A value that a step saves counts for nothing here, because nobody knows it before; saltimbanque limits each `mock` step to 4 MiB. The limits are there because the runner holds one copy of an answer for each request that waits for it: a page that asks 20,000 times at once for a mock of 256 KiB makes it take about 2 GB for some seconds.
 
 saltimbanque knows more permissions. The node refuses those that give a page something of the runner's machine: `camera`, `microphone`, `midi`, `midi-sysex`, `local-fonts`, `local-network-access` and the sensors.
+
+## Session
+
+Each browser node starts with an empty browser. A flow that opens several pages as one person signs in once and hands the session on:
+
+```yaml
+nodes:
+  sign-in:
+    browser:
+      base_url: https://shop.example
+      keep_session: true
+      steps:
+        - goto: /sign-in
+        - fill: textbox "Email"
+          value: ada@shop.example
+        - fill: textbox "Password"
+          value: "{{password}}"
+        - click: button "Sign in"
+        - expect: heading "Orders"
+    next: [orders, profile]
+  orders:
+    browser:
+      base_url: https://shop.example
+      session: "{{sign-in.session}}"
+      steps:
+        - goto: /orders
+```
+
+- **What it holds.** The cookies of every site, also those that no script can read, and the local storage of every site that a page of the node opened. It has no session storage and no IndexedDB: a site that keeps its sign-in there opens signed out.
+- **A copy.** Several nodes can start with one session, also at the same time. What a page changes later stays in its own browser. The server knows only one session, so a sign-out in one browser can end it for all.
+- **When.** The runner reads it when the last step ends, before it converts a video. End the steps with an `expect` of something that only a signed-in person sees. A failed node keeps none.
+- **Limit.** 1 MiB as JSON, or else the node fails with `BROWSER_VALUES_TOO_LARGE`.
+- **Only a reference.** `session` takes one reference and nothing else, so a session is never written in a flow. A flow that gets it from a function gives the output `secret: true`.
+
+### What it hides
+
+The whole session is a secret of the run, and so is each part of it that can be a token, because a page or an answer can show one alone:
+
+- each word of 16 characters or more in a cookie or an entry of local storage, also inside JSON and in a cookie that is URL-encoded;
+- each cookie of 6 characters or more that no script can read (`HttpOnly`).
+
+A shorter word is a setting, such as a theme, and to mask it would hide that word everywhere. An address without a query stays readable too. An ID or a time of 16 characters is masked, although it is no secret: the runner cannot tell.
+
+- **Pictures.** The node that keeps its session has none (`omitted: "may_show_secret"`): nobody knew the tokens when they were taken. So give the sign-in a node of its own. A node that starts with a session has pictures, with the tokens covered. A word of more than 4096 bytes is not searched for in the page.
+- **Videos.** The run knows a secret from the sign-in on, so there is none without `with_secrets`.
+- **More than 500 of them** are more than a run masks by value. Then the reports of the node that keeps the session and of those that start with it are [sealed](secret-redaction.md#learned-values): no steps and no pictures.
+
+The code is in [`browser_session.go`](../../pkg/node/browser_session.go).
 
 ## Execution
 
@@ -203,8 +253,8 @@ All are `spi.UserError`s.
 | `BROWSER_CRASHED` | The page or the browser crashed, most often for lack of memory. |
 | `BROWSER_START_FAILED` | Chromium did not start. |
 | `BROWSER_CANCELLED` | The run was cancelled. |
-| `BROWSER_VALUES_TOO_LARGE` | The `read` steps saved more than 1 MiB together. |
-| `BROWSER_INPUT_INVALID` | A value made a step or a page setting invalid, such as an address that is not http or https, an empty password, or a mock that is too large with it. |
+| `BROWSER_VALUES_TOO_LARGE` | The `read` steps saved more than 1 MiB together, or the session of `keep_session` is larger than 1 MiB. |
+| `BROWSER_INPUT_INVALID` | A value made a step or a page setting invalid, such as an address that is not http or https, an empty password, or a mock that is too large with it. Also a `session` that is not one. |
 | `NODE_INPUT_VALIDATION_FAILED` | A template names an input or output that has no value. |
 
 ## Secrecy
@@ -260,10 +310,14 @@ It brings `video`. A runner before it ignores the setting without a word, so Ech
 
 It brings `fail_on_page_errors` and the step `go`, with `back` and `forward`. A runner before it refuses `go`, but ignores the setting without a word, so a test would pass that has to fail. Echopoint therefore hands a job with the setting only to a claim that declares `browser_page_errors` too. A flow without them runs as before.
 
+## The session of a browser
+
+A runner before `keep_session` and `session` ignores both without a word, and the pages would open signed out. Echopoint hands a job with one of them only to a claim that declares `browser_session` too.
+
 ## Flow files
 
 The flow file writes the node as `browser:` ([flow files](flow-files.md#browser-steps)).
 
 ## Tests
 
-[`browser_host_test.go`](../../pkg/node/browser_host_test.go) covers the address policy, the tailnet and the limits of screenshots; [`browser_node_test.go`](../../pkg/node/browser_node_test.go) validation, a full run, failures, the limits of texts and values, the time limit and a cancel; [`browser_data_test.go`](../../pkg/node/browser_data_test.go) the page settings, a web app with mocks on a phone, and that a mock opens no way around the address policy; [`pkg/runner/browser_test.go`](../../pkg/runner/browser_test.go) that no secret is reported; [`browser_secrecy_test.go`](../../pkg/runner/browser_secrecy_test.go) and [`browser_settings_secrecy_test.go`](../../pkg/runner/browser_settings_secrecy_test.go) the rules under Secrecy, by the colors in the pictures; [`browser_page_errors_test.go`](../../pkg/node/browser_page_errors_test.go) the errors of pages, and `go`; [`browser_video_test.go`](../../pkg/node/browser_video_test.go) the video and each reason for none, [that of the runner package](../../pkg/runner/browser_video_test.go) parallel nodes, loops and masking, [`video_test.go`](../../internal/controlplane/video_test.go) the upload, and [that of the runtime](../../internal/runtime/browser_video_test.go) its order, a stop and a rejected lease; [`pkg/flowdsl/browser_test.go`](../../pkg/flowdsl/browser_test.go) the flow file.
+[`browser_session_test.go`](../../pkg/node/browser_session_test.go) covers a session that signs in other browsers, what the report masks, and what is refused. [`browser_host_test.go`](../../pkg/node/browser_host_test.go) covers the address policy, the tailnet and the limits of screenshots; [`browser_node_test.go`](../../pkg/node/browser_node_test.go) validation, a full run, failures, the limits of texts and values, the time limit and a cancel; [`browser_data_test.go`](../../pkg/node/browser_data_test.go) the page settings, a web app with mocks on a phone, and that a mock opens no way around the address policy; [`pkg/runner/browser_test.go`](../../pkg/runner/browser_test.go) that no secret is reported; [`browser_secrecy_test.go`](../../pkg/runner/browser_secrecy_test.go) and [`browser_settings_secrecy_test.go`](../../pkg/runner/browser_settings_secrecy_test.go) the rules under Secrecy, by the colors in the pictures; [`browser_page_errors_test.go`](../../pkg/node/browser_page_errors_test.go) the errors of pages, and `go`; [`browser_video_test.go`](../../pkg/node/browser_video_test.go) the video and each reason for none, [that of the runner package](../../pkg/runner/browser_video_test.go) parallel nodes, loops and masking, [`video_test.go`](../../internal/controlplane/video_test.go) the upload, and [that of the runtime](../../internal/runtime/browser_video_test.go) its order, a stop and a rejected lease; [`pkg/flowdsl/browser_test.go`](../../pkg/flowdsl/browser_test.go) the flow file.

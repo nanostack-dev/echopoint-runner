@@ -40,7 +40,7 @@ var browserPermissions = []string{
 
 // BrowserData is a list of steps in a browser, in the format of saltimbanque
 // (https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md). Every field but
-// Files and KeepDownloads has the name and the form of a key of a step file. Left out are name (the node has
+// Files, KeepDownloads, KeepSession and Session has the name and the form of a key of a step file. Left out are name (the node has
 // a display name), inputs (the flow declares them) and browser (there is only Chromium).
 type BrowserData struct {
 	BaseURL         string                 `json:"base_url,omitempty"`
@@ -64,7 +64,13 @@ type BrowserData struct {
 	// KeepDownloads says which of the files that the pages download stay with the run:
 	// without_secrets (the default), all or none.
 	KeepDownloads string `json:"keep_downloads,omitempty"`
-	TimeoutMs     int    `json:"timeout_ms,omitempty"`
+	// KeepSession publishes the secret output session: the cookies and the local storage that
+	// the browser has after the last step.
+	KeepSession bool `json:"keep_session,omitempty"`
+	// Session is a reference to that output of another node. The browser starts with it, so
+	// the person is still signed in.
+	Session   string `json:"session,omitempty"`
+	TimeoutMs int    `json:"timeout_ms,omitempty"`
 }
 
 // UnmarshalJSON reads the settings that are objects or lists with the reader of
@@ -146,6 +152,10 @@ func (d BrowserData) validateSettings() error {
 			d.KeepDownloads,
 			strings.Join(keepDownloadsValues, ", "),
 		)
+	}
+	// The message does not repeat it: it can be a real session.
+	if d.Session != "" && !browserSessionReference.MatchString(d.Session) {
+		return errors.New("session must be one reference, such as {{sign-in.session}}")
 	}
 	// Without a position of the flow, the browser would look for the real one.
 	if slices.Contains(d.Permissions, "geolocation") && d.Geolocation == nil {

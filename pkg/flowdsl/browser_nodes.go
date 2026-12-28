@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -28,6 +29,8 @@ const (
 	maxBrowserMocks = 50
 	// What keep_downloads can say, without_secrets when it is absent.
 	keepDownloadsKey = "keep_downloads"
+	keepSessionKey   = "keep_session"
+	sessionKey       = "session"
 	encodingText     = "text"
 	encodingBase64   = "base64"
 )
@@ -50,6 +53,8 @@ type browserSpec struct {
 	script        *steps.Script
 	files         []browserFile
 	keepDownloads string
+	keepSession   bool
+	session       string
 }
 
 type browserFile struct {
@@ -79,6 +84,7 @@ func (g *graph) parseBrowser(node *dslNode, body *yaml.Node) {
 				strings.Join(keepDownloadsValues, ", "))
 		}
 	}
+	g.browserSession(node, spec, m)
 	for key, instead := range map[string]string{
 		"name":   "write display on the node",
 		"inputs": "the flow declares its inputs",
@@ -93,7 +99,9 @@ func (g *graph) parseBrowser(node *dslNode, body *yaml.Node) {
 		g.add(Error, m.line, "node %q needs steps", node.id)
 		return
 	}
-	script, err := steps.ParseNode(g.source, withoutKeys(body, "files", keepDownloadsKey, "name", "inputs", "browser"))
+	script, err := steps.ParseNode(g.source, withoutKeys(
+		body, "files", keepDownloadsKey, keepSessionKey, sessionKey, "name", "inputs", "browser",
+	))
 	if err != nil {
 		var problems steps.Problems
 		if !errors.As(err, &problems) {
@@ -107,6 +115,26 @@ func (g *graph) parseBrowser(node *dslNode, body *yaml.Node) {
 	}
 	spec.script = script
 	g.checkBrowser(node, m)
+}
+
+// One reference and nothing else: a session signs somebody in, so it is never part of a file.
+var browserSessionReference = regexp.MustCompile(`^\{\{\s*[^{}\n]+?\s*\}\}$`)
+
+// browserSession reads the two settings that take a sign-in from one browser to another.
+func (g *graph) browserSession(node *dslNode, spec *browserSpec, m ymap) {
+	if keep := g.takeFlag(node, m, keepSessionKey); keep != nil {
+		spec.keepSession = *keep
+	}
+	if _, exists := m.val[sessionKey]; !exists {
+		return
+	}
+	line := m.keyLine(sessionKey)
+	spec.session = g.takeString(m, sessionKey)
+	// The message does not repeat it: it can be a real session.
+	if !browserSessionReference.MatchString(spec.session) {
+		g.add(Error, line, "browser node %q: session must be one reference to the session of a browser node with "+
+			"keep_session: true, such as {{sign-in.session}}", node.id)
+	}
 }
 
 // withoutKeys returns a copy of a mapping without some of its keys.
@@ -264,6 +292,9 @@ func browserTexts(n *dslNode) []string {
 			texts = append(texts, "{{"+name+"}}")
 		}
 	}
+	if n.browser.session != "" {
+		texts = append(texts, n.browser.session)
+	}
 	for _, file := range n.browser.files {
 		if file.isText() {
 			texts = append(texts, file.Content)
@@ -310,6 +341,12 @@ func lowerBrowser(n *dslNode) (wire.FlowNode, error) {
 	if n.browser.keepDownloads != "" {
 		data.KeepDownloads = &n.browser.keepDownloads
 	}
+	if n.browser.keepSession {
+		data.KeepSession = &n.browser.keepSession
+	}
+	if n.browser.session != "" {
+		data.Session = &n.browser.session
+	}
 	err = node.FromBrowserFlowNode(wire.BrowserFlowNode{
 		Id:          n.id,
 		Type:        wire.BrowserFlowNodeTypeBrowser,
@@ -330,7 +367,9 @@ func addBrowser(body *mapBuilder, node wire.FlowNode) error {
 	}
 	// The other stored fields have the names and shapes of a script.
 	files, keep := stored.Data.Files, stored.Data.KeepDownloads
+	keepSession, session := stored.Data.KeepSession, stored.Data.Session
 	stored.Data.Files, stored.Data.KeepDownloads = nil, nil
+	stored.Data.KeepSession, stored.Data.Session = nil, nil
 	encoded, err := json.Marshal(stored.Data)
 	if err != nil {
 		return err
@@ -350,6 +389,12 @@ func addBrowser(body *mapBuilder, node wire.FlowNode) error {
 	spec := &mapBuilder{node: document.Content[0]}
 	if keep != nil && *keep != "" {
 		spec.str(keepDownloadsKey, *keep)
+	}
+	if session != nil && *session != "" {
+		spec.str(sessionKey, *session)
+	}
+	if keepSession != nil && *keepSession {
+		spec.bool(keepSessionKey, true)
 	}
 	if files != nil && len(*files) > 0 {
 		spec.raw("files", browserFilesNode(*files))
@@ -377,3 +422,11 @@ func browserFilesNode(files map[string]wire.BrowserFile) *yaml.Node {
 
 // browserOutputs are the outputs every browser node publishes for references.
 var browserOutputs = []string{"values", "final_url", "title", "duration_ms"}
+
+// outputs are those that this node publishes. A nil spec is a node with a mistake.
+func (s *browserSpec) outputs() []string {
+	if s == nil || !s.keepSession {
+		return browserOutputs
+	}
+	return append(slices.Clone(browserOutputs), sessionKey)
+}

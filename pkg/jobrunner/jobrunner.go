@@ -49,8 +49,8 @@ type Config struct {
 	BashEnabled bool
 	// Browsers runs the Job's browser nodes in Chromium on this host. Nil by
 	// default; a caller that sets it declares CapabilityBrowserNode,
-	// CapabilityBrowserPageSettings, CapabilityBrowserVideo and
-	// CapabilityBrowserPageErrors on its claim.
+	// CapabilityBrowserPageSettings, CapabilityBrowserVideo,
+	// CapabilityBrowserPageErrors and CapabilityBrowserSession on its claim.
 	Browsers *node.BrowserHost
 	// Unrecorded runs the Job of a run that was launched with record false. The
 	// control plane gets heartbeats and, however the run ends, one discard. It gets

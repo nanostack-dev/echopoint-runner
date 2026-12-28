@@ -182,6 +182,9 @@ func (n *BrowserNode) InputSchema() []string {
 		references[name] = true
 	}
 	inference := &SchemaInference{}
+	for _, name := range inference.ExtractTemplateVariables(n.Data.Session) {
+		references[name] = true
+	}
 	for _, file := range n.Data.Files {
 		if file.Encoding != browserFileBase64 {
 			for _, name := range inference.ExtractTemplateVariables(file.Content) {
@@ -196,6 +199,9 @@ func (n *BrowserNode) InputSchema() []string {
 // OutputSchema lists the node's outputs, and the outputs the node declares.
 func (n *BrowserNode) OutputSchema() []string {
 	schema := []string{browserOutputValues, browserOutputFinalURL, browserOutputTitle, browserOutputDurationMs}
+	if n.Data.KeepSession {
+		schema = append(schema, browserOutputSession)
+	}
 	for _, output := range n.GetOutputs() {
 		schema = append(schema, output.Name)
 	}
@@ -233,7 +239,7 @@ func (r *BrowserExecutionResult) AssertionContext() extractors.ResponseContext {
 func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	startedAt := time.Now()
 	values := &browserValues{ctx: ctx, resolver: newStepResolver(ctx), known: map[string]string{}}
-	host, err := n.ready(ctx, values)
+	host, session, err := n.ready(ctx, values)
 	if err != nil {
 		return n.errorResult(ctx.Inputs, err, startedAt), err
 	}
@@ -251,7 +257,7 @@ func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 	defer film.remove()
 	shelf := n.newDownloadShelf(ctx.Context())
 	defer shelf.remove()
-	result, failure := n.run(ctx, host, values, film, shelf)
+	result, failure := n.run(ctx, host, values, session, film, shelf)
 	// The browser is gone, and its place is free while the files are on their way.
 	release()
 	if result == nil {
@@ -274,42 +280,49 @@ func (n *BrowserNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 }
 
 // ready checks everything that can fail before a browser starts.
-func (n *BrowserNode) ready(ctx spi.ExecutionContext, values *browserValues) (*BrowserHost, error) {
+func (n *BrowserNode) ready(
+	ctx spi.ExecutionContext, values *browserValues,
+) (*BrowserHost, *saltimbanque.StorageState, error) {
 	// First, because the report of a node that fails here has its inputs too.
 	values.learnLogin(n.Data.HTTPCredentials)
+	session, sessionErr := values.savedSession(n.GetID(), n.Data)
 	if clouddial.Job() {
-		return nil, spi.NewUserError(browserNeedsSelfHostedCode,
+		return nil, nil, spi.NewUserError(browserNeedsSelfHostedCode,
 			"a browser step runs only on a self-hosted runner", nil)
 	}
 	host := browsersOf(ctx.Context())
 	if host == nil {
-		return nil, spi.NewUserError(
+		return nil, nil, spi.NewUserError(
 			BrowserNotEnabledCode,
 			"this runner does not run browser steps; its operator enables them with ECHOPOINT_BROWSER_ENABLED=true",
 			nil,
 		)
 	}
 	if err := n.Validate(); err != nil {
-		return nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
+		return nil, nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
 	}
 	for _, name := range n.InputSchema() {
 		if _, exists := LookupPath(name, func(key string) (any, bool) {
 			value, found := ctx.Inputs[key]
 			return value, found
 		}); !exists {
-			return nil, spi.NewUserError(browserInputMissingCode, "missing required input: "+name, nil)
+			return nil, nil, spi.NewUserError(browserInputMissingCode, "missing required input: "+name, nil)
 		}
 	}
 	if err := values.checkFilledText(n.Data); err != nil {
-		return nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
+		return nil, nil, spi.NewUserError(browserInputInvalidCode, err.Error(), nil)
 	}
-	return host, nil
+	if sessionErr != nil {
+		return nil, nil, spi.NewUserError(browserInputInvalidCode, sessionErr.Error(), nil)
+	}
+	return host, session, nil
 }
 
 // run executes the steps in a browser of its own. The result is nil when no
 // step could start.
 func (n *BrowserNode) run(
-	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues, film *browserFilm, shelf *downloadShelf,
+	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues, session *saltimbanque.StorageState,
+	film *browserFilm, shelf *downloadShelf,
 ) (*BrowserExecutionResult, *spi.UserError) {
 	browser, err := host.launch(ctx.Context())
 	if err != nil {
@@ -325,6 +338,9 @@ func (n *BrowserNode) run(
 		script.TimeoutMS = defaultBrowserTimeoutMs
 	}
 	options := append(script.ContextOptions(), saltimbanque.MaxDownload(maxBrowserDownloadBytes))
+	if session != nil {
+		options = append(options, saltimbanque.WithStorageState(session))
+	}
 	page, err := browser.NewPage(ctx.Context(), options...)
 	if err != nil {
 		return nil, browserError(ctx.Context(), err, browserStartFailedCode)
@@ -339,11 +355,19 @@ func (n *BrowserNode) run(
 	end := sync.OnceValues(func() (string, string) {
 		return pageTitle(ctx.Context(), page), pageAddress(page)
 	})
+	// Also when a step failed: then only to know what to mask in the report.
+	keep := sync.OnceValues(func() (string, *spi.UserError) {
+		if !n.Data.KeepSession {
+			return "", nil
+		}
+		return n.keepSession(ctx.Context(), page)
+	})
 	report, runErr := film.run(ctx.Context(), page, script, steps.Options{
 		OnStep: func(step steps.StepResult) {
 			isLast := step.Index == len(script.Steps)-1 && step.Status != steps.Running
 			if isLast || step.Status == steps.Failed {
 				end()
+				_, _ = keep()
 				film.stepsEnded()
 			}
 		},
@@ -355,7 +379,15 @@ func (n *BrowserNode) run(
 		MaxScreenshotBytes:  maxBrowserScreenshotsPNG,
 	})
 	title, address := end()
-	return n.result(ctx, page.Context().Browser().Version(), title, address, report, runErr)
+	kept, keepErr := keep()
+	result, failure := n.result(ctx, page.Context().Browser().Version(), title, address, report, runErr)
+	if failure == nil {
+		failure = keepErr
+	}
+	if kept != "" && failure == nil {
+		result.Outputs[browserOutputSession] = kept
+	}
+	return result, failure
 }
 
 // result reports what the steps did. It learns the secrets of the node first, because
@@ -376,7 +408,7 @@ func (n *BrowserNode) result(
 	if failure == nil {
 		failure = tooLarge
 	}
-	unfindable := !findable || n.usesWithheldValue(ctx.Context())
+	unfindable := !findable || n.usesWithheldValue(ctx.Context()) || n.hasUnmaskedSession(ctx.Context())
 	if unfindable {
 		failure = withoutPageText(failure, runErr)
 	}
@@ -466,9 +498,10 @@ func (n *BrowserNode) learnSecretOutputs(ctx context.Context, outputs map[string
 
 // firstSafePicture returns the first step whose picture can stay. A picture that is
 // older than the read of a secret can show it. The value of a declared secret
-// output can come from anywhere in the page, so its node keeps no picture.
+// output can come from anywhere in the page, so its node keeps no picture, and so does a
+// node that keeps its session.
 func (n *BrowserNode) firstSafePicture(results []steps.StepResult) int {
-	if n.hasSecretOutput() {
+	if n.hasSecretOutput() || n.Data.KeepSession {
 		return len(results)
 	}
 	for i, result := range slices.Backward(results) {
