@@ -895,7 +895,7 @@ func withUnfollowedRedirect(
 	if statusPassed && !statusFailed {
 		return err
 	}
-	hint := node.UnfollowedRedirectHint(ctx, n.GetID(), reporter.UnfollowedRedirect())
+	hint := reporter.UnfollowedRedirect().Hint(ctx, n.GetID())
 	if hint == "" {
 		return err
 	}

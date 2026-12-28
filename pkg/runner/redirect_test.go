@@ -568,6 +568,17 @@ func TestAFailedCheckSaysThatTheServerRedirected(t *testing.T) {
 			checks: `"assertions":[` + statusIs200 + `]`, location: elsewhere, status: http.StatusTemporaryRedirect,
 			data: map[string]any{"method": http.MethodPost, "body": "text"},
 		},
+		"the step follows, but not with a body": {
+			checks: `"assertions":[` + statusIs200 + `]`, location: elsewhere, status: http.StatusPermanentRedirect,
+			data: map[string]any{"method": http.MethodPost, "body": "text", "follow_redirects": true},
+			wantHint: "actual=308. The server redirected to " + secondHost +
+				" and the step did not follow, because a request body is not sent to another origin",
+		},
+		"the step follows, and expects the redirect of its body": {
+			checks:   `"assertions":[` + strings.Replace(statusIs302, "302", "307", 1) + `,` + bodyIsDone + `]`,
+			location: elsewhere, status: http.StatusTemporaryRedirect,
+			data: map[string]any{"method": http.MethodPost, "body": "text", "follow_redirects": true},
+		},
 		"an app": {checks: `"assertions":[` + statusIs200 + `]`, location: "app.example:/callback"},
 		"no redirect": {
 			checks: `"assertions":[` + statusIs200 + `]`, location: elsewhere, status: http.StatusCreated,
@@ -589,7 +600,7 @@ func TestAFailedCheckSaysThatTheServerRedirected(t *testing.T) {
 			require.Error(t, result.flowFailed)
 			assert.NotContains(t, result.ErrorText+result.flowFailed.Error(), queryToken)
 			if test.wantHint == "" {
-				assert.NotContains(t, result.ErrorText, "follow_redirects")
+				assert.NotContains(t, result.ErrorText, "The server redirected")
 				return
 			}
 			assert.Contains(t, result.ErrorText, test.wantHint)
@@ -614,6 +625,50 @@ func TestTheHintOfARedirectHidesASecretHost(t *testing.T) {
 
 	require.ErrorContains(t, err, hintOfField)
 	assert.NotContains(t, encodeJSON(t, result)+err.Error()+logs.String(), secret)
+}
+
+// The condition of a poll compares the status outside the step that was redirected.
+func TestAPollOnTheStatusSaysThatTheServerRedirected(t *testing.T) {
+	const secret = "tenant-4711-secret"
+	for name, test := range map[string]struct {
+		data     map[string]any
+		want     string
+		wantHint string
+	}{
+		"no field": {map[string]any{"follow_redirects": nil}, "200", hintOfField},
+		"with a body": {
+			map[string]any{"method": http.MethodPut, "body": "text"}, "200", "because a request body is not sent",
+		},
+		"the step says false":       {map[string]any{"follow_redirects": false}, "200", ""},
+		"something else was missed": {map[string]any{"follow_redirects": nil}, "never", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			redirectingNetwork(t, map[string]redirection{
+				"http://" + firstHost + "/start": {
+					status: http.StatusFound, location: "http://" + secret + ".test/end",
+				},
+			}, firstHost+":80")
+			field := "status"
+			if test.want == "never" {
+				field = "host"
+			}
+			body := withChecks(t, redirectStep(t, "request", test.data), `"outputs":[
+				{"name":"status","extractor":{"type":"status_code"}},
+				{"name":"host","extractor":{"type":"header","header_name":"Content-Length"}}]`)
+			definition := `{"version":"1.0","name":"poll","edges":[],"nodes":[{"id":"until","type":"poll",
+				"data":{"interval_ms":1,"max_attempts":2,"body":` + body + `},"assertions":[{"extractor_type":"json_path",
+				"extractor_data":{"path":"$['call.` + field + `']"},"operator_type":"equals","operator_data":{"value":"` + test.want + `"}}]}]}`
+			logs := captureLogs(t)
+
+			result, err := runner.Run(parseFlow(t, definition, "tenant"), map[string]any{"tenant": secret},
+				runner.WithSecretInputKeys([]string{"tenant"}))
+
+			require.ErrorContains(t, err, "poll condition not met after 2 attempts")
+			assert.Equal(t, test.wantHint != "", strings.Contains(err.Error(), "The server redirected"), err)
+			require.ErrorContains(t, err, test.wantHint)
+			assert.NotContains(t, encodeJSON(t, result)+err.Error()+logs.String(), secret)
+		})
+	}
 }
 
 // A redirect holds no stream, so an sse step fails on one that it does not follow.
@@ -899,6 +954,10 @@ func TestCloudJobRefusesARedirectToALocalAddress(t *testing.T) {
 func TestRedirectReportsNoSecretOfTheFirstURL(t *testing.T) {
 	const secret = "s3cret/with +signs&more"
 	escaped := neturl.QueryEscape(secret)
+	// A sign-in page carries the first URL inside its own query.
+	login := func(token string) string {
+		return "http://" + secondHost + "/login?next=" + neturl.QueryEscape("http://"+firstHost+"/start?token="+token)
+	}
 	for name, test := range map[string]struct {
 		follow   any
 		location string
@@ -909,6 +968,18 @@ func TestRedirectReportsNoSecretOfTheFirstURL(t *testing.T) {
 		"a host that is down":  {true, "http://down.test/" + neturl.PathEscape(secret) + "?token=" + escaped, true},
 		"not an address":       {true, "http://" + secondHost + "/%zz?token=" + escaped, false},
 		"the scheme of an app": {true, "app.example:/callback?token=" + escaped, false},
+		"a sign-in":            {false, login(escaped), false},
+		"a followed sign-in":   {true, login(escaped), false},
+		"a sign-in, lower case": {
+			false, strings.NewReplacer("%2F", "%2f", "%2B", "%2b").Replace(login(strings.ToLower(escaped))), false,
+		},
+		"a sign-in, escaped as a path": {false, login(neturl.PathEscape(secret)), false},
+		"a sign-in after a sign-in": {
+			false, "http://" + secondHost + "/sso?continue=" + neturl.QueryEscape(login(escaped)), false,
+		},
+		"a sign-in that is down": {
+			true, strings.Replace(login(escaped), secondHost, "down.test", 1), true,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			network := redirectingNetwork(t, map[string]redirection{
@@ -928,8 +999,8 @@ func TestRedirectReportsNoSecretOfTheFirstURL(t *testing.T) {
 			require.Contains(t, network.requests()[0].url, escaped, "the server got the real value")
 			report := encodeJSON(t, result) + encodeJSON(t, observer.nodeResults) + encodeJSON(t, observer.flowResult) +
 				logs.String() + fmt.Sprint(err)
-			for _, form := range []string{secret, escaped, neturl.PathEscape(secret), "with%20", "with+"} {
-				assert.NotContains(t, report, form)
+			for _, part := range []string{"s3cret", "signs"} {
+				assert.NotContains(t, report, part)
 			}
 		})
 	}

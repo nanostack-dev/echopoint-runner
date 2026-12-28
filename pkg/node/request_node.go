@@ -163,9 +163,7 @@ func (n *RequestNode) processResponse(
 		respCtx = extractors.NewResponseContext(exchange.Response, exchange.ResponseBody, exchange.ParsedBody)
 	}
 	result := n.createSuccessResult(inputs, exchange, respCtx, startTime)
-	if n.Data.FollowRedirects == nil {
-		result.unfollowedHost = redirect.OfferedHost(exchange.Response)
-	}
+	result.unfollowed = unfollowedRedirect(n.Data.FollowRedirects, exchange.Response)
 
 	log.Info().
 		Str("nodeID", n.GetID()).

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -131,6 +133,7 @@ func (n *PollNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		Msg("Starting poll node execution")
 
 	var lastAssertionResults []spi.AssertionResult
+	var lastBody *spi.FlowExecutionResult
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		// Abort before each attempt if the execution context (or the derived
 		// timeout) is already done.
@@ -161,7 +164,7 @@ func (n *PollNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 
 		rc := extractors.NewValueResponseContext(res.FinalOutputs)
 		assertionResults, assertErr := EvaluateAssertions(assertions, rc)
-		lastAssertionResults = assertionResults
+		lastAssertionResults, lastBody = assertionResults, res
 
 		if assertErr == nil {
 			return n.successResult(ctx.Inputs, res.FinalOutputs, attempt, assertionResults, startTime), nil
@@ -189,28 +192,51 @@ func (n *PollNode) Execute(ctx spi.ExecutionContext) (spi.AnyResult, error) {
 		}
 	}
 
-	return n.conditionNotMet(ctx.Inputs, maxAttempts, lastAssertionResults, startTime)
+	return n.conditionNotMet(ctx, maxAttempts, lastBody, lastAssertionResults, startTime)
 }
 
 // conditionNotMet reports a poll whose exit condition never held: the flow
 // author's outcome, logged at info and returned as a UserError.
 func (n *PollNode) conditionNotMet(
-	inputs map[string]any,
+	ctx spi.ExecutionContext,
 	attempts int,
+	body *spi.FlowExecutionResult,
 	assertionResults []spi.AssertionResult,
 	startTime time.Time,
 ) (spi.AnyResult, error) {
 	notMetErr := spi.NewUserError(
-		"POLL_CONDITION_NOT_MET", fmt.Sprintf("poll condition not met after %d attempts", attempts), nil,
+		"POLL_CONDITION_NOT_MET", fmt.Sprintf("poll condition not met after %d attempts", attempts)+
+			comparedRedirectHint(ctx.Context(), body, assertionResults), nil,
 	)
 	log.Info().
 		Str("nodeID", n.GetID()).
 		Int("attempts", attempts).
-		Err(notMetErr).
+		Str("error", redact.ErrorMessage(ctx.Context(), notMetErr)).
 		Msg("Poll node exhausted attempts without meeting exit condition")
 	return n.errorResult(
-		inputs, notMetErr, "POLL_CONDITION_NOT_MET", attempts, assertionResults, startTime,
+		ctx.Inputs, notMetErr, "POLL_CONDITION_NOT_MET", attempts, assertionResults, startTime,
 	), notMetErr
+}
+
+// comparedRedirectHint explains a condition that failed on the status of a step of
+// body that did not follow a redirect.
+func comparedRedirectHint(
+	ctx context.Context, body *spi.FlowExecutionResult, assertionResults []spi.AssertionResult,
+) string {
+	if body == nil || len(assertionResults) == 0 {
+		return ""
+	}
+	compared := fmt.Sprint(assertionResults[len(assertionResults)-1].Actual)
+	for _, nodeID := range slices.Sorted(maps.Keys(body.ExecutionResults)) {
+		step, ok := spi.As[*RequestExecutionResult](body.ExecutionResults[nodeID])
+		if !ok || strconv.Itoa(step.ResponseStatusCode) != compared {
+			continue
+		}
+		if hint := step.UnfollowedRedirect().Hint(ctx, nodeID); hint != "" {
+			return hint
+		}
+	}
+	return ""
 }
 
 // cancellation returns the error that ended the poll, or nil while it may go on.

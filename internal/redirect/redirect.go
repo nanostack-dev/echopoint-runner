@@ -88,30 +88,35 @@ func WithinOrigin(next *http.Request, sent []*http.Request) error {
 	return nil
 }
 
-// OfferedHost returns the host, with its port if the Location names one, that
-// FollowLeavingHeadersAtOrigin would go to after the first answer of a request.
-// It is empty for an answer that the policy returns as it is.
-func OfferedHost(answer *http.Response) string {
+// Offer is where an answer redirects to.
+type Offer struct {
+	// Host is the host, with its port if the Location names one. It is empty when
+	// the answer leads to no web address, as an answer that is no redirect does.
+	Host string
+	// BodyStays says that FollowLeavingHeadersAtOrigin does not go there, because
+	// it would take the body of the request to another origin.
+	BodyStays bool
+}
+
+// Offered returns where answer, which was not followed, redirects to.
+func Offered(answer *http.Response) Offer {
 	location := answer.Header.Get("Location")
 	if location == "" || answer.Request == nil {
-		return ""
+		return Offer{}
 	}
 	switch answer.StatusCode {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
 		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
 	default:
-		return ""
+		return Offer{}
 	}
 	request := answer.Request
 	target, err := request.URL.Parse(location)
 	if err != nil || !onTheWeb(target) {
-		return ""
+		return Offer{}
 	}
 	takesBody := request.ContentLength != 0 && keepsRequest(answer.StatusCode, request.Method)
-	if takesBody && !sameOrigin(request.URL, target) {
-		return ""
-	}
-	return target.Host
+	return Offer{Host: target.Host, BodyStays: takesBody && !sameOrigin(request.URL, target)}
 }
 
 func withinLimit(sent []*http.Request) error {

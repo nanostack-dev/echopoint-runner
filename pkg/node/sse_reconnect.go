@@ -166,10 +166,8 @@ func (s *sseStream) newRequest(ctx context.Context) (*http.Request, error) {
 func (s *sseStream) consume(ctx context.Context, resp *http.Response) (string, error, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		message := fmt.Sprintf("SSE endpoint returned non-2xx status: %d", resp.StatusCode)
-		if s.node.Data.FollowRedirects == nil {
-			message += UnfollowedRedirectHint(ctx, s.node.GetID(), redirect.OfferedHost(resp))
-		}
+		message := fmt.Sprintf("SSE endpoint returned non-2xx status: %d", resp.StatusCode) +
+			unfollowedRedirect(s.node.Data.FollowRedirects, resp).Hint(ctx, s.node.GetID())
 		return "", spi.NewUserError("SSE_FAILED", message, nil), nil
 	}
 	return s.node.consume(ctx, resp.Body, s.parser)
