@@ -140,7 +140,7 @@ func (s sessionSecrets) addText(text string, shortest int) {
 		return
 	}
 	// A token can stand behind a word, as in "Bearer eyJ…". Words of a sentence are short.
-	for _, word := range strings.FieldsSeq(text) {
+	for word := range strings.FieldsSeq(text) {
 		if len(word) >= shortest && !isPageAddress(word) {
 			s[word] = struct{}{}
 		}
