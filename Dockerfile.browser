@@ -45,7 +45,7 @@ FROM debian:trixie-slim
 # list of the fonts below holds that time.
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
         bash ca-certificates fonts-liberation fonts-noto-color-emoji \
-        libasound2t64 libatk1.0-0t64 libatspi2.0-0t64 libdbus-1-3 libdrm2 libexpat1 libglib2.0-0t64 \
+        libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libdbus-1-3 libdrm2 libexpat1 libglib2.0-0t64 \
         libaom3 libdav1d7 libnspr4 libnss3 libudev1 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
         libxkbcommon0 libxrandr2 \
     && cd /tmp && apt-get download libgbm1 && dpkg-deb --extract libgbm1_*.deb gbm \
