@@ -17,6 +17,12 @@ A `browser` node (`spi.KindBrowser`, [`pkg/node/browser_node.go`](../../pkg/node
 
 [`Dockerfile.browser`](../../Dockerfile.browser) is the runner with the Chromium build that this version of saltimbanque was tested with, pushed as `main-<sha>-browser` beside the plain image. It enables browser nodes itself, and has a small ffmpeg for videos.
 
+The image has the libraries, fonts and commands that a run needs and little else, because its size is most of the time of a first start:
+
+- **No graphics card.** Mesa and LLVM, on which the Debian package `libgbm1` depends, are left out: Chromium draws with SwiftShader, its own software renderer, which also runs WebGL. The image has the one file `libgbm.so.1` instead of the package, so `dpkg` and a security scanner do not list it.
+- **Fonts.** Liberation and Noto Color Emoji. The list of the fonts is made at the build. There is no `/etc/fonts`, so a page gets Liberation Mono for every family that is not installed by its own name, also for `sans-serif`, `serif` and `Arial`, and an empty box for a character that no font has, such as Chinese or Arabic. To change that, build an image on this one that adds `fontconfig-config` and fonts. Pictures and the widths of texts then change.
+- **Commands.** Those of `debian:trixie-slim`, with `bash` and `apt-get`.
+
 Run it as its own service with a runner label, not in place of the runner that takes every flow: a heavy page needs about 1 GB, and a browser that uses up the memory of a container must not end unrelated runs. Give it an init process (`docker run --init`, `init: true`), which reaps the processes that Chromium leaves behind.
 
 At startup the runner starts a browser and closes it ([`node.NewBrowserHost`](../../pkg/node/browser_host.go)). If that fails, the runner exits instead of declaring a capability it does not have: every job routed to it would fail.
