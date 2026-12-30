@@ -1,6 +1,6 @@
 # Browser node
 
-A `browser` node (`spi.KindBrowser`, [`pkg/node/browser_node.go`](../../pkg/node/browser_node.go)) runs steps in Chromium on a self-hosted runner: open a page, fill a form, click, check what a person sees, read a value for the next node. It runs only where the runner's operator opted in.
+A `browser` node (`spi.KindBrowser`, [`pkg/node/browser_node.go`](../../pkg/node/browser_node.go)) runs steps in Chromium: open a page, fill a form, click, check what a person sees, read a value for the next node. It runs on a self-hosted runner whose operator opted in, and in an [Echopoint Cloud job](#in-a-cloud-job) whose host gives it a browser for public addresses.
 
 [saltimbanque](https://github.com/nanostack-dev/saltimbanque) drives the browser and owns the step format: how a target is found, how long a step waits, what each verb accepts ([steps](https://github.com/nanostack-dev/saltimbanque/blob/main/docs/steps.md)). This page covers what the runner adds.
 
@@ -23,7 +23,20 @@ At startup the runner starts a browser and closes it ([`node.NewBrowserHost`](..
 
 Without its own sandbox, which is the default, Chromium runs as the user of the runner with nothing between them. A page that uses a hole in Chromium can then read what that user can read: the runner's API key in its `.env` file, and other open browsers. Turn on `ECHOPOINT_BROWSER_SANDBOX` where the host allows it, keep the runner up to date, since it brings the Chromium build, and open pages that you trust.
 
-Two gates keep a browser off every other runner, as for the [bash node](bash-node.md#bash-opt-in): Echopoint hands a job with a browser node only to a claim that declares `browser_node`, and a runner without the option fails the node with `BROWSER_NOT_ENABLED`. `controlplane.Capabilities()` never lists it. A library caller passes `runner.WithBrowsers(host)`, or sets `jobrunner.Config.Browsers` and adds `jobrunner.CapabilityBrowserNode`, `jobrunner.CapabilityBrowserPageSettings`, `jobrunner.CapabilityBrowserVideo` and `jobrunner.CapabilityBrowserPageErrors` to its claim. On a Cloud job the node always fails with `BROWSER_NEEDS_SELF_HOSTED_RUNNER`.
+Two gates keep a browser off every other runner, as for the [bash node](bash-node.md#bash-opt-in): Echopoint hands a job with a browser node only to a claim that declares `browser_node`, and a runner without the option fails the node with `BROWSER_NOT_ENABLED`. `controlplane.Capabilities()` never lists it. A library caller passes `runner.WithBrowsers(host)`, or sets `jobrunner.Config.Browsers` and adds `jobrunner.CapabilityBrowserNode`, `jobrunner.CapabilityBrowserPageSettings`, `jobrunner.CapabilityBrowserVideo` and `jobrunner.CapabilityBrowserPageErrors` to its claim.
+
+## In a Cloud job
+
+A Cloud job (`clouddial.Job()`) opens no private address, so its browser must not either. The node runs only when the caller passed a [`BrowserHost`](../../pkg/node/browser_host.go) **and** its `Network` is `public`. Otherwise it fails with `BROWSER_NEEDS_SELF_HOSTED_RUNNER` before anything starts.
+
+These options of `node.BrowserOptions` are for such a host. A self-hosted runner sets none of them:
+
+| Option | Meaning |
+| --- | --- |
+| `SkipStartCheck` | `NewBrowserHost` does not start a browser first. A process that runs one job starts the same browser right after. `Version()` is empty until the first browser has started; `browser_version` in a result is always that of its own browser. A Chromium that does not work fails the node with `BROWSER_START_FAILED`. |
+| `MaxReceivedBytes`, `MaxSentBytes` | A budget for all connections of all browsers of the host together, for its whole life. 0 is no limit. |
+
+The budget counts the bytes that go through the connections of `BrowserHost.dial`, with TLS and headers. When it is spent, every connection closes, a dial on its way ends and no new one starts. Each running browser node stops at once, without a picture of the failure, and fails with `BROWSER_NETWORK_LIMIT`; so does each later one of the host, before its browser starts. The page itself only sees a network error, so the step and the node name the limit instead.
 
 ## Data
 
@@ -111,8 +124,11 @@ The code is in [`browser_session.go`](../../pkg/node/browser_session.go).
 - Each node starts its own Chromium with a new profile and ends it, so nothing passes from one run to the next. Chromium gets none of the runner's environment, which holds `ECHOPOINT_RUNNER_API_KEY`.
 - Steps run in order and the first failure ends the node. A step is never retried: a click may have changed something. saltimbanque waits for elements by itself.
 - Every connection goes through [`BrowserHost.dial`](../../pkg/node/browser_host.go): pages, redirects, iframes, scripts and WebSockets. The address is checked after name resolution, so a public name that leads to a refused address is refused too. Link-local addresses and cloud metadata services are refused under both policies. On a [tailnet](tailnet.md), pages reach the same hosts as request nodes.
+- Nothing goes around that dialer. Chromium gets a proxy for every address, loopback too, and looks up no name itself, so `dns-prefetch` asks nobody. QUIC and the UDP of WebRTC are off, WebTransport does not work, and TURN over TCP goes through the proxy. Downloads, popups, workers and service workers go through it as pages do. [`browser_cloud_test.go`](../../pkg/node/browser_cloud_test.go) has a page that tries all of them. The proxy is not a sandbox: only the network of the host stops code that breaks out of Chromium.
+- A redirect to a refused `https:` address fails with `BROWSER_STEP_FAILED` and `net::ERR_TUNNEL_CONNECTION_FAILED`: Chromium says no more. The address is not opened.
 - A mock opens no other way: a request that it lets through (`delay` alone, `times` used up, a method that does not fit) and the target of a redirect that it answers with go through the same dialer.
 - A mock with an answer never takes a request for a page, an iframe, a script or a worker. That one goes to the server, and the step has a warning.
+- **Every node ends.** `timeout_ms` bounds the steps, also when the page hangs, opens windows or downloads without an end, or shows one `alert` after the other. The start of Chromium and that of the page have 30 seconds each. After the timeout come the picture of the failure, the title and the session, each with a limit of its own. A browser that is still busy 30 seconds after `timeout_ms` is closed under the steps; with a video, the conversion (2 minutes) and the time in which it shows actions come on top. A Chromium that does not close within 5 seconds is killed with all its processes, and the node waits at most a minute for that.
 - `file:`, `chrome:` and other local addresses are refused.
 - Page traffic does not count against the HTTP call limit, is not paced and is not in `http_calls`: one page can send a hundred requests. Connections are in the debug log.
 
@@ -244,14 +260,15 @@ All are `spi.UserError`s.
 | Code | When |
 | --- | --- |
 | `BROWSER_NOT_ENABLED` | The operator did not enable browser nodes, or a library caller did not pass `runner.WithBrowsers`. |
-| `BROWSER_NEEDS_SELF_HOSTED_RUNNER` | The node ran on a Cloud job. |
+| `BROWSER_NEEDS_SELF_HOSTED_RUNNER` | The node ran in a Cloud job without a browser, or with one that may open private addresses. See [In a Cloud job](#in-a-cloud-job). |
+| `BROWSER_NETWORK_LIMIT` | The browsers of the run received or sent more than their budget. See [In a Cloud job](#in-a-cloud-job). |
 | `BROWSER_EXPECTATION_FAILED` | An `expect` step did not see what it wants. The message has what the page showed. |
 | `BROWSER_PAGE_ERROR` | A page had an error that no script has caught, and `fail_on_page_errors` does not allow it. See [Errors of the page](#errors-of-the-page). |
 | `BROWSER_STEP_FAILED` | Another step failed: no such element, several matches, covered, a page that did not load. |
 | `BROWSER_TIMEOUT` | `timeout_ms` of the node ended. |
 | `BROWSER_ADDRESS_REFUSED` | A step led to an address that the policy refuses. |
 | `BROWSER_CRASHED` | The page or the browser crashed, most often for lack of memory. |
-| `BROWSER_START_FAILED` | Chromium did not start. |
+| `BROWSER_START_FAILED` | Chromium did not start, or did not open a page in time. |
 | `BROWSER_CANCELLED` | The run was cancelled. |
 | `BROWSER_VALUES_TOO_LARGE` | The `read` steps saved more than 1 MiB together, or the session of `keep_session` is larger than 1 MiB. |
 | `BROWSER_INPUT_INVALID` | A value made a step or a page setting invalid, such as an address that is not http or https, an empty password, or a mock that is too large with it. Also a `session` that is not one. |
@@ -320,4 +337,4 @@ The flow file writes the node as `browser:` ([flow files](flow-files.md#browser-
 
 ## Tests
 
-[`browser_session_test.go`](../../pkg/node/browser_session_test.go) covers a session that signs in other browsers, what the report masks, and what is refused. [`browser_host_test.go`](../../pkg/node/browser_host_test.go) covers the address policy, the tailnet and the limits of screenshots; [`browser_node_test.go`](../../pkg/node/browser_node_test.go) validation, a full run, failures, the limits of texts and values, the time limit and a cancel; [`browser_data_test.go`](../../pkg/node/browser_data_test.go) the page settings, a web app with mocks on a phone, and that a mock opens no way around the address policy; [`pkg/runner/browser_test.go`](../../pkg/runner/browser_test.go) that no secret is reported; [`browser_secrecy_test.go`](../../pkg/runner/browser_secrecy_test.go) and [`browser_settings_secrecy_test.go`](../../pkg/runner/browser_settings_secrecy_test.go) the rules under Secrecy, by the colors in the pictures; [`browser_page_errors_test.go`](../../pkg/node/browser_page_errors_test.go) the errors of pages, and `go`; [`browser_video_test.go`](../../pkg/node/browser_video_test.go) the video and each reason for none, [that of the runner package](../../pkg/runner/browser_video_test.go) parallel nodes, loops and masking, [`video_test.go`](../../internal/controlplane/video_test.go) the upload, and [that of the runtime](../../internal/runtime/browser_video_test.go) its order, a stop and a rejected lease; [`pkg/flowdsl/browser_test.go`](../../pkg/flowdsl/browser_test.go) the flow file.
+[`browser_session_test.go`](../../pkg/node/browser_session_test.go) covers a session that signs in other browsers, what the report masks, and what is refused. [`browser_host_test.go`](../../pkg/node/browser_host_test.go) covers the address policy, the tailnet and the limits of screenshots; [`browser_node_test.go`](../../pkg/node/browser_node_test.go) validation, a full run, failures, the limits of texts and values, the time limit and a cancel; [`browser_data_test.go`](../../pkg/node/browser_data_test.go) the page settings, a web app with mocks on a phone, and that a mock opens no way around the address policy; [`browser_cloud_test.go`](../../pkg/node/browser_cloud_test.go) the rules of a Cloud job, its addresses and its budget, with [`browser_budget_test.go`](../../pkg/node/browser_budget_test.go) for the connections; [`browser_ends_test.go`](../../pkg/node/browser_ends_test.go) that every node ends and leaves no process, whatever the page or Chromium does; [`pkg/runner/browser_test.go`](../../pkg/runner/browser_test.go) that no secret is reported; [`browser_secrecy_test.go`](../../pkg/runner/browser_secrecy_test.go) and [`browser_settings_secrecy_test.go`](../../pkg/runner/browser_settings_secrecy_test.go) the rules under Secrecy, by the colors in the pictures; [`browser_page_errors_test.go`](../../pkg/node/browser_page_errors_test.go) the errors of pages, and `go`; [`browser_video_test.go`](../../pkg/node/browser_video_test.go) the video and each reason for none, [that of the runner package](../../pkg/runner/browser_video_test.go) parallel nodes, loops and masking, [`video_test.go`](../../internal/controlplane/video_test.go) the upload, and [that of the runtime](../../internal/runtime/browser_video_test.go) its order, a stop and a rejected lease; [`pkg/flowdsl/browser_test.go`](../../pkg/flowdsl/browser_test.go) the flow file.

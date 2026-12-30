@@ -36,6 +36,7 @@ const (
 	browserTimeoutCode           = "BROWSER_TIMEOUT"
 	browserCrashedCode           = "BROWSER_CRASHED"
 	browserAddressRefusedCode    = "BROWSER_ADDRESS_REFUSED"
+	browserNetworkLimitCode      = "BROWSER_NETWORK_LIMIT"
 	browserCancelledCode         = "BROWSER_CANCELLED"
 	browserValuesTooLargeCode    = "BROWSER_VALUES_TOO_LARGE"
 	browserInputMissingCode      = "NODE_INPUT_VALIDATION_FAILED"
@@ -99,7 +100,8 @@ type BrowserFile struct {
 }
 
 // BrowserNode runs steps in Chromium on a self-hosted runner whose operator
-// enabled it. Each run gets its own browser, which ends with the node.
+// enabled it, and in a Cloud job whose browser opens only public addresses. Each
+// run gets its own browser, which ends with the node.
 type BrowserNode struct {
 	BaseNode
 
@@ -286,11 +288,12 @@ func (n *BrowserNode) ready(
 	// First, because the report of a node that fails here has its inputs too.
 	values.learnLogin(n.Data.HTTPCredentials)
 	session, sessionErr := values.savedSession(n.GetID(), n.Data)
-	if clouddial.Job() {
+	host := browsersOf(ctx.Context())
+	// A Cloud job never opens a private address, so neither does its browser.
+	if clouddial.Job() && !host.publicOnly() {
 		return nil, nil, spi.NewUserError(browserNeedsSelfHostedCode,
 			"a browser step runs only on a self-hosted runner", nil)
 	}
-	host := browsersOf(ctx.Context())
 	if host == nil {
 		return nil, nil, spi.NewUserError(
 			BrowserNotEnabledCode,
@@ -324,15 +327,16 @@ func (n *BrowserNode) run(
 	ctx spi.ExecutionContext, host *BrowserHost, values *browserValues, session *saltimbanque.StorageState,
 	film *browserFilm, shelf *downloadShelf,
 ) (*BrowserExecutionResult, *spi.UserError) {
-	browser, err := host.launch(ctx.Context())
-	if err != nil {
-		return nil, browserError(ctx.Context(), err, browserStartFailedCode)
+	if spent := host.network.err(); spent != nil { // by an earlier step
+		return nil, browserError(ctx.Context(), spent, browserStartFailedCode)
 	}
-	defer func() {
-		if closeErr := browser.Close(); closeErr != nil {
-			log.Warn().Err(closeErr).Str("nodeID", n.GetID()).Msg("browser did not close cleanly")
-		}
-	}()
+	limited, detach, cancel := host.network.within(ctx.Context())
+	defer cancel()
+	browser, err := host.launch(limited)
+	if err != nil {
+		return nil, browserError(ctx.Context(), host.network.instead(err), browserStartFailedCode)
+	}
+	defer host.close(n.GetID(), browser)
 	script := n.Data.Script()
 	if script.TimeoutMS == 0 {
 		script.TimeoutMS = defaultBrowserTimeoutMs
@@ -341,10 +345,12 @@ func (n *BrowserNode) run(
 	if session != nil {
 		options = append(options, saltimbanque.WithStorageState(session))
 	}
-	page, err := browser.NewPage(ctx.Context(), options...)
+	page, err := host.newPage(limited, browser, options)
 	if err != nil {
-		return nil, browserError(ctx.Context(), err, browserStartFailedCode)
+		return nil, browserError(ctx.Context(), host.network.instead(err), browserStartFailedCode)
 	}
+	limit := time.Duration(script.TimeoutMS)*time.Millisecond + film.mayAdd(len(script.Steps))
+	defer host.endAfter(limit, n.GetID(), browser)()
 
 	// The page can show a secret that no step names, also one that a parallel node
 	// learns during a step.
@@ -362,10 +368,16 @@ func (n *BrowserNode) run(
 		}
 		return n.keepSession(ctx.Context(), page)
 	})
-	report, runErr := film.run(ctx.Context(), page, script, steps.Options{
+	// After the steps a page can go on and spend the budget, which is no failure of theirs.
+	overLimit := sync.OnceValue(func() error {
+		detach()
+		return host.network.err()
+	})
+	report, runErr := film.run(limited, page, script, steps.Options{
 		OnStep: func(step steps.StepResult) {
 			isLast := step.Index == len(script.Steps)-1 && step.Status != steps.Running
 			if isLast || step.Status == steps.Failed {
+				_ = overLimit()
 				end()
 				_, _ = keep()
 				film.stepsEnded()
@@ -378,6 +390,9 @@ func (n *BrowserNode) run(
 		MaxScreenshots:      maxBrowserScreenshots,
 		MaxScreenshotBytes:  maxBrowserScreenshotsPNG,
 	})
+	if spent := overLimit(); spent != nil {
+		runErr = overNetworkLimit(report, runErr, spent)
+	}
 	title, address := end()
 	kept, keepErr := keep()
 	result, failure := n.result(ctx, page.Context().Browser().Version(), title, address, report, runErr)
@@ -546,7 +561,7 @@ func hideCutTexts(ctx context.Context, report *steps.Result) {
 // can quote the page.
 func withoutPageText(failure *spi.UserError, err error) *spi.UserError {
 	step, failed := errors.AsType[*steps.StepError](err)
-	if failure == nil || !failed {
+	if failure == nil || !failed || isNetworkLimit(err) {
 		return failure
 	}
 	return spi.NewUserError(failure.Code, fmt.Sprintf("step %d (%s) failed; the reason is left out, because it could "+
@@ -558,6 +573,8 @@ func runFailure(ctx context.Context, err error) *spi.UserError {
 	switch {
 	case err == nil:
 		return nil
+	case isNetworkLimit(err):
+		return browserError(ctx, err, browserNetworkLimitCode)
 	case errors.Is(err, saltimbanque.ErrExpectation):
 		return browserError(ctx, err, browserExpectationFailedCode)
 	case errors.Is(err, steps.ErrPageError):
