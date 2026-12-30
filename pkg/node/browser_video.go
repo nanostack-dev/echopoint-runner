@@ -173,6 +173,16 @@ func (f *browserFilm) run(
 	return report, err
 }
 
+// mayAdd is how much longer than their timeout the steps can take with a video: the timeout
+// stands still while the video shows an action, and the conversion comes after the last step.
+func (f *browserFilm) mayAdd(count int) time.Duration {
+	if f == nil || f.file == nil {
+		return 0
+	}
+	const showing, conversion = 5 * time.Second, 2 * time.Minute // the limits of saltimbanque
+	return conversion + time.Duration(count)*showing
+}
+
 // stepsEnded lets a place that closes end the conversion, which can take two minutes. The steps
 // have their results by now.
 func (f *browserFilm) stepsEnded() {
