@@ -43,11 +43,13 @@ FROM debian:trixie-slim
 # not start without its library, so the image has that one file and not the package.
 # The folders of the fonts get a whole second as their time: layers keep no smaller part, and the
 # list of the fonts below holds that time.
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
-        bash ca-certificates fonts-liberation fonts-noto-color-emoji \
+RUN --mount=type=bind,source=docker/browser-fonts,target=/mnt/fonts \
+    apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
+        bash ca-certificates \
         libasound2t64 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libdbus-1-3 libdrm2 libexpat1 libglib2.0-0t64 \
         libaom3 libdav1d7 libnspr4 libnss3 libudev1 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
         libxkbcommon0 libxrandr2 \
+    && /mnt/fonts/install.sh \
     && cd /tmp && apt-get download libgbm1 && dpkg-deb --extract libgbm1_*.deb gbm \
     && (cd gbm && cp -d --parents usr/lib/*/libgbm.so.1* /) && rm -r /tmp/* \
     && find /usr/share/fonts -type d -exec touch -d @1767225600 {} + \
@@ -58,16 +60,16 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-reco
 
 # The install checks the archive's SHA-256 and that the browser finds every
 # library, so a missing package fails the build.
-# The picture makes the list of the fonts, which each browser would otherwise make for itself: the
-# runner may not write to that folder.
+# The check of the fonts also makes their list: the runner may not write to that folder.
 RUN --mount=type=bind,from=builder,source=/out/saltimbanque,target=/tmp/saltimbanque \
     --mount=type=bind,from=ffmpeg,source=/src/ffmpeg/ffmpeg,target=/tmp/ffmpeg \
+    --mount=type=bind,source=docker/browser-fonts,target=/mnt/fonts \
     XDG_CACHE_HOME=/opt/download /tmp/saltimbanque install \
     && mv /opt/download/saltimbanque/*/* /opt/chromium && rm -r /opt/download \
     && ln -s /opt/chromium/chrome-headless-shell /usr/local/bin/chrome-headless-shell \
     && mkdir /var/cache/fontconfig \
-    && HOME=/opt/home chrome-headless-shell --no-sandbox --screenshot=/opt/home.png 'data:text/html,<p>text' \
-    && ls /var/cache/fontconfig/*.cache-* && rm -r /opt/home* \
+    && /mnt/fonts/check.sh chrome-headless-shell \
+    && ls /var/cache/fontconfig/*.cache-* \
     && cp /tmp/ffmpeg /usr/local/bin/ffmpeg \
     && ffmpeg -hide_banner -encoders | grep -q libaom-av1
 

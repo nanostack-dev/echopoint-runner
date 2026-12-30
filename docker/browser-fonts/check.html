@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fonts of the image</title>
+<!-- check.sh opens this page in the build of an image. -->
+<style>p { font-size: 22px; margin: 8px }</style>
+<p id="result"></p>
+<script>
+const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+canvas.canvas.width = canvas.canvas.height = 60;
+const width = (family, text) => {
+	canvas.font = `40px ${family}`;
+	return canvas.measureText(text).width;
+};
+const picture = (family, text) => {
+	canvas.clearRect(0, 0, 60, 60);
+	canvas.font = `40px ${family}`;
+	canvas.fillText(text, 5, 45);
+	return canvas.getImageData(0, 0, 60, 60).data.join();
+};
+const text = "Hamburgefonstiv 0123 iiiMMM";
+const samples = {
+	Chinese: "汉漢", Japanese: "あア直", Korean: "한글", Arabic: "عربي", Thai: "ไทย", Hindi: "हिन्दी",
+	Greek: "Ω", Cyrillic: "Ж", Hebrew: "א", emoji: "😀",
+};
+const wrong = [];
+for (const [font, families] of Object.entries({
+	"Liberation Sans": ["sans-serif", "Arial", "Helvetica"],
+	"Liberation Serif": ["serif", "'Times New Roman'", "Times"],
+	"Liberation Mono": ["monospace", "'Courier New'", "Courier"],
+})) {
+	for (const family of families) {
+		if (width(family, text) !== width(`'${font}'`, text)) wrong.push(`${family} is not ${font}`);
+	}
+}
+if (width("sans-serif", "i") === width("sans-serif", "M")) wrong.push("sans-serif has one width");
+if (width("serif", text) === width("sans-serif", text)) wrong.push("serif is sans-serif");
+for (const family of ["sans-serif", "serif", "monospace"]) {
+	// The empty box of a character that no font can have.
+	const boxes = [picture(family, "\u{10FFFD}"), picture(family, "")];
+	for (const [script, characters] of Object.entries(samples)) {
+		for (const character of characters) {
+			if (boxes.includes(picture(family, character))) wrong.push(`${family} has no ${script} ${character}`);
+		}
+	}
+}
+// For a person who looks at a picture of this page.
+for (const family of ["sans-serif", "serif", "monospace", "Arial", "'Times New Roman'", "'Courier New'"]) {
+	const line = document.body.appendChild(document.createElement("p"));
+	line.style.fontFamily = family;
+	line.textContent = `${family}: ${text} ${Object.values(samples).join(" ")}`;
+}
+document.getElementById("result").textContent = "fonts: " + (wrong.join("; ") || "ok");
+</script>
