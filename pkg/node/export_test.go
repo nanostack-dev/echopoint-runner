@@ -99,7 +99,27 @@ func DatabaseDialForTest(ctx context.Context, timeout time.Duration, network, ad
 
 // BrowserHostWithMaxVideoForTest is host with another limit for a video.
 func BrowserHostWithMaxVideoForTest(host *BrowserHost, limit int64) *BrowserHost {
-	limited := *host
-	limited.maxVideoBytes = limit
-	return &limited
+	limited := &BrowserHost{
+		options: host.options, slots: host.slots, network: host.network, maxVideoBytes: limit,
+		startTimeout: host.startTimeout, endGrace: host.endGrace, connect: host.connect,
+	}
+	limited.version.Store(host.version.Load())
+	return limited
+}
+
+// SetBrowserLimitsForTest changes how long Chromium, and then its page, may take to start, and how
+// long after their timeout the steps of host may be busy.
+func SetBrowserLimitsForTest(host *BrowserHost, start, grace time.Duration) {
+	host.startTimeout, host.endGrace = start, grace
+}
+
+// RedirectBrowserForTest connects host to another address when a page asks for one of sites, such
+// as "shop.localhost:80", without a check. Every other address takes the way that it takes on a runner.
+func RedirectBrowserForTest(host *BrowserHost, sites map[string]string) {
+	host.connect = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if to, known := sites[addr]; known {
+			return (&net.Dialer{}).DialContext(ctx, network, to)
+		}
+		return host.dialChecked(ctx, network, addr)
+	}
 }
