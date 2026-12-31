@@ -27,6 +27,8 @@ type jobEventReporter struct {
 	bootID         uuid.UUID
 	requestTimeout time.Duration
 	traceContext   spi.TraceContext
+	// onRefused is called once, when the control plane first refuses the job's events.
+	onRefused func()
 
 	mu           sync.Mutex
 	nextSequence int64
@@ -44,6 +46,7 @@ func newJobEventReporter(
 	runnerID string,
 	bootID uuid.UUID,
 	requestTimeout time.Duration,
+	onRefused func(),
 ) *jobEventReporter {
 	reporter := &jobEventReporter{
 		client:         client,
@@ -53,6 +56,7 @@ func newJobEventReporter(
 		bootID:         bootID,
 		requestTimeout: requestTimeout,
 		traceContext:   job.TraceContext,
+		onRefused:      sync.OnceFunc(onRefused),
 		stopCh:         make(chan struct{}),
 		doneCh:         make(chan struct{}),
 	}
@@ -220,6 +224,9 @@ func (r *jobEventReporter) flushBatch(ctx context.Context) (bool, error) {
 	})
 	if err != nil {
 		r.prependPending(batch, batchBytes)
+		if r.onRefused != nil && controlplane.AreEventsRefused(err) {
+			r.onRefused()
+		}
 		return false, err
 	}
 

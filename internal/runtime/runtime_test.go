@@ -266,6 +266,103 @@ func TestRejectedLeaseStopsTheRunBeforeItsNextRequest(t *testing.T) {
 	assert.Zero(t, completions.Load())
 }
 
+// A member can stop a run in Echopoint. The API then refuses the job's events,
+// and the runner must not go on until its next regular heartbeat.
+func TestRefusedEventsStopTheRunBeforeItsNextRequest(t *testing.T) {
+	jobID := uuid.New()
+	refuse := func(status int, code string) func(http.ResponseWriter) {
+		return func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"errors":[{"code":"` + code + `","message":"refused"}]}`))
+		}
+	}
+	rejected := func(w http.ResponseWriter) {
+		_, _ = w.Write([]byte(`[{"job_id":"` + jobID.String() + `","status":"rejected"}]`))
+	}
+	for name, answers := range map[string]struct{ events, heartbeat func(http.ResponseWriter) }{
+		"self-hosted": {refuse(http.StatusConflict, "RUNNER_JOB_EVENT_REJECTED"), rejected},
+		"job token":   {refuse(http.StatusUnauthorized, "INVALID_JOB_TOKEN"), refuse(http.StatusUnauthorized, "INVALID_JOB_TOKEN")},
+		"deleted job": {refuse(http.StatusNotFound, "RUNNER_JOB_NOT_FOUND"), rejected},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var targetHits, completions, heartbeats atomic.Int32
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				targetHits.Add(1)
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer target.Close()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/heartbeat"):
+					heartbeats.Add(1)
+					answers.heartbeat(w)
+				case strings.HasSuffix(r.URL.Path, "/events"):
+					answers.events(w)
+				default:
+					completions.Add(1)
+					w.WriteHeader(http.StatusNoContent)
+				}
+			}))
+			defer server.Close()
+			config := testConfig(server.URL)
+			config.HeartbeatInterval = time.Hour
+			job := &controlplane.ClaimedJob{
+				JobID: jobID, ExecutionID: uuid.New(), Inputs: map[string]any{},
+				FlowDefinition: json.RawMessage(`{
+					"name": "Wait then call", "version": "1.0",
+					"nodes": [
+						{"id": "wait", "type": "delay", "data": {"duration": 3000}},
+						{"id": "call", "type": "request", "data": {"method": "POST", "url": "` + target.URL + `/orders"}}
+					],
+					"edges": [{"id": "e", "source": "wait", "target": "call"}]
+				}`),
+			}
+
+			_, err := RunOne(context.Background(), config, "job-token", uuid.New(), job, nil)
+
+			require.ErrorIs(t, err, errLeaseRejected)
+			assert.Zero(t, targetHits.Load())
+			assert.Zero(t, completions.Load())
+			assert.Equal(t, int32(1), heartbeats.Load())
+		})
+	}
+}
+
+// Refused events alone do not end a run: only a heartbeat says that the job is
+// over, and events that stay refused do not turn into a stream of heartbeats.
+func TestARunGoesOnWhenTheHeartbeatStillKnowsTheJob(t *testing.T) {
+	jobID := uuid.New()
+	var heartbeats, completions atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/heartbeat"):
+			heartbeats.Add(1)
+			_, _ = w.Write([]byte(`[{"job_id":"` + jobID.String() + `","status":"renewed"}]`))
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			completions.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer server.Close()
+	config := testConfig(server.URL)
+	config.HeartbeatInterval = time.Hour
+	job := &controlplane.ClaimedJob{
+		JobID: jobID, ExecutionID: uuid.New(), Inputs: map[string]any{},
+		FlowDefinition: json.RawMessage(`{"name": "Wait", "version": "1.0", "edges": [],
+			"nodes": [{"id": "wait", "type": "delay", "data": {"duration": 700}}]}`),
+	}
+
+	outcome, err := RunOne(context.Background(), config, "job-token", uuid.New(), job, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, jobStatusCompleted, outcome.Status)
+	assert.Equal(t, int32(1), completions.Load())
+	assert.Equal(t, int32(1), heartbeats.Load())
+}
+
 func TestClaimedJobFailsAResponsePastTheConfiguredMaxResponseBytes(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("a", 2048)))

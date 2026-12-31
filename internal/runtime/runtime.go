@@ -39,6 +39,8 @@ type Runtime struct {
 	// unrecorded says that the control plane deletes the run of the only Job when it
 	// ends it, so that its heartbeat then finds no job.
 	unrecorded bool
+	// heartbeatNow asks for a heartbeat before the next regular one.
+	heartbeatNow chan struct{}
 
 	activeMu   sync.RWMutex
 	active     map[uuid.UUID]*activeJob
@@ -84,6 +86,7 @@ func newRuntime(config configpkg.Config, client *controlplane.Client) *Runtime {
 		requestPacer:   httpcall.NewPacer(time.Duration(config.MsBetweenRequests) * time.Millisecond),
 		active:         make(map[uuid.UUID]*activeJob),
 		rejected:       make(map[uuid.UUID]struct{}),
+		heartbeatNow:   make(chan struct{}, 1),
 		videosOpen:     videosOpen,
 		closeVideos:    closeVideos,
 	}
@@ -293,7 +296,9 @@ func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Out
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	r.cancelOnRejection(active, cancel)
-	reporter := newJobEventReporter(r.client, active.job, r.config.RunnerID, r.bootID, r.config.RequestTimeout)
+	reporter := newJobEventReporter(
+		r.client, active.job, r.config.RunnerID, r.bootID, r.config.RequestTimeout, r.requestHeartbeat,
+	)
 	defer reporter.Close()
 
 	files := jobFiles{
@@ -460,6 +465,15 @@ func jobFailureLevel(cause error) zerolog.Level {
 	return zerolog.ErrorLevel
 }
 
+// requestHeartbeat makes the heartbeat loop ask at once which Jobs the runner
+// still holds. A request that already waits covers this one.
+func (r *Runtime) requestHeartbeat() {
+	select {
+	case r.heartbeatNow <- struct{}{}:
+	default:
+	}
+}
+
 func (r *Runtime) runHeartbeatLoop(ctx context.Context) error {
 	ticker := time.NewTicker(r.config.HeartbeatInterval)
 	defer ticker.Stop()
@@ -470,6 +484,7 @@ func (r *Runtime) runHeartbeatLoop(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
+		case <-r.heartbeatNow:
 		}
 
 		jobIDs := r.activeJobIDs()
@@ -483,8 +498,8 @@ func (r *Runtime) runHeartbeatLoop(ctx context.Context) error {
 			MaxParallelFlows: r.config.MaxParallelFlows,
 			JobIDs:           jobIDs,
 		})
-		if r.unrecorded && controlplane.IsRunOver(err) {
-			log.Warn().Err(err).Msg("the control plane ended the unrecorded run")
+		if controlplane.IsJobTokenRefused(err) || r.unrecorded && controlplane.IsRunOver(err) {
+			log.Warn().Err(err).Msg("the control plane ended the run")
 			for _, jobID := range jobIDs {
 				r.markJobRejected(jobID)
 			}
