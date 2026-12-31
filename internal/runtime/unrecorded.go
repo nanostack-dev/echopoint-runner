@@ -33,7 +33,6 @@ func RunUnrecorded(
 	files BrowserFiles,
 ) (Outcome, error) {
 	r, active := newOneShot(config, jobToken, bootID, job, browsers)
-	r.unrecorded = true
 	outcome, err := r.executeUnrecorded(ctx, active, files)
 	outcome.DiscardError = r.client.Discard(spi.WithTraceContext(ctx, job.TraceContext), job.JobID)
 	return outcome, err

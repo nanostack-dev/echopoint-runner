@@ -9,7 +9,7 @@ What the control plane hears of it:
 | `POST /runner/jobs/heartbeat` | while the flow runs, as for every Job, so that the lease, webhooks and emails work. It goes on after a cancel, until the flow has stopped |
 | `POST /runner/jobs/{id}/discard` | once at the end, also after a cancel, a timeout, a lost lease or a definition that does not parse |
 
-**When Echopoint ends the run.** Echopoint deletes an unrecorded run that it ends, for example after a suspension, a deletion, a timeout or a lost lease. The next heartbeat then answers 404 with an API code, or 401. For an unrecorded job this counts as a rejection: the flow stops and `Run` returns an error. A 404 without an API code is from the edge proxy and stays a passing failure.
+**When Echopoint ends the run.** Echopoint deletes an unrecorded run that it ends, for example after a suspension, a deletion, a timeout or a lost lease. The next heartbeat then answers 404 with an API code, or 401. This counts as a rejection, as for every run with a Job token: the flow stops and `Run` returns an error. A 404 without an API code is from the edge proxy and stays a passing failure.
 
 There are no progress events, no completion and no video upload; Echopoint refuses them for such a run. The [waits](webhook-wait.md) still read their requests and emails with the token of the Job.
 

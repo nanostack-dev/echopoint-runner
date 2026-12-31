@@ -556,9 +556,18 @@ func IsJobGone(err error) bool {
 	return ok && statusErr.StatusCode == http.StatusNotFound && statusErr.Code == "RUNNER_JOB_NOT_FOUND"
 }
 
+// AreEventsRefused reports whether the control plane refused progress events
+// because of the job and not of the events: the runner no longer holds the job, for
+// example after a member stopped the run. A heartbeat then tells for certain.
+func AreEventsRefused(err error) bool {
+	statusErr, ok := errors.AsType[*StatusError](err)
+	return ok && (statusErr.StatusCode == http.StatusUnauthorized ||
+		statusErr.Code == "RUNNER_JOB_EVENT_REJECTED" || IsJobGone(err))
+}
+
 // IsRunOver reports whether the control plane answered a call with a job token
 // that the job or its token is no longer known: a 404 with an API code, or a 401.
-// It deleted an unrecorded run, and no later call can bring the run back.
+// It ended or deleted the run, and no later call can bring the run back.
 func IsRunOver(err error) bool {
 	statusErr, ok := errors.AsType[*StatusError](err)
 	return ok && (statusErr.StatusCode == http.StatusUnauthorized ||
