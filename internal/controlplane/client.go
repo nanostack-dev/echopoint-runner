@@ -565,9 +565,17 @@ func AreEventsRefused(err error) bool {
 		statusErr.Code == "RUNNER_JOB_EVENT_REJECTED" || IsJobGone(err))
 }
 
+// IsJobTokenRefused reports whether the control plane no longer takes the token of
+// the job (401 INVALID_JOB_TOKEN): it ended the run, for example because a member
+// stopped it.
+func IsJobTokenRefused(err error) bool {
+	statusErr, ok := errors.AsType[*StatusError](err)
+	return ok && statusErr.StatusCode == http.StatusUnauthorized && statusErr.Code == "INVALID_JOB_TOKEN"
+}
+
 // IsRunOver reports whether the control plane answered a call with a job token
 // that the job or its token is no longer known: a 404 with an API code, or a 401.
-// It ended or deleted the run, and no later call can bring the run back.
+// It deleted an unrecorded run, and no later call can bring the run back.
 func IsRunOver(err error) bool {
 	statusErr, ok := errors.AsType[*StatusError](err)
 	return ok && (statusErr.StatusCode == http.StatusUnauthorized ||

@@ -36,9 +36,9 @@ type Runtime struct {
 	// videosOpen ends when closeVideos is called: a stopping runner has no more time for uploads.
 	videosOpen  context.Context //nolint:containedctx // it is the life of the runner, not of a call
 	closeVideos context.CancelFunc
-	// oneShot says that heartbeats carry the token of the only Job. The control plane
-	// refuses that token once it ended the run, where a runner key gets `rejected`.
-	oneShot bool
+	// unrecorded says that the control plane deletes the run of the only Job when it
+	// ends it, so that its heartbeat then finds no job.
+	unrecorded bool
 	// heartbeatNow asks for a heartbeat before the next regular one.
 	heartbeatNow chan struct{}
 
@@ -268,7 +268,6 @@ func newOneShot(
 	browsers *node.BrowserHost,
 ) (*Runtime, *activeJob) {
 	r := newRuntime(config, controlplane.NewJobClient(config.BaseURL, jobToken, config.RequestTimeout))
-	r.oneShot = true
 	r.browsers = browsers
 	r.bootID = bootID
 	if job.JobToken == "" {
@@ -499,7 +498,7 @@ func (r *Runtime) runHeartbeatLoop(ctx context.Context) error {
 			MaxParallelFlows: r.config.MaxParallelFlows,
 			JobIDs:           jobIDs,
 		})
-		if r.oneShot && controlplane.IsRunOver(err) {
+		if controlplane.IsJobTokenRefused(err) || r.unrecorded && controlplane.IsRunOver(err) {
 			log.Warn().Err(err).Msg("the control plane ended the run")
 			for _, jobID := range jobIDs {
 				r.markJobRejected(jobID)
