@@ -62,6 +62,9 @@ type ClaimNextRequest struct {
 	// Labels are omitted when empty, so a runner without labels sends the
 	// same claim as before labels existed.
 	Labels []string `json:"labels,omitempty"`
+	// TestsOf (prototype) claims only a test that the named run waits for. The run
+	// lends its slot, so the claim may go one over max_parallel_flows.
+	TestsOf *uuid.UUID `json:"tests_of,omitempty"`
 }
 
 // CapabilitySecretOutputs declares that this runner masks secret node outputs.
@@ -132,6 +135,9 @@ const CapabilityBrowserSession = "browser_session"
 // in a Cloud job and every redirect elsewhere.
 const CapabilityFollowRedirects = "follow_redirects"
 
+// CapabilityRunTests (prototype) declares that this runner runs `run_tests` nodes.
+const CapabilityRunTests = "run_tests_node"
+
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
 	return []string{
@@ -143,6 +149,7 @@ func Capabilities() []string {
 		CapabilityRedisNode,
 		CapabilityPostgresRollback,
 		CapabilityFollowRedirects,
+		CapabilityRunTests,
 	}
 }
 

@@ -23,6 +23,8 @@ const (
 	KindRedis       Kind = "redis"
 	KindBash        Kind = "bash"
 	KindBrowser     Kind = "browser"
+	// KindRunTests is a prototype: it runs test flows and waits for their verdict.
+	KindRunTests Kind = "run_tests"
 )
 
 // RunWhen controls whether a node runs only on the success path or also after

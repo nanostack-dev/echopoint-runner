@@ -292,6 +292,11 @@ func (r *Runtime) startHeartbeats(ctx context.Context) func() {
 
 func (r *Runtime) executeClaimedJob(ctx context.Context, active *activeJob) (Outcome, error) {
 	defer r.releaseSlot()
+	return r.executeInSlot(ctx, active)
+}
+
+// executeInSlot runs a Job in a slot that the caller holds.
+func (r *Runtime) executeInSlot(ctx context.Context, active *activeJob) (Outcome, error) {
 	defer r.removeActiveJob(active.job.JobID)
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -376,7 +381,8 @@ func (r *Runtime) runFlow(
 		runner.WithDynamicVars(dynamicvars.New(job.ExecutionID.String())),
 		runner.WithSecretInputKeys(job.SecretInputKeys),
 		runner.WithSecretTexts(job.ReplacedSecrets),
-		runner.WithContext(httpcall.WithPacer(jobContext(ctx, job), r.requestPacer)),
+		runner.WithContext(node.WithSlotLender(
+			httpcall.WithPacer(jobContext(ctx, job), r.requestPacer), r.slotLender(job))),
 		runner.WithHTTPCallLimit(job.MaxHTTPCallsPerExecution),
 		runner.WithMaxResponseBytes(r.config.MaxResponseBytes),
 		runner.WithResponseBudget(r.responseBudget),
