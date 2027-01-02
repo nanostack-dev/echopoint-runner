@@ -17,7 +17,7 @@ sequenceDiagram
 
 ## Data
 
-The runner reads only `timeout_ms`: 1000 to 3600000, 600000 by default. Echopoint reads the other fields, such as `tags` and `flow_ids`, from its own copy of the flow, so a runner cannot ask for other tests than the flow names. [Flow files](flow-files.md#run-tests-steps) list them all. No field is a template.
+The runner reads only `timeout_ms`: 1000 to 3600000, 600000 by default. A run with a time limit, as a Cloud run has, ends the wait earlier when the limit comes first: it keeps 15 s for the stop and the steps after a failure, or a tenth of the time left when that is less. The message then names the time that applied. Echopoint reads the other fields, such as `tags` and `flow_ids`, from its own copy of the flow, so a runner cannot ask for other tests than the flow names. [Flow files](flow-files.md#run-tests-steps) list them all. No field is a template.
 
 ## Calls
 

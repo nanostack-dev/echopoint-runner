@@ -33,6 +33,11 @@ const (
 	// stopTestsTimeout bounds the call that stops the tests, retries included. The
 	// end of a cancelled run waits for it.
 	stopTestsTimeout = 15 * time.Second
+	// A run with a time limit keeps stopTestsTimeout of it for the stop and the steps
+	// after a failure, but at most one part in stopTestsShare of what is left.
+	stopTestsShare = 10
+	// shownTimeout rounds the time that a message names.
+	shownTimeout = 100 * time.Millisecond
 
 	// A failure names this many tests, each name cut to this many characters.
 	maxNamedTests  = 3
@@ -186,7 +191,11 @@ func (n *RunTestsNode) run(ctx spi.ExecutionContext) (TestBatch, error) {
 }
 
 func (n *RunTestsNode) runTests(ctx context.Context, tests stepTests) (TestBatch, error) {
-	waitCtx, cancel := context.WithTimeout(ctx, n.timeout())
+	if ctx.Err() != nil {
+		return TestBatch{}, ctx.Err() // Nothing started, and a stop would use up the time of the cleanup steps.
+	}
+	timeout, cut := n.timeout(ctx)
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	batch, err := tests.batches.StartTests(waitCtx, tests.address)
 	if _, refused := spi.AsUserError(err); refused {
@@ -208,20 +217,20 @@ func (n *RunTestsNode) runTests(ctx context.Context, tests stepTests) (TestBatch
 
 	// Whatever ended the wait, tests can be running: also when no answer said so. A
 	// start without an answer can even store them after the stop.
-	timedOut := waitCtx.Err() != nil
+	runEnded, timedOut := ctx.Err(), waitCtx.Err() != nil
 	last := batch
 	batch, stopErr := tests.stop(ctx, last, timedOut && !confirmed)
 	switch {
 	case errors.Is(stopErr, ErrRunOver):
 		return batch, endOfRun(ctx, stopErr)
-	case ctx.Err() != nil:
-		return batch, ctx.Err()
+	case runEnded != nil:
+		return batch, runEnded
 	case !timedOut:
 		return batch, err
 	case stopErr == nil && (batch.Status == testsPassed || batch.Status == testsFailed):
 		return batch, testsVerdict(batch) // The last test ended between the last read and the stop.
 	default:
-		return batch, n.timeoutError(last, stopErr)
+		return batch, timeoutError(last, timeout, cut, stopErr)
 	}
 }
 
@@ -238,19 +247,32 @@ func endOfRun(ctx context.Context, err error) error {
 	}
 }
 
-func (n *RunTestsNode) timeout() time.Duration {
-	if n.Data.TimeoutMs <= 0 {
-		return defaultRunTestsTimeoutMs * time.Millisecond
+// timeout is how long the node waits for the tests, and whether that is shorter than
+// timeout_ms because the run on ctx reaches its time limit before.
+func (n *RunTestsNode) timeout(ctx context.Context) (time.Duration, bool) {
+	timeout := defaultRunTestsTimeoutMs * time.Millisecond
+	if n.Data.TimeoutMs > 0 {
+		timeout = time.Duration(n.Data.TimeoutMs) * time.Millisecond
 	}
-	return time.Duration(n.Data.TimeoutMs) * time.Millisecond
+	deadline, limited := ctx.Deadline()
+	if !limited {
+		return timeout, false
+	}
+	left := time.Until(deadline)
+	left -= min(stopTestsTimeout, left/stopTestsShare)
+	return min(timeout, left), left < timeout
 }
 
 // timeoutError counts the tests that had not ended in last, the state before the stop.
-func (n *RunTestsNode) timeoutError(last TestBatch, stopErr error) error {
-	message := fmt.Sprintf("Echopoint did not confirm within %s that it started the tests", n.timeout())
+func timeoutError(last TestBatch, timeout time.Duration, cut bool, stopErr error) error {
+	waited := timeout.Round(shownTimeout).String()
+	if cut {
+		waited += " (the time that the run had left)"
+	}
+	message := fmt.Sprintf("Echopoint did not confirm within %s that it started the tests", waited)
 	stopped := ""
 	if last.Total > 0 {
-		message = fmt.Sprintf("%d of %d tests had not ended after %s", last.unended(), last.Total, n.timeout())
+		message = fmt.Sprintf("%d of %d tests had not ended after %s", last.unended(), last.Total, waited)
 		stopped = " and were stopped"
 	}
 	if stopErr != nil {

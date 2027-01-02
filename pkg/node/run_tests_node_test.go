@@ -17,7 +17,10 @@ import (
 	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
-const testsAddress = "https://echopoint.test/runner/jobs/job/tests"
+const (
+	testsAddress = "https://echopoint.test/runner/jobs/job/tests"
+	stopAnswer   = 3 * time.Second
+)
 
 // fakeTests is an Echopoint whose batch moves with the clock. state gives the batch
 // at a time since the start, and stop the answer to a stop; without one the tests are cancelled.
@@ -243,6 +246,57 @@ func TestRunTestsTimeoutStopsTheTests(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The run keeps time for the stop and for the steps after a failure. A Cloud run lasts as long
+// as the default timeout.
+func TestRunTestsTimesOutBeforeTheRunReachesItsLimit(t *testing.T) {
+	const left = " (the time that the run had left)"
+	tests := map[string]struct {
+		limit, timeout time.Duration
+		data, waited   string
+	}{
+		"the default":         {10 * time.Minute, 585 * time.Second, `{}`, "9m45s" + left},
+		"little time left":    {20 * time.Second, 18 * time.Second, `{"timeout_ms":60000}`, "18s" + left},
+		"more than it needs":  {10 * time.Minute, 5 * time.Second, `{"timeout_ms":5000}`, "5s"},
+		"as much as it needs": {20 * time.Second, 18 * time.Second, `{"timeout_ms":18000}`, "18s"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), test.limit)
+				defer cancel()
+				fake := &fakeTests{
+					state: func(time.Duration) (node.TestBatch, error) {
+						return node.TestBatch{
+							Status: "running",
+							Total:  1,
+							Tests:  []node.TestRun{{Status: "running"}},
+						}, nil
+					},
+					// The limit can pass during the stop: the tests still ran out of time first.
+					stop: func(time.Duration) (node.TestBatch, error) {
+						time.Sleep(stopAnswer)
+						return node.TestBatch{Status: "cancelled", Total: 1}, nil
+					},
+				}
+				result, err := runTests(ctx, t, fake, test.data)
+				requireCode(t, result, err, "TESTS_TIMEOUT",
+					"1 of 1 tests had not ended after "+test.waited+" and were stopped")
+				assert.Equal(t, test.timeout+stopAnswer, time.Since(fake.started))
+			})
+		})
+	}
+}
+
+// A call would only use up the time that the cleanup steps of the run have.
+func TestRunTestsCallsNobodyInARunThatHasEnded(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	fake := &fakeTests{stop: notStarted}
+	result, err := runTests(ctx, t, fake, `{}`)
+	requireCode(t, result, err, "RUN_TESTS_STOPPED", "the run stopped before its tests ended")
+	assert.Empty(t, fake.calls)
 }
 
 func TestRunTestsWaitsTenMinutesByDefault(t *testing.T) {
