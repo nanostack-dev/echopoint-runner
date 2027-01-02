@@ -45,10 +45,20 @@ const (
 	testsTimeoutCode        = "TESTS_TIMEOUT"
 	testsStoppedCode        = "RUN_TESTS_STOPPED"
 	runTestsUnavailableCode = "RUN_TESTS_UNAVAILABLE"
+
+	// testsNotStartedCode is Echopoint's answer to a stop of tests it does not know.
+	testsNotStartedCode = "TESTS_NOT_STARTED"
 )
+
+// ErrRunOver is the error of a TestBatches call that Echopoint refused because the
+// run has ended, for example because a member stopped it.
+var ErrRunOver = errors.New("the run was ended by Echopoint")
 
 // Statuses of a batch of tests and of one test.
 const (
+	testsQueued    = "queued"
+	testsStarting  = "starting"
+	testsWaiting   = "waiting"
 	testsRunning   = "running"
 	testsPassed    = "passed"
 	testsFailed    = "failed"
@@ -93,7 +103,8 @@ type TestRun struct {
 
 // TestBatches calls Echopoint for the run_tests nodes of a run. Each method
 // repeats its call over a passing fault until ctx ends, and returns a refusal of
-// Echopoint as a spi.UserError with Echopoint's code.
+// Echopoint as a spi.UserError with Echopoint's code. Before a method returns
+// ErrRunOver it cancels the context of the run, so that no other step starts.
 type TestBatches interface {
 	// StartTests starts the tests at address, or finds those that an earlier call
 	// started.
@@ -169,35 +180,61 @@ func (n *RunTestsNode) run(ctx spi.ExecutionContext) (TestBatch, error) {
 			nil,
 		)
 	}
-	tests := stepTests{
+	return n.runTests(ctx.Context(), stepTests{
 		batches: batches, address: strings.TrimRight(base, "/") + "/" + url.PathEscape(n.GetID()), nodeID: n.GetID(),
-	}
+	})
+}
 
-	waitCtx, cancel := context.WithTimeout(ctx.Context(), n.timeout())
+func (n *RunTestsNode) runTests(ctx context.Context, tests stepTests) (TestBatch, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, n.timeout())
 	defer cancel()
-	batch, err := batches.StartTests(waitCtx, tests.address)
+	batch, err := tests.batches.StartTests(waitCtx, tests.address)
 	if _, refused := spi.AsUserError(err); refused {
 		return batch, err // No test started.
 	}
-	if err == nil {
+	confirmed := err == nil
+	if confirmed {
 		batch, err = tests.wait(waitCtx, batch)
 	}
 	if err == nil {
-		return batch, testsVerdict(batch)
+		err = testsVerdict(batch)
+		if _, failed := spi.AsUserError(err); failed || err == nil {
+			return batch, err
+		}
+	}
+	if errors.Is(err, ErrRunOver) {
+		return batch, endOfRun(ctx, err)
 	}
 
-	// Whatever ended the wait, tests can be running: also when no answer said so.
+	// Whatever ended the wait, tests can be running: also when no answer said so. A
+	// start without an answer can even store them after the stop.
+	timedOut := waitCtx.Err() != nil
 	last := batch
-	batch, stopErr := tests.stop(ctx.Context(), last)
+	batch, stopErr := tests.stop(ctx, last, timedOut && !confirmed)
 	switch {
-	case ctx.Context().Err() != nil:
-		return batch, ctx.Context().Err()
-	case waitCtx.Err() == nil:
+	case errors.Is(stopErr, ErrRunOver):
+		return batch, endOfRun(ctx, stopErr)
+	case ctx.Err() != nil:
+		return batch, ctx.Err()
+	case !timedOut:
 		return batch, err
-	case stopErr == nil && batch.Status == testsPassed:
-		return batch, nil // The last test passed between the last read and the timeout.
+	case stopErr == nil && (batch.Status == testsPassed || batch.Status == testsFailed):
+		return batch, testsVerdict(batch) // The last test ended between the last read and the stop.
 	default:
 		return batch, n.timeoutError(last, stopErr)
+	}
+}
+
+// endOfRun waits until ctx, the context of the run, ends, which ErrRunOver
+// announces. The cleanup steps of a flow learn of it a moment later than the others.
+func endOfRun(ctx context.Context, err error) error {
+	timer := time.NewTimer(stopTestsTimeout)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return err
 	}
 }
 
@@ -213,8 +250,7 @@ func (n *RunTestsNode) timeoutError(last TestBatch, stopErr error) error {
 	message := fmt.Sprintf("Echopoint did not confirm within %s that it started the tests", n.timeout())
 	stopped := ""
 	if last.Total > 0 {
-		message = fmt.Sprintf("%d of %d tests had not ended after %s",
-			last.Total-last.Passed-last.Failed, last.Total, n.timeout())
+		message = fmt.Sprintf("%d of %d tests had not ended after %s", last.unended(), last.Total, n.timeout())
 		stopped = " and were stopped"
 	}
 	if stopErr != nil {
@@ -262,19 +298,11 @@ type stepTests struct {
 	nodeID  string
 }
 
-// wait reads the tests until they end. With an error it returns the last state
+// wait reads the tests while they run. With an error it returns the last state
 // that it read.
 func (t stepTests) wait(ctx context.Context, batch TestBatch) (TestBatch, error) {
 	interval := firstTestsPoll
-	for {
-		switch batch.Status {
-		case testsPassed, testsFailed, testsCancelled:
-			return batch, nil
-		case testsRunning:
-		default:
-			return batch, fmt.Errorf("the tests have the status %s, which this runner does not know",
-				quoted(batch.Status))
-		}
+	for batch.Status == testsRunning {
 		if err := sleepCtx(ctx, interval); err != nil {
 			return batch, err
 		}
@@ -289,14 +317,24 @@ func (t stepTests) wait(ctx context.Context, batch TestBatch) (TestBatch, error)
 		}
 		batch = next
 	}
+	return batch, nil
 }
 
 // stop cancels the tests, also when the run itself was cancelled. Without an
-// answer it returns last. Echopoint also stops them when the run ends.
-func (t stepTests) stop(ctx context.Context, last TestBatch) (TestBatch, error) {
+// answer it returns last. Echopoint also stops them when the run ends. With
+// lateStart the start may still be in progress there, so stop asks again while
+// Echopoint knows no tests.
+func (t stepTests) stop(ctx context.Context, last TestBatch, lateStart bool) (TestBatch, error) {
 	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTestsTimeout)
 	defer cancel()
 	stopped, err := t.batches.StopTests(stopCtx, t.address)
+	for interval := firstTestsPoll; lateStart && spi.ErrorCode(err) == testsNotStartedCode; {
+		if sleepCtx(stopCtx, interval) != nil {
+			break
+		}
+		stopped, err = t.batches.StopTests(stopCtx, t.address)
+		interval = min(interval*testsPollGrowth, maxTestsPoll)
+	}
 	if err != nil {
 		log.Warn().Str("nodeID", t.nodeID).Str("error", spi.SafeErrorMessage(err)).
 			Msg("could not stop the tests of a run_tests node")
@@ -305,10 +343,20 @@ func (t stepTests) stop(ctx context.Context, last TestBatch) (TestBatch, error) 
 	return stopped, nil
 }
 
-// testsVerdict is nil when every test passed.
+// testsVerdict is nil when every test passed, and a spi.UserError when the tests
+// ended otherwise. Any other error is an answer that this runner does not
+// understand: an unknown status, or a pass that the counts deny.
 func testsVerdict(batch TestBatch) error {
-	if batch.Status == testsPassed {
-		return nil
+	switch batch.Status {
+	case testsPassed:
+		if batch.Total > 0 && batch.Passed == batch.Total && batch.Failed == 0 {
+			return nil
+		}
+		return fmt.Errorf("the tests have the status %q with %d passed and %d failed of %d",
+			testsPassed, batch.Passed, batch.Failed, batch.Total)
+	case testsFailed, testsCancelled:
+	default:
+		return fmt.Errorf("the tests have the status %s, which this runner does not know", quoted(batch.Status))
 	}
 	if batch.Failed == 0 {
 		return spi.NewUserError(testsFailedCode,
@@ -339,6 +387,19 @@ func quoted(name string) string {
 		name = string(runes[:maxQuotedRunes]) + "…"
 	}
 	return strconv.Quote(name)
+}
+
+// unended counts the tests that had still to end: not those that Echopoint decided
+// not to start.
+func (b TestBatch) unended() int {
+	count := 0
+	for _, test := range b.Tests {
+		switch test.Status {
+		case testsQueued, testsStarting, testsWaiting, testsRunning:
+			count++
+		}
+	}
+	return count
 }
 
 // outputs are plain maps and lists, as template references and assertions need.

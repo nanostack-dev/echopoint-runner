@@ -53,7 +53,7 @@ type Runtime struct {
 type activeJob struct {
 	job       *controlplane.ClaimedJob
 	startedAt time.Time
-	// cancel stops the job's run; a rejected heartbeat calls it with errLeaseRejected.
+	// cancel stops the job's run; a rejected Job calls it with errLeaseRejected.
 	cancel context.CancelCauseFunc
 }
 
@@ -377,7 +377,7 @@ func (r *Runtime) runFlow(
 		runner.WithSecretInputKeys(job.SecretInputKeys),
 		runner.WithSecretTexts(job.ReplacedSecrets),
 		runner.WithContext(node.WithTestBatches(
-			httpcall.WithPacer(jobContext(ctx, job), r.requestPacer), r.client)),
+			httpcall.WithPacer(jobContext(ctx, job), r.requestPacer), r.testsOf(job))),
 		runner.WithHTTPCallLimit(job.MaxHTTPCallsPerExecution),
 		runner.WithMaxResponseBytes(r.config.MaxResponseBytes),
 		runner.WithResponseBudget(r.responseBudget),

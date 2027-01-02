@@ -20,11 +20,11 @@ import (
 const testsAddress = "https://echopoint.test/runner/jobs/job/tests"
 
 // fakeTests is an Echopoint whose batch moves with the clock. state gives the batch
-// at a time since the start; stop answers the stop, and is state without one.
+// at a time since the start, and stop the answer to a stop; without one the tests are cancelled.
 type fakeTests struct {
-	startErr, stopErr error
-	state             func(since time.Duration) (node.TestBatch, error)
-	stop              func() node.TestBatch
+	startErr error
+	state    func(since time.Duration) (node.TestBatch, error)
+	stop     func(since time.Duration) (node.TestBatch, error)
 
 	started   time.Time
 	addresses []string
@@ -61,11 +61,8 @@ func (f *fakeTests) ReadTests(_ context.Context, address string) (node.TestBatch
 func (f *fakeTests) StopTests(ctx context.Context, address string) (node.TestBatch, error) {
 	f.call("stop", address)
 	f.stopCtx = ctx.Err()
-	if f.stopErr != nil {
-		return node.TestBatch{}, f.stopErr
-	}
 	if f.stop != nil {
-		return f.stop(), nil
+		return f.stop(time.Since(f.started))
 	}
 	return node.TestBatch{Status: "cancelled"}, nil
 }
@@ -87,6 +84,10 @@ func runningUntil(end time.Duration, last node.TestBatch) func(time.Duration) (n
 		}
 		return last, nil
 	}
+}
+
+func notStarted(time.Duration) (node.TestBatch, error) {
+	return node.TestBatch{}, spi.NewUserError("TESTS_NOT_STARTED", "This step started no tests.", nil)
 }
 
 func decodeRunTests(t *testing.T, id, data string) node.AnyNode {
@@ -214,16 +215,20 @@ func TestRunTestsNamesTheTestsThatDidNotPass(t *testing.T) {
 
 func TestRunTestsTimeoutStopsTheTests(t *testing.T) {
 	running := func(time.Duration) (node.TestBatch, error) {
-		return node.TestBatch{Status: "running", Total: 3, Passed: 1}, nil
+		return node.TestBatch{Status: "running", Total: 7, Passed: 1, Failed: 1, Tests: []node.TestRun{
+			{Status: "passed"}, {Status: "failed"}, {Status: "not_started"},
+			{Status: "queued"}, {Status: "starting"}, {Status: "waiting"}, {Status: "running"},
+		}}, nil
 	}
+	down := func(time.Duration) (node.TestBatch, error) { return node.TestBatch{}, errors.New("down") }
 	tests := []struct {
 		name    string
 		fake    *fakeTests
 		message string
 	}{
-		{"stopped", &fakeTests{state: running}, "2 of 3 tests had not ended after 5s and were stopped"},
-		{"no answer to the stop", &fakeTests{state: running, stopErr: errors.New("down")},
-			"2 of 3 tests had not ended after 5s; Echopoint did not confirm that it stopped them"},
+		{"stopped", &fakeTests{state: running}, "4 of 7 tests had not ended after 5s and were stopped"},
+		{"no answer to the stop", &fakeTests{state: running, stop: down},
+			"4 of 7 tests had not ended after 5s; Echopoint did not confirm that it stopped them"},
 		{"no answer to the start", &fakeTests{}, "Echopoint did not confirm within 5s that it started the tests"},
 	}
 	for _, test := range tests {
@@ -250,18 +255,115 @@ func TestRunTestsWaitsTenMinutesByDefault(t *testing.T) {
 	})
 }
 
-// The last test can pass after the last read and before the timeout.
-func TestRunTestsPassesWhenTheStopFindsThatEveryTestPassed(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		fake := &fakeTests{
-			state: runningUntil(time.Hour, node.TestBatch{}),
-			stop:  func() node.TestBatch { return node.TestBatch{Status: "passed", Total: 2, Passed: 2} },
+// The last test can end after the last read and before the stop.
+func TestRunTestsTakesTheVerdictThatTheStopFinds(t *testing.T) {
+	tests := map[string]struct {
+		batch         node.TestBatch
+		code, message string
+	}{
+		"passed": {batch: node.TestBatch{Status: "passed", Total: 2, Passed: 2}},
+		"failed": {
+			node.TestBatch{Status: "failed", Total: 2, Passed: 1, Failed: 1, Tests: []node.TestRun{
+				{FlowName: "Login", Status: "passed"}, {FlowName: "Pay", Status: "failed"},
+			}},
+			"TESTS_FAILED", `1 of 2 tests did not pass: "Pay"`,
+		},
+		"a pass that the counts deny": {
+			node.TestBatch{Status: "passed", Total: 3, Passed: 1, Failed: 2},
+			"RUN_TESTS_UNAVAILABLE", "Echopoint did not answer about the tests as expected: " +
+				`the tests have the status "passed" with 1 passed and 2 failed of 3`,
+		},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fake := &fakeTests{
+					state: runningUntil(time.Hour, node.TestBatch{Total: 2}),
+					stop:  func(time.Duration) (node.TestBatch, error) { return test.batch, nil },
+				}
+				result, err := runTests(t.Context(), t, fake, `{"timeout_ms":5000}`)
+				if test.code == "" {
+					require.NoError(t, err)
+				} else {
+					requireCode(t, result, err, test.code, test.message)
+				}
+				outputs, _ := result["outputs"].(map[string]any)
+				assert.InDelta(t, test.batch.Passed, outputs["passed"], 0)
+			})
+		})
+	}
+}
+
+// Echopoint can still be choosing the tests when the node gives up: it then stores them after
+// the first stop.
+func TestRunTestsStopsTestsThatStartAfterTheTimeout(t *testing.T) {
+	const noStart = "Echopoint did not confirm within 5s that it started the tests"
+	from := func(stored time.Duration) func(time.Duration) (node.TestBatch, error) {
+		return func(since time.Duration) (node.TestBatch, error) {
+			if since < stored {
+				return notStarted(since)
+			}
+			return node.TestBatch{Status: "cancelled", Total: 2}, nil
 		}
-		result, err := runTests(t.Context(), t, fake, `{"timeout_ms":5000}`)
-		require.NoError(t, err)
-		outputs, _ := result["outputs"].(map[string]any)
-		assert.InDelta(t, 2, outputs["passed"], 0)
+	}
+	tests := map[string]struct {
+		stored, ended time.Duration
+		stops         int
+		message       string
+	}{
+		"soon":  {7 * time.Second, 8 * time.Second, 3, noStart},
+		"never": {time.Hour, 20 * time.Second, 7, noStart + "; Echopoint did not confirm that it stopped them"},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				fake := &fakeTests{stop: from(test.stored)}
+				result, err := runTests(t.Context(), t, fake, `{"timeout_ms":5000}`)
+				requireCode(t, result, err, "TESTS_TIMEOUT", test.message)
+				assert.Equal(t, test.stops, fake.stops())
+				assert.Equal(t, test.ended, time.Since(fake.started))
+			})
+		})
+	}
+	t.Run("the start has its answer", func(t *testing.T) {
+		fake := &fakeTests{startErr: errors.New("control plane error (400)"), stop: notStarted}
+		_, err := runTests(t.Context(), t, fake, `{}`)
+		require.EqualError(t, err, "control plane error (400)")
+		assert.Equal(t, 1, fake.stops())
 	})
+}
+
+// Whichever call learns it, the node waits for the run to end: until then the engine would start
+// the steps that follow a failure.
+func TestRunTestsEndsWithTheRunThatEchopointEnded(t *testing.T) {
+	running := node.TestBatch{Status: "running", Total: 1}
+	for last, calls := range map[string][]string{
+		"start": {"start"}, "read": {"start", "read"}, "stop": {"start", "read", "read", "stop"},
+	} {
+		t.Run(last, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				over := func() error {
+					time.AfterFunc(time.Second, cancel)
+					return fmt.Errorf("%w: 401", node.ErrRunOver)
+				}
+				fake := &fakeTests{
+					state: func(since time.Duration) (node.TestBatch, error) {
+						if last == "start" || last == "read" && since > 0 {
+							return node.TestBatch{}, over()
+						}
+						return running, nil
+					},
+					stop: func(time.Duration) (node.TestBatch, error) { return node.TestBatch{}, over() },
+				}
+				result, err := runTests(ctx, t, fake, `{"timeout_ms":5000}`)
+				require.ErrorIs(t, err, context.Canceled)
+				requireCode(t, result, err, "RUN_TESTS_STOPPED", "the run stopped before its tests ended")
+				assert.Equal(t, calls, fake.calls)
+			})
+		})
+	}
 }
 
 func TestRunTestsStopsTheTestsOfACancelledRun(t *testing.T) {
@@ -316,6 +418,12 @@ func TestRunTestsStopsTheTestsAfterAnAnswerItCannotRead(t *testing.T) {
 		},
 		`the tests have the status "paused", which this runner does not know`: {
 			state: runningUntil(0, node.TestBatch{Status: "paused", Total: 1}),
+		},
+		`the tests have the status "passed" with 0 passed and 0 failed of 0`: {
+			state: runningUntil(0, node.TestBatch{Status: "passed"}),
+		},
+		`the tests have the status "passed" with 1 passed and 2 failed of 3`: {
+			state: runningUntil(0, node.TestBatch{Status: "passed", Total: 3, Passed: 1, Failed: 2}),
 		},
 	}
 	for message, fake := range tests {

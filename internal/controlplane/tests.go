@@ -20,7 +20,7 @@ const (
 	// maxTestsAnswerBytes holds the largest batch with room to spare: 20 KiB for
 	// each of 200 tests.
 	maxTestsAnswerBytes = 4 << 20
-	// maxRefusalBytes cuts the message of a refusal, which the node reports.
+	// maxRefusalBytes cuts the text of an error answer, which the node reports.
 	maxRefusalBytes = 1 << 10
 )
 
@@ -101,23 +101,29 @@ func testsStatusError(resp *http.Response, answer []byte) error {
 		if statusErr.Code == "" {
 			statusErr.Detail = http.StatusText(resp.StatusCode)
 		}
+		statusErr.Message, statusErr.Detail = cutRefusal(statusErr.Message), cutRefusal(statusErr.Detail)
 	}
 	return err
 }
 
-// refusalOf turns a refusal into a spi.UserError with Echopoint's code. Any other
-// error stays as it is.
+func cutRefusal(text string) string {
+	if len(text) <= maxRefusalBytes {
+		return text
+	}
+	return strings.ToValidUTF8(text[:maxRefusalBytes], "") + "…"
+}
+
+// refusalOf turns a refusal of the tests (409) into a spi.UserError with Echopoint's
+// code: the author of the flow can act on it. Any other error stays as it is, a
+// fault of the two programs.
 func refusalOf(err error) error {
 	statusErr, ok := errors.AsType[*StatusError](err)
-	if !ok || statusErr.Code == "" || IsTransient(statusErr) {
+	if !ok || statusErr.Code == "" || statusErr.StatusCode != http.StatusConflict {
 		return err
 	}
 	message := statusErr.Message
 	if message == "" {
 		message = "Echopoint refused to run the tests"
-	}
-	if len(message) > maxRefusalBytes {
-		message = strings.ToValidUTF8(message[:maxRefusalBytes], "") + "…"
 	}
 	return spi.NewUserError(statusErr.Code, message, nil)
 }

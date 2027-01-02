@@ -27,6 +27,8 @@ The runner reads only `timeout_ms`: 1000 to 3600000, 600000 by default. Echopoin
 - The runner waits 1 s before a read, then twice as long after each read that finds no test ended, up to 3 s. A test that ended makes room for the next one, which only a read starts, so the wait goes back to 1 s.
 - An answer may have at most 4 MiB.
 - `DELETE` has 15 s of its own, retries included, and does not end with the context of the run. When it gets no answer, Echopoint stops the tests once it sees the run end.
+- When `timeout_ms` is over before the `PUT` has its answer, Echopoint can store the tests after the first `DELETE`. So the runner repeats a `DELETE` that gets `TESTS_NOT_STARTED`, within the same 15 s.
+- 401 `INVALID_JOB_TOKEN` or 404 `RUNNER_JOB_NOT_FOUND` means that Echopoint ended the run, for example because a member stopped it. The runtime then [rejects the Job](architecture.md) as after a rejected heartbeat ([`runtime/tests.go`](../../internal/runtime/tests.go)): no cleanup or `on_failure` step starts, and no completion is sent.
 
 ## Result
 
@@ -35,10 +37,10 @@ The outputs are `total`, `passed`, `failed` and `tests`, also when the node fail
 | Code | Meaning |
 | --- | --- |
 | `TESTS_FAILED` | The tests ended and not all passed. The message names up to 3 of them, each name cut to 80 characters. |
-| `TESTS_TIMEOUT` | The tests had not ended after `timeout_ms`, and were stopped. When the answer to the stop says that every test passed, the node passes. |
-| `RUN_TESTS_UNAVAILABLE` | The run has no `run_tests.url` or job token, as a local run, or the node is inside a loop, a poll or a module. Also an answer that the runner cannot read, which it logs as a fault of its own. |
+| `TESTS_TIMEOUT` | The tests had not ended after `timeout_ms`, and were stopped. The message counts the tests that were queued, starting, waiting or running. When the answer to the stop says that the tests had already ended, their verdict counts instead. |
+| `RUN_TESTS_UNAVAILABLE` | The run has no `run_tests.url` or job token, as a local run, or the node is inside a loop, a poll or a module. Also an answer that the runner does not understand, which it logs as a fault of its own: a 400, an unknown status, or `passed` when the counts do not say that every test passed. |
 | `RUN_TESTS_STOPPED` | The run was cancelled or reached its time limit. |
-| Any other | A refusal of Echopoint with its own code and message, such as `TESTS_NOT_FOUND`. Nothing started. |
+| Any other | A refusal of Echopoint (409) with its own code and message, such as `TESTS_NOT_FOUND`. Nothing started. |
 
 ## Capability
 

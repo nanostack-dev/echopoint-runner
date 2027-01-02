@@ -176,24 +176,24 @@ func TestTestsCallsCarryTheJobTokenAndNotTheAPIKey(t *testing.T) {
 	}
 }
 
+func refusal(t *testing.T, status int, code, message string) http.HandlerFunc {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"errors": []any{map[string]any{"code": code, "message": message}}})
+	require.NoError(t, err)
+	return answer(status, string(body))
+}
+
 func TestTestsRefusalKeepsItsCode(t *testing.T) {
-	refusal := func(status int, code, message string) http.HandlerFunc {
-		body, err := json.Marshal(map[string]any{"errors": []any{map[string]any{"code": code, "message": message}}})
-		require.NoError(t, err)
-		return answer(status, string(body))
-	}
 	tests := []struct {
 		name, code, message string
 		answer              http.HandlerFunc
 	}{
 		{"conflict", "TESTS_LIMIT", "31 tests, 20 allowed",
-			refusal(http.StatusConflict, "TESTS_LIMIT", "31 tests, 20 allowed")},
-		{"job gone", "RUNNER_JOB_NOT_FOUND", "no such job",
-			refusal(http.StatusNotFound, "RUNNER_JOB_NOT_FOUND", "no such job")},
+			refusal(t, http.StatusConflict, "TESTS_LIMIT", "31 tests, 20 allowed")},
 		{"no message", "TESTS_NO_RUNNER", "Echopoint refused to run the tests",
-			refusal(http.StatusConflict, "TESTS_NO_RUNNER", "")},
+			refusal(t, http.StatusConflict, "TESTS_NO_RUNNER", "")},
 		{"a long message", "TESTS_LIMIT", strings.Repeat("é", 512) + "…",
-			refusal(http.StatusConflict, "TESTS_LIMIT", strings.Repeat("é", 5000))},
+			refusal(t, http.StatusConflict, "TESTS_LIMIT", strings.Repeat("é", 5000))},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -220,6 +220,8 @@ func TestTestsFaultsSayNothingSecret(t *testing.T) {
 		answer        http.HandlerFunc
 	}{
 		{"proxy refusal", "control plane error (403): Forbidden", answer(http.StatusForbidden, proxyPage)},
+		{"bad request", "control plane error (400): VALIDATION_ERROR: éé",
+			refusal(t, http.StatusBadRequest, "VALIDATION_ERROR", strings.Repeat("é", 5000))},
 		{"no JSON", "decode the tests", answer(http.StatusOK, proxyPage)},
 		{"too large", "the answer is larger than 4194304 bytes",
 			answer(http.StatusOK, `{"status":"`+strings.Repeat("a", 5<<20)+`"}`)},
@@ -229,13 +231,15 @@ func TestTestsFaultsSayNothingSecret(t *testing.T) {
 			server, client := newTestsServer(t, false, test.answer)
 			result, err := runStep(t, server, client)
 			require.ErrorContains(t, err, test.message)
+			_, isUserError := spi.AsUserError(err)
+			assert.False(t, isUserError, "it is a fault of the two programs")
 			raw, marshalErr := json.Marshal(result)
 			require.NoError(t, marshalErr)
 			for _, text := range []string{err.Error(), string(raw)} {
 				assert.NotContains(t, text, testsJobToken)
 				assert.NotContains(t, text, server.URL)
 				assert.NotContains(t, text, proxyPage)
-				assert.Less(t, len(text), 1000)
+				assert.Less(t, len(text), 3000)
 			}
 			assert.Equal(t, []string{"PUT " + testsPath, "DELETE " + testsPath}, server.seen())
 		})
