@@ -50,6 +50,7 @@ func TestStepOfEveryKindStoppedWithItsRunReportsAFailedResult(t *testing.T) {
 		"bash":         `{"command":"sleep 60","timeout_ms":60000}`,
 		"postgres":     `{"url":"postgres://u:p@127.0.0.1:1/db","statement":"SELECT 1"}`,
 		"redis":        `{"url":"redis://127.0.0.1:1/0","command":"GET","args":["k"]}`,
+		"run_tests":    `{"tags":["smoke"]}`,
 	}
 	for kind, data := range kinds {
 		t.Run(kind, func(t *testing.T) {

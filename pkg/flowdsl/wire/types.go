@@ -42,6 +42,7 @@ const (
 	EmailWaitFlowNodeTypeEmailWait EmailWaitFlowNodeType = "email_wait"
 	InputFlowNodeTypeInput         InputFlowNodeType     = "input"
 	OutputFlowNodeTypeOutput       OutputFlowNodeType    = "output"
+	RunTestsFlowNodeTypeRunTests   RunTestsFlowNodeType  = "run_tests"
 )
 
 const (
@@ -55,8 +56,9 @@ const (
 )
 
 const (
-	FlowRoleFunction FlowRole = "function"
-	FlowRoleTest     FlowRole = "test"
+	FlowRoleAutomation FlowRole = "automation"
+	FlowRoleFunction   FlowRole = "function"
+	FlowRoleTest       FlowRole = "test"
 )
 
 const (
@@ -343,7 +345,9 @@ type FlowNodeRunWhen string
 
 // FlowRole How a flow may be run. A `test` flow verifies a scenario and produces a
 // pass/fail verdict. A `function` flow is a reusable parameterized building block
-// that other flows call through a module (`Function call`) step.
+// that other flows call through a module (`Function call`) step. An `automation` flow
+// does work, such as a deploy: only it may hold an `event` or `run_tests` step, and no
+// tag picks it.
 type FlowRole string
 
 // HttpMethod HTTP method
@@ -1190,6 +1194,82 @@ type BashNodeData struct {
 	// TimeoutMs Budget for the command, in milliseconds.
 	TimeoutMs *int `json:"timeout_ms,omitempty"`
 }
+
+func (t *FlowNode) FromRunTestsFlowNode(v RunTestsFlowNode) error {
+	return t.from(v, "run_tests")
+}
+
+func (t FlowNode) AsRunTestsFlowNode() (RunTestsFlowNode, error) {
+	return as[RunTestsFlowNode](t)
+}
+
+// RunTestsFlowNode defines model for RunTestsFlowNode.
+type RunTestsFlowNode struct {
+	// Assertions Validation assertions, evaluated against the counts and the tests.
+	Assertions *[]CompositeAssertion `json:"assertions,omitempty"`
+
+	// Data The tests to run and how to run them.
+	Data RunTestsNodeData `json:"data"`
+
+	// DisplayName Human-readable name for the node
+	DisplayName string `json:"display_name"`
+
+	// Id Unique identifier for the node
+	Id string `json:"id"`
+
+	// Outputs Named outputs extracted from the counts and the tests
+	Outputs *[]Output `json:"outputs,omitempty"`
+
+	// RunWhen Controls whether a node runs only in the normal success path or also after the main flow has already failed.
+	RunWhen *FlowNodeRunWhen     `json:"run_when,omitempty"`
+	Type    RunTestsFlowNodeType `json:"type"`
+}
+
+// RunTestsFlowNodeType defines model for RunTestsFlowNode.Type.
+type RunTestsFlowNodeType string
+
+// RunTestsNodeData Runs test flows, each as a run of its own, and waits for their verdict. The
+// tests are chosen by tag, by hand, or both. Only an automation may hold the step, at its top level.
+type RunTestsNodeData struct {
+	// Tags Runs every test flow with these tags.
+	Tags []string `json:"tags,omitempty"`
+
+	// TagMatchMode Whether any, the default, or all of the tags must match.
+	TagMatchMode TagMatchMode `json:"tag_match_mode,omitempty"`
+
+	// FlowIds Test flows chosen by hand, added to those of the tags, at most 200.
+	FlowIds []uuid.UUID `json:"flow_ids,omitempty"`
+
+	// WorkspaceId The workspace of the tests. Defaults to the workspace of this flow.
+	WorkspaceId string `json:"workspace_id,omitempty"`
+
+	// EnvironmentKey The environment the tests run in. Defaults to the environment of this run.
+	EnvironmentKey string `json:"environment_key,omitempty"`
+
+	// RunnerType Where the tests run. Defaults to what a launch of each test takes.
+	RunnerType RunnerType `json:"runner_type,omitempty"`
+
+	// Parallel How many tests run at the same time, at most 50. Defaults to 3.
+	Parallel *int `json:"parallel,omitempty"`
+
+	// MinTests The step fails, and starts nothing, when it finds fewer tests. Defaults to 1.
+	MinTests *int `json:"min_tests,omitempty"`
+
+	// OnFailure After a test failed, `run_all`, the default, still runs the others and `stop` starts no more.
+	OnFailure RunTestsNodeDataOnFailure `json:"on_failure,omitempty"`
+
+	// TimeoutMs How long the step waits for all tests. Then it stops them and fails. Defaults to 10 minutes.
+	TimeoutMs *int `json:"timeout_ms,omitempty"`
+}
+
+// RunTestsNodeDataOnFailure defines model for RunTestsNodeData.OnFailure.
+type RunTestsNodeDataOnFailure string
+
+// TagMatchMode Whether any or all of the provided tags must match.
+type TagMatchMode string
+
+// RunnerType Execution backend used to run a flow.
+type RunnerType string
 
 func (t *FlowNode) FromBrowserFlowNode(v BrowserFlowNode) error {
 	return t.from(v, "browser")

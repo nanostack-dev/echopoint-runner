@@ -112,9 +112,39 @@ A `browser` node is a [browser step](browser-node.md). The file writes the same 
 
 saltimbanque reads and checks the steps ([`steps.ParseNode`](https://pkg.go.dev/github.com/nanostack-dev/saltimbanque/steps#ParseNode)), the same code that runs them, and each problem carries its line in the flow file. The page settings (`device`, `mocks`, `http_credentials`, `overlays` and the [others](browser-node.md#data)) stand beside `steps`, as at the top of a step file. So do [`video`](browser-node.md#video) and [`fail_on_page_errors`](browser-node.md#errors-of-the-page), which are `true` or their settings. Compile also refuses the keys `name`, `inputs` and `browser` (the steps run in Chromium), a permission that the node does not grant, more than 50 mocks, more than 200 steps, more than 7 `screenshot` steps, steps of more than 1 MiB, a `timeout_ms` over 600000, an `upload` of a name that is not in `files`, a file without a `filename` and `content`, and a `status` check. It warns about a file that no step uploads, and about `video` in the body of a loop or a poll, where nothing is recorded. The node publishes `values`, `final_url`, `title` and `duration_ms`. `{{steps.name}}` inside the steps is a value that a `read` step saved, not a reference to a node. The stored node keeps targets as objects (`{"role": "button", "name": "Sign in"}`); decompile writes the short forms back. The `json` of a mock keeps its values to the last digit, but its keys come back in alphabetical order. The size of a mock once its names have values is checked only when the node runs. Tests: [`browser_test.go`](../../pkg/flowdsl/browser_test.go). `keep_downloads` is a key of the node and not of a step file: compile takes `without_secrets`, `all` and `none`.
 
+## Run tests steps
+
+A `run_tests` node is a [Run tests step](run-tests-node.md): it runs test flows, each as a run of its own, and waits for their verdict. The file writes the same fields as the stored node:
+
+```yaml
+name: deploy-anchor
+role: automation
+nodes:
+  tests:
+    run_tests:
+      tags: [anchor]               # tests with these tags
+      tag_match_mode: any          # or all
+      flow_ids: []                 # tests chosen by hand, added to those of the tags; at most 200
+      workspace_id: ws_tests       # default: the workspace of this flow
+      environment_key: dev         # default: the environment of this run
+      runner_type: cloud           # or self_hosted; default: what a launch of the test takes
+      parallel: 3                  # 1 to 50
+      min_tests: 1                 # fewer tests: the step fails and starts nothing
+      on_failure: run_all          # or stop: start no more tests after a failure
+      timeout_ms: 600000           # 1000 to 3600000
+```
+
+Only `tags` or `flow_ids` is required. An absent field stays absent in the stored node, because Echopoint owns the defaults. Compile refuses a step without either, one in a flow without `role: automation`, one in a loop or poll body, a value outside the ranges above, and a `status` check. No field is a template. The node publishes `total`, `passed`, `failed` and `tests` for `{{node.name}}` references, whether or not the file lists them. Tests: [`run_tests_test.go`](../../pkg/flowdsl/run_tests_test.go).
+
+## Flow header: role
+
+`role` is `test`, `function` or `automation`; an absent role means `test`. No tag picks an automation, and only an automation may have a `run_tests` step. A `module` that names a flow file compiles only when that file has `role: function`; for a module with a flow id, only Echopoint can tell.
+
+Flow files have no `event` step yet, so an automation that starts on an event does not decompile (`unknown kind "event"`).
+
 ## Flow header: absent and empty differ
 
-`description` and `tags` lower only when the file writes them. An absent key leaves `description` and `tags` out of the create request. A key written empty (`description: ""`, a YAML null such as `description:` or `description: ~`, or `tags: []`) lowers to `"description": ""` (on the request and its `flow_definition`) and `"tags": []`, so an update can tell "clear it" from "keep it". Only `tags: []` clears tags: a YAML null `tags:` or `tags: ~` is the compile error `tags: line N: expected a list`, because a stray empty key that cleared tags could drop a flow from a tag-selected monitor. `role` needs no empty form: write `role: test` to stop a flow being a function.
+`description` and `tags` lower only when the file writes them. An absent key leaves `description` and `tags` out of the create request. A key written empty (`description: ""`, a YAML null such as `description:` or `description: ~`, or `tags: []`) lowers to `"description": ""` (on the request and its `flow_definition`) and `"tags": []`, so an update can tell "clear it" from "keep it". Only `tags: []` clears tags: a YAML null `tags:` or `tags: ~` is the compile error `tags: line N: expected a list`, because a stray empty key that cleared tags could drop a flow from a tag-selected monitor. `role` needs no empty form: write `role: test` to stop a flow being a function or an automation.
 
 Echopoint decides what an update from a file does with an absent key; flowdsl only keeps the difference.
 

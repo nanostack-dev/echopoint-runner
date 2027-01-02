@@ -135,6 +135,9 @@ const (
 	// enabled it.
 	kindBrowser = "browser"
 
+	// kindRunTests runs test flows through Echopoint and waits for their verdict.
+	kindRunTests = "run_tests"
+
 	// kindIntegration is a request or webhook_wait node that an integration fills at launch.
 	kindIntegration = "integration"
 )
@@ -143,7 +146,8 @@ const (
 // set_variable node.
 var kindKeys = []string{
 	"request", kindModule, "delay", "set", "assert", "branch", "poll", "loop", "webhook_wait", kindEmail,
-	"sse", kindIntegration, kindPostgres, kindRedis, kindBash, kindBrowser, kindInput, kindOutput,
+	"sse", kindIntegration, kindPostgres, kindRedis, kindBash, kindBrowser, kindRunTests,
+	kindInput, kindOutput,
 }
 
 func canonicalKind(key string) string {
@@ -219,33 +223,34 @@ func (g *graph) hasError() bool {
 }
 
 type dslNode struct {
-	id      string
-	line    int
-	display string
-	runWhen string
-	next    []string
-	nextSet bool
-	fail    []string
-	kind    string
-	outputs []outDecl
-	expects []wire.CompositeAssertion
-	request *reqSpec
-	module  *modSpec
-	delayMS int
-	vars    []pair
-	assert  *assertSpec
-	branch  *branchSpec
-	poll    *pollSpec
-	loop    *loopSpec
-	hook    *hookSpec
-	mail    *mailSpec
-	sse     *sseSpec
-	integ   *integSpec
-	db      *dbSpec
-	bash    *bashSpec
-	browser *browserSpec
-	input   *inputSpec
-	output  *outputSpec
+	id       string
+	line     int
+	display  string
+	runWhen  string
+	next     []string
+	nextSet  bool
+	fail     []string
+	kind     string
+	outputs  []outDecl
+	expects  []wire.CompositeAssertion
+	request  *reqSpec
+	module   *modSpec
+	delayMS  int
+	vars     []pair
+	assert   *assertSpec
+	branch   *branchSpec
+	poll     *pollSpec
+	loop     *loopSpec
+	hook     *hookSpec
+	mail     *mailSpec
+	sse      *sseSpec
+	integ    *integSpec
+	db       *dbSpec
+	bash     *bashSpec
+	browser  *browserSpec
+	runTests *runTestsSpec
+	input    *inputSpec
+	output   *outputSpec
 }
 
 type outDecl struct {

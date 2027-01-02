@@ -152,6 +152,8 @@ func lowerNode(n *dslNode) (wire.FlowNode, error) {
 		return lowerBash(n)
 	case kindBrowser:
 		return lowerBrowser(n)
+	case kindRunTests:
+		return lowerRunTests(n)
 	case kindInput:
 		return lowerInput(n)
 	case kindOutput:

@@ -15,6 +15,7 @@ import (
 
 	"github.com/nanostack-dev/echopoint-runner/internal/controlplane"
 	"github.com/nanostack-dev/echopoint-runner/pkg/node"
+	"github.com/nanostack-dev/echopoint-runner/pkg/spi"
 )
 
 // Every call carries the API key or the job token, and a completion the results
@@ -37,6 +38,11 @@ func TestARedirectTakesNoCallToAnotherHost(t *testing.T) {
 		},
 		"complete": func(ctx context.Context, baseURL string) error {
 			return jobClient(baseURL).Complete(ctx, jobID, controlplane.CompleteJobRequest{Status: "completed"})
+		},
+		"tests": func(ctx context.Context, baseURL string) error {
+			_, err := runnerClient(baseURL).StartTests(
+				spi.WithJobToken(ctx, "made-up-token"), baseURL+"/runner/jobs/job/tests/step")
+			return err
 		},
 		"video": func(ctx context.Context, baseURL string) error {
 			return jobClient(baseURL).SaveNodeVideo(ctx, jobID, "runner-1", uuid.New(), "page", node.BrowserVideoFile{

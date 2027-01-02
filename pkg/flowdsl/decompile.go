@@ -201,6 +201,8 @@ func addKind(body *mapBuilder, shell nodeShell, node wire.FlowNode) error {
 		return addBash(body, node)
 	case kindBrowser:
 		return addBrowser(body, node)
+	case kindRunTests:
+		return addRunTests(body, node)
 	case kindInput:
 		return addInput(body, node)
 	case kindOutput:
@@ -973,6 +975,13 @@ func (m *mapBuilder) str(key, value string) {
 
 func (m *mapBuilder) bool(key string, value bool) {
 	m.raw(key, boolNode(value))
+}
+
+// addText leaves out an empty value.
+func addText(m *mapBuilder, key, value string) {
+	if value != "" {
+		m.str(key, value)
+	}
 }
 
 func addInt(m *mapBuilder, key string, value *int) {

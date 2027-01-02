@@ -130,6 +130,16 @@ func (r *resolver) bindModule(g *graph, n *dslNode) {
 		return
 	}
 	r.visit(dep)
+	if dep.role != string(wire.FlowRoleFunction) {
+		g.add(
+			Error,
+			n.module.refLine,
+			"node %q module %q is not a function: a module calls only a flow with role: function",
+			n.id,
+			ref,
+		)
+		return
+	}
 	if strings.TrimSpace(dep.id) == "" {
 		g.add(
 			Error,
@@ -356,6 +366,11 @@ func nodeSet(g *graph) map[string]bool {
 	return ids
 }
 
+// publishedOutputs are the outputs that every node of a kind publishes for references.
+//
+//nolint:gochecknoglobals // read-only table
+var publishedOutputs = map[string][]string{kindBash: bashOutputs, kindRunTests: runTestsOutputs}
+
 func declaredOutputs(n *dslNode) map[string]bool {
 	out := map[string]bool{}
 	switch n.kind {
@@ -406,8 +421,8 @@ func declaredOutputs(n *dslNode) map[string]bool {
 	case kindRedis:
 		out["reply"] = true
 		addDeclared(out, n.outputs)
-	case kindBash:
-		for _, name := range bashOutputs {
+	case kindBash, kindRunTests:
+		for _, name := range publishedOutputs[n.kind] {
 			out[name] = true
 		}
 		addDeclared(out, n.outputs)
@@ -535,7 +550,7 @@ func nodeExports(n *dslNode) map[string]string {
 	out := map[string]string{}
 	switch n.kind {
 	case kindRequest, kindSSE, kindAssert, kindWebhook, kindEmail, kindModule, kindIntegration,
-		kindPostgres, kindRedis, kindBash, kindBrowser:
+		kindPostgres, kindRedis, kindBash, kindBrowser, kindRunTests:
 		for _, item := range n.outputs {
 			if item.name != "" {
 				out[item.name] = n.id + "." + item.name

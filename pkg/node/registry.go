@@ -75,6 +75,7 @@ func init() {
 	registerDatabaseNodeKinds()
 	registerBashNodeKind()
 	registerBrowserNodeKind()
+	registerRunTestsNodeKind()
 }
 
 // registerCoreNodeKinds registers the original primitive node kinds.
@@ -206,6 +207,17 @@ func registerBrowserNodeKind() {
 		func(data []byte) (AnyNode, error) { return decodeNode(data, &BrowserNode{}) },
 		func(base spi.BaseExecutionResult) spi.AnyResult {
 			return &BrowserExecutionResult{BaseExecutionResult: base}
+		},
+	)
+}
+
+// registerRunTestsNodeKind registers the node that runs test flows through
+// Echopoint and waits for their verdict.
+func registerRunTestsNodeKind() {
+	RegisterNodeKind(spi.KindRunTests,
+		func(data []byte) (AnyNode, error) { return decodeNode(data, &RunTestsNode{}) },
+		func(base spi.BaseExecutionResult) spi.AnyResult {
+			return &RunTestsExecutionResult{BaseExecutionResult: base}
 		},
 	)
 }

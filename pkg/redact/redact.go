@@ -560,7 +560,7 @@ func keptWhenSealed(field string) bool {
 }
 
 // sealedOutputs names the outputs of a node that carry what it read: the
-// message of an email wait, or what a statement, command, shell or page returned. A
+// message of an email wait, the tests that a step ran, or what a statement, command, shell or page returned. A
 // withheld value of that node came from it, so each of them can hold it.
 func sealedOutputs(kind spi.Kind) []string {
 	if kind == spi.KindEmailWait {
@@ -577,6 +577,9 @@ func sealedOutputs(kind spi.Kind) []string {
 	}
 	if kind == spi.KindBrowser {
 		return []string{"values", "title", "final_url", "session"}
+	}
+	if kind == spi.KindRunTests {
+		return []string{"tests"}
 	}
 	return nil
 }

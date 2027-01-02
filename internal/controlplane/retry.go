@@ -3,6 +3,7 @@ package controlplane
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"math/big"
 	"time"
@@ -62,7 +63,8 @@ func randomBelow(limit time.Duration) time.Duration {
 }
 
 // RetryTransient calls attempt until it succeeds, fails with an error that
-// IsTransient rejects, or ctx ends, waiting by backoff between attempts. The
+// IsTransient rejects, or ctx ends, waiting by backoff between attempts, or for
+// the RetryAfter of a StatusError when that is longer. The
 // deadline of ctx is the whole retry budget; the HTTP client bounds each
 // attempt. It returns the last attempt's error, joined to the one before it
 // when the budget ended during that attempt.
@@ -86,6 +88,9 @@ func RetryTransient(
 		}
 		previous = err
 		wait := backoff.delay(retry)
+		if statusErr, ok := errors.AsType[*StatusError](err); ok {
+			wait = max(wait, statusErr.RetryAfter)
+		}
 		log.Warn().
 			Err(err).
 			Str("operation", operation).
