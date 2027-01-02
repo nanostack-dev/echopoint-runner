@@ -105,8 +105,10 @@ func (g *graph) readFile(m ymap) {
 	if g.name == "" {
 		g.add(Error, m.keyLine("name"), "name is required")
 	}
-	if g.role != "" && g.role != string(wire.FlowRoleTest) && g.role != string(wire.FlowRoleFunction) {
-		g.add(Error, m.keyLine("role"), "role must be test or function")
+	switch wire.FlowRole(g.role) {
+	case "", wire.FlowRoleTest, wire.FlowRoleFunction, wire.FlowRoleAutomation:
+	default:
+		g.add(Error, m.keyLine("role"), "role must be test, function or automation")
 	}
 	if g.id != "" && !isFlowID(g.id) {
 		g.add(Error, m.keyLine("id"), "id %q is not a flow id", g.id)
@@ -225,6 +227,7 @@ func (g *graph) parseNode(id string, m ymap) *dslNode {
 		g.checkDatabaseExpects(node, exp.Line)
 		g.checkBashExpects(node, exp.Line)
 		g.checkBrowserExpects(node, exp.Line)
+		g.checkRunTestsExpects(node, exp.Line)
 	}
 	if node.kind == kindAssert && !hadExpect {
 		g.add(Error, node.line, "node %q assert needs an expect", id)

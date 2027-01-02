@@ -100,6 +100,9 @@ func (e moduleExecutor) ExecuteModule(request spi.ModuleExecutionRequest) (*spi.
 	ctx = node.WithBrowserVideos(ctx, nil)
 	ctx = node.WithBrowserDownloads(ctx, nil)
 	ctx = node.WithBrowserDownloadStore(ctx, nil)
+	// A run_tests node is known to Echopoint by its id, which is unique only among
+	// the steps at the top level of the flow.
+	ctx = node.WithTestBatches(ctx, nil)
 	return ExecuteFlowDefinition(*parsedFlow, request.Inputs, &Options{
 		ModuleResolver:  e.resolver,
 		ModuleCallStack: append(append([]string{}, e.callStack...), trimmedFlowID),

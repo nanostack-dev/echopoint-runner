@@ -23,6 +23,7 @@ const (
 	KindRedis       Kind = "redis"
 	KindBash        Kind = "bash"
 	KindBrowser     Kind = "browser"
+	KindRunTests    Kind = "run_tests"
 )
 
 // RunWhen controls whether a node runs only on the success path or also after

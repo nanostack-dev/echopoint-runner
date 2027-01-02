@@ -132,6 +132,10 @@ const CapabilityBrowserSession = "browser_session"
 // in a Cloud job and every redirect elsewhere.
 const CapabilityFollowRedirects = "follow_redirects"
 
+// CapabilityRunTestsNode declares that this runner runs `run_tests` nodes: it asks
+// Echopoint to run test flows and waits for their verdict.
+const CapabilityRunTestsNode = "run_tests_node"
+
 // Capabilities lists what this runner build supports, declared on every claim.
 func Capabilities() []string {
 	return []string{
@@ -143,6 +147,7 @@ func Capabilities() []string {
 		CapabilityRedisNode,
 		CapabilityPostgresRollback,
 		CapabilityFollowRedirects,
+		CapabilityRunTestsNode,
 	}
 }
 
@@ -531,6 +536,11 @@ type StatusError struct {
 	// carries none, as in an answer from the edge proxy instead of the API.
 	Code   string
 	Detail string
+	// Message is the API's own text, without the code that Detail starts with.
+	Message string
+	// RetryAfter is how long the answer asks to wait, 0 when it does not say or
+	// the caller does not read it.
+	RetryAfter time.Duration
 }
 
 func (e *StatusError) Error() string {
@@ -541,7 +551,10 @@ func readAPIError(statusCode int, body []byte) error {
 	var apiErr APIErrorResponse
 	if unmarshalErr := json.Unmarshal(body, &apiErr); unmarshalErr == nil && len(apiErr.Errors) > 0 {
 		first := apiErr.Errors[0]
-		return &StatusError{StatusCode: statusCode, Code: first.Code, Detail: first.Code + ": " + first.Message}
+		return &StatusError{
+			StatusCode: statusCode, Code: first.Code, Message: first.Message,
+			Detail: first.Code + ": " + first.Message,
+		}
 	}
 
 	return &StatusError{StatusCode: statusCode, Detail: strings.TrimSpace(string(body))}
@@ -602,6 +615,7 @@ func IsTransient(err error) bool {
 		return true
 	}
 	return errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, errNoAnswer) ||
 		errors.Is(err, io.EOF) ||
 		errors.Is(err, io.ErrUnexpectedEOF)
 }

@@ -96,6 +96,7 @@ off, passes either way.
 | `PUT /runner/jobs/{id}/nodes/{nodeId}/downloads/{step}` | Upload a file that a page [downloaded](browser-node.md#downloads), before the event of the node | the Job's |
 | `POST /runner/jobs/{id}/complete` | Report the final status and result | the Job's |
 | `POST /runner/jobs/{id}/discard` | End the Job of an [unrecorded run](unrecorded-jobs.md), in place of events, video and complete | the Job's |
+| `PUT`, `GET`, `DELETE {run_tests.url}/{nodeId}` | Start, read and stop the tests of a [`run_tests` node](run-tests-node.md), with `X-Job-Token` | the Job's |
 | `GET {webhook.requests_url}` | Webhook wait reads captured requests with `X-Job-Token` | the Job's |
 
 ## Runner labels

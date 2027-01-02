@@ -15,8 +15,15 @@ var tagPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,19}$`)
 const maxTagsPerFlow = 32
 
 func (g *graph) checkTags(line int) {
-	distinct := make(map[string]struct{}, len(g.tags))
-	for _, raw := range g.tags {
+	if count := g.checkTagNames(g.tags, line); count > maxTagsPerFlow {
+		g.add(Error, line, "a flow may have at most %d tags, got %d", maxTagsPerFlow, count)
+	}
+}
+
+// checkTagNames reports each invalid tag and counts the distinct valid ones.
+func (g *graph) checkTagNames(tags []string, line int) int {
+	distinct := make(map[string]struct{}, len(tags))
+	for _, raw := range tags {
 		tag := strings.ToLower(strings.TrimSpace(raw))
 		if !tagPattern.MatchString(tag) {
 			g.add(Error, line,
@@ -25,7 +32,5 @@ func (g *graph) checkTags(line int) {
 		}
 		distinct[tag] = struct{}{}
 	}
-	if len(distinct) > maxTagsPerFlow {
-		g.add(Error, line, "a flow may have at most %d tags, got %d", maxTagsPerFlow, len(distinct))
-	}
+	return len(distinct)
 }

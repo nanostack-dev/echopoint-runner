@@ -132,7 +132,7 @@ nodes:
 			source := "name: Legacy\nrole: " + legacy + "\nnodes:\n  wait:\n    delay: 10\n"
 			outcome := flowdsl.CompileSource("legacy.yaml", []byte(source))
 			errs := outcome.Errors()
-			if len(errs) == 0 || !strings.Contains(errs[0].Message, "role must be test or function") {
+			if len(errs) == 0 || !strings.Contains(errs[0].Message, "role must be test, function or automation") {
 				t.Fatalf("role %q: expected role error, got %v", legacy, errs)
 			}
 		}

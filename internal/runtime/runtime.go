@@ -376,7 +376,8 @@ func (r *Runtime) runFlow(
 		runner.WithDynamicVars(dynamicvars.New(job.ExecutionID.String())),
 		runner.WithSecretInputKeys(job.SecretInputKeys),
 		runner.WithSecretTexts(job.ReplacedSecrets),
-		runner.WithContext(httpcall.WithPacer(jobContext(ctx, job), r.requestPacer)),
+		runner.WithContext(node.WithTestBatches(
+			httpcall.WithPacer(jobContext(ctx, job), r.requestPacer), r.client)),
 		runner.WithHTTPCallLimit(job.MaxHTTPCallsPerExecution),
 		runner.WithMaxResponseBytes(r.config.MaxResponseBytes),
 		runner.WithResponseBudget(r.responseBudget),
